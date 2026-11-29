@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>Verse Feed</title>
+<meta name="description" content="Try Verse Feed in your phone's browser: an offline, verse-by-verse Bible feed.">
+<meta name="theme-color" content="#1e1b4b">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Verse Feed">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Roboto:wght@400;700&amp;display=swap">
+<link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div id="app" aria-label="Verse Feed">
+  <canvas id="bg"></canvas>
+  <div id="root"></div>
+  <div id="nav"></div>
+  <div id="panels"></div>
+  <div id="covers"></div>
+</div>
+<div id="gate" hidden>
+  <div class="gate-in">
+    <h1>Verse Feed</h1>
+    <p>This trial is made for phones. Open this page on your phone to try it.</p>
+    <button id="gate-go" type="button">Preview it here</button>
+    <a href="https://github.com/meamdumy/verse-feed/releases/latest">Get the full app</a>
+  </div>
+</div>
+<script src="app.js"></script>
+</body>
+</html>

@@ -1,0 +1,1712 @@
+/* Verse Feed, web trial: a port of the Android app (src/com/versefeed). Names follow the Java. */
+(function () {
+'use strict';
+
+// ---------------------------------------------------------------- constants
+
+const HOME = 0, FEED = 1, BOOKS = 2, CHAPTERS = 3, VERSES = 4, LOADING = -1;
+const READ = 0, SHUFFLE = 1, DAILY = 2;
+const COLORFUL = 0, BLUR_LIGHT = 1, BLUR_DARK = 2;
+const NAV_NONE = 2;
+const NONE = -1;
+const GRADIENTS = [
+  ['1E1B4B', '4338CA'], ['0F172A', '0E7490'], ['052E16', '15803D'], ['3B0764', '9333EA'], ['431407', 'B8400B'],
+  ['172554', '2563EB'], ['4C0519', 'BE123C'], ['1C1917', '57534E'], ['042F2E', '0F766E'], ['3A1D04', '95590A'],
+].map((p) => p.map((h) => [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16))));
+const IDS = ['web', 'bsb'], ABBR = ['WEB', 'BSB'], TITLES = ['World English Bible', 'Berean Standard Bible'];
+const NAMES = ('Genesis,Exodus,Leviticus,Numbers,Deuteronomy,Joshua,Judges,Ruth,1 Samuel,2 Samuel,1 Kings,2 Kings,' +
+  '1 Chronicles,2 Chronicles,Ezra,Nehemiah,Esther,Job,Psalms,Proverbs,Ecclesiastes,Song of Solomon,Isaiah,Jeremiah,' +
+  'Lamentations,Ezekiel,Daniel,Hosea,Joel,Amos,Obadiah,Jonah,Micah,Nahum,Habakkuk,Zephaniah,Haggai,Zechariah,Malachi,' +
+  'Matthew,Mark,Luke,John,Acts,Romans,1 Corinthians,2 Corinthians,Galatians,Ephesians,Philippians,Colossians,' +
+  '1 Thessalonians,2 Thessalonians,1 Timothy,2 Timothy,Titus,Philemon,Hebrews,James,1 Peter,2 Peter,1 John,2 John,' +
+  '3 John,Jude,Revelation').split(',');
+const OT = 39, PSALMS = 18;
+const ICONS = {
+  home: '<path d="M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z"/>',
+  read: '<path d="M18,2H6c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM6,4h5v8l-2.5,-1.5L6,12V4z"/>',
+  shuffle: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3,7h2.6c1.8,0 3.4,0.9 4.4,2.4l4,5.2c1,1.5 2.6,2.4 4.4,2.4H20"/><path d="M3,17h2.6c1.8,0 3.4,-0.9 4.4,-2.4l0.9,-1.17"/><path d="M13.1,10.57l0.9,-1.17c1,-1.5 2.6,-2.4 4.4,-2.4H20"/><path d="M17.3,4.3L20,7L17.3,9.7"/><path d="M17.3,14.3L20,17L17.3,19.7"/></g>',
+  search: '<path d="M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z"/>',
+  settings: '<path d="M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z"/>',
+};
+const svg = (name) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>';
+
+// ---------------------------------------------------------------- small helpers
+
+const $ = (id) => document.getElementById(id);
+const clamp01 = (v) => Math.max(0, Math.min(1, v));
+const easeOut = (t) => 1 - Math.pow(1 - t, 3);
+const decel = (f) => (t) => 1 - Math.pow(1 - t, 2 * f);
+const accel = (f) => (t) => Math.pow(t, 2 * f);
+const overshoot = (k) => (t) => { t -= 1; return t * t * ((k + 1) * t + k) + 1; };
+const PUSH = 'cubic-bezier(.2,0,0,1)', GLIDE = 'cubic-bezier(.3,0,.1,1)';
+/** Android's PathInterpolator(.3,0,.1,1) for animations driven frame by frame. */
+const glideEase = (() => {
+  const b = (a, c, u) => 3 * a * u * (1 - u) * (1 - u) + 3 * c * u * u * (1 - u) + u * u * u;
+  return (t) => {
+    let lo = 0, hi = 1;
+    for (let i = 0; i < 24; i++) { const m = (lo + hi) / 2; if (b(.3, .1, m) < t) lo = m; else hi = m; }
+    return b(0, 1, (lo + hi) / 2);
+  };
+})();
+const reduced = matchMedia('(prefers-reduced-motion: reduce)');
+const transitionsOn = () => !reduced.matches;
+
+/** Runs fn(0..1) every frame for ms; returns {cancel, end, running}. */
+function tween(ms, ease, fn, done) {
+  let id = 0, t0 = 0; // like Android, time runs from the first drawn frame
+  const a = {
+    running: true,
+    cancel() { if (a.running) { a.running = false; cancelAnimationFrame(id); } },
+    end() { if (!a.running) return; a.cancel(); fn(1); if (done) done(); },
+  };
+  const step = (now) => {
+    if (!a.running) return;
+    if (!t0) t0 = now;
+    const t = clamp01((now - t0) / ms);
+    if (t >= 1) { a.end(); return; }
+    fn(ease(t));
+    id = requestAnimationFrame(step);
+  };
+  id = requestAnimationFrame(step);
+  return a;
+}
+
+/** Yields to the screen between slices of long work (Android does this work on another thread). */
+function slicer(ms) {
+  let t0 = performance.now();
+  return async () => {
+    if (performance.now() - t0 < ms) return;
+    await new Promise((r) => { const c = new MessageChannel(); c.port1.onmessage = r; c.port2.postMessage(0); });
+    t0 = performance.now();
+  };
+}
+
+/** A compositor animation following any easing curve, sampled into keyframes. */
+function animate(el, frame, ms, ease, delay) {
+  const k = [];
+  for (let i = 0; i <= 14; i++) k.push(frame(ease(i / 14)));
+  return el.animate(k, { duration: ms, delay: delay || 0, fill: 'backwards' });
+}
+
+function el(cls, kids, css) {
+  const e = document.createElement('div');
+  if (cls) e.className = cls;
+  if (css) Object.assign(e.style, css);
+  for (const k of kids || []) if (k) e.appendChild(k);
+  return e;
+}
+
+// Font metrics of Android's Roboto and Noto Serif (share of the text size).
+const ROBOTO = { top: 1.0562, asc: .9277, desc: .2441, bottom: .271 };
+const SERIF = { top: 1.0479, asc: .9277, desc: .2441, bottom: .25 };
+const D = 2.625; // Android rounds font metrics to whole pixels at this density
+const NUDGE = { 13: .2, 14: .6, 15: .5, 17: .5, 21: .35 }; // dp, where the two text engines round a baseline differently
+
+/**
+ * One Android TextView. Reproduces its height exactly: font padding above the first line and below
+ * the last, whole-pixel metrics, and line spacing that isn't added after the last line.
+ */
+function text(s, sp, o) {
+  o = o || {};
+  const m = o.serif ? SERIF : ROBOTO, px = sp * D;
+  const asc = Math.round(m.asc * px), desc = Math.round(m.desc * px);
+  const top = Math.ceil(m.top * px), one = top + Math.ceil(m.bottom * px);
+  const line = o.line || Math.round((asc + desc) * (o.spacing || 1));
+  const shift = top / D - (line / D / 2 + (m.asc - m.desc) * sp / 2) + (NUDGE[sp] || 0); // first baseline
+  const inner = el('ti', null, {
+    fontSize: (sp === 13 ? 33.6 : Math.floor(px)) / D + 'px', /* Android sets text at whole-pixel sizes */ lineHeight: line / D + 'px', marginTop: shift + 'px',
+    marginBottom: one / D - line / D - shift + 'px',
+  });
+  if (o.serif) inner.style.fontFamily = 'var(--serif)';
+  if (o.bold) inner.style.fontWeight = '700';
+  if (o.ls) inner.style.letterSpacing = o.ls + 'em';
+  if (o.lines) Object.assign(inner.style, { display: '-webkit-box', webkitBoxOrient: 'vertical', webkitLineClamp: o.lines, overflow: 'hidden' });
+  inner.textContent = s;
+  const t = el('t ' + (o.cls || ''), [inner]);
+  if (o.color) t.style.color = o.color;
+  if (o.center) t.style.textAlign = 'center';
+  if (o.mt) t.style.marginTop = o.mt + 'px';
+  if (o.mb) t.style.marginBottom = o.mb + 'px';
+  if (o.pad) t.style.padding = o.pad;
+  t.set = (v) => { if (inner.textContent !== v) inner.textContent = v; };
+  t.inner = inner;
+  return t;
+}
+
+/** GradientDrawable TL_BR: the gradient line runs exactly corner to corner. */
+function diagonal(e) {
+  const set = () => {
+    if (!e.offsetWidth) return;
+    const deg = 90 + Math.atan2(e.offsetHeight, e.offsetWidth) * 180 / Math.PI;
+    e.style.backgroundImage = `linear-gradient(${deg}deg, var(--accent-a), var(--accent-b))`;
+  };
+  new ResizeObserver(set).observe(e);
+  return e;
+}
+
+/** Makes e a button: click, keyboard, and Android's ripple. */
+function tap(e, label, fn) {
+  e.classList.add('tap');
+  e.setAttribute('role', 'button');
+  e.tabIndex = 0;
+  if (label) e.setAttribute('aria-label', label);
+  e.addEventListener('click', (ev) => { if (!ev.defaultPrevented) fn(ev); });
+  e.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); fn(ev); }
+  });
+  e.addEventListener('pointerdown', (ev) => ripple(e, ev));
+  return e;
+}
+
+function ripple(e, ev) {
+  const r = e.getBoundingClientRect();
+  if (!r.width) return;
+  const x0 = ev.clientX, y0 = ev.clientY, x = x0 - r.left, y = y0 - r.top;
+  let box = null, dot = null, over = false;
+  const show = () => {
+    const rad = Math.hypot(r.width, r.height) / 2;
+    box = el('rp');
+    dot = document.createElement('i');
+    Object.assign(dot.style, { width: 2 * rad + 'px', height: 2 * rad + 'px', left: r.width / 2 - rad + 'px', top: r.height / 2 - rad + 'px' });
+    box.appendChild(dot);
+    e.appendChild(box);
+    dot.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 75 });
+    dot.animate([{ transform: `translate(${x - r.width / 2}px,${y - r.height / 2}px) scale(.3)` }, { transform: 'none' }],
+      { duration: 225, easing: 'cubic-bezier(.4,0,.2,1)' });
+  };
+  // Inside something that scrolls, Android waits to see whether this is a tap.
+  const wait = e.closest('.scroll') ? setTimeout(show, 100) : (show(), 0);
+  const stop = (tapped) => {
+    if (over) return;
+    over = true;
+    clearTimeout(wait);
+    removeEventListener('pointerup', up);
+    removeEventListener('pointercancel', cancel);
+    removeEventListener('pointermove', move);
+    if (!box && tapped) show();
+    if (!box) return;
+    const b = box;
+    dot.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 375, delay: tapped ? 150 : 0, fill: 'both' }).onfinish = () => b.remove();
+  };
+  const up = () => stop(true), cancel = () => stop(false);
+  const move = (m) => { if (Math.hypot(m.clientX - x0, m.clientY - y0) > 8) stop(false); };
+  addEventListener('pointerup', up);
+  addEventListener('pointercancel', cancel);
+  addEventListener('pointermove', move);
+}
+
+/** Quick press-down-and-spring-back on a tapped control. */
+function bump(e) {
+  if (!transitionsOn()) return;
+  if (e.bump) e.bump.cancel();
+  const k = [], n = 290, down = decel(1), back = overshoot(3);
+  for (let i = 0; i <= 29; i++) {
+    const ms = i * 10;
+    k.push({ transform: `scale(${ms <= 70 ? 1 - .08 * down(ms / 70) : .92 + .08 * back((ms - 70) / 220)})` });
+  }
+  e.bump = e.animate(k, { duration: n });
+}
+
+/** Fades, lifts and pops a view in after delay ms (used for tiles and results). */
+function popIn(e, delay) {
+  if (!transitionsOn()) return;
+  animate(e, (t) => ({ opacity: t, transform: `translateY(${12 * (1 - t)}px) scale(${.94 + .06 * t})` }), 200, decel(1.6), delay);
+}
+
+// ---------------------------------------------------------------- saved state
+
+const prefs = (() => {
+  let data = {};
+  try { data = JSON.parse(localStorage.getItem('versefeed') || '{}') || {}; } catch (e) { /* private window */ }
+  const save = () => { try { localStorage.setItem('versefeed', JSON.stringify(data)); } catch (e) { /* keep in memory */ } };
+  return {
+    get: (k, def) => (Number.isFinite(data[k]) ? data[k] : def),
+    getStr: (k) => (typeof data[k] === 'string' ? data[k] : ''),
+    put: (o) => { Object.assign(data, o); save(); },
+  };
+})();
+
+/** java.util.Random, so bubbles land where they do on Android and Shuffle uses the same shuffle. */
+function JavaRandom(seed) {
+  const M = 0x5DEECE66Dn, MASK = (1n << 48n) - 1n;
+  let s = (BigInt(seed) ^ M) & MASK;
+  const next = (bits) => {
+    s = (s * M + 0xBn) & MASK;
+    return Number(BigInt.asIntN(32, s >> BigInt(48 - bits)));
+  };
+  return {
+    nextFloat: () => next(24) / (1 << 24),
+    nextInt: (n) => {
+      if ((n & -n) === n) return Number((BigInt(n) * BigInt(next(31))) >> 31n);
+      let b, v;
+      do { b = next(31); v = b % n; } while (b - v + (n - 1) > 0x7fffffff);
+      return v;
+    },
+  };
+}
+
+// ---------------------------------------------------------------- Bible
+
+const files = {};
+const getText = (name) => files[name] || (files[name] = fetch(name).then((r) => {
+  if (!r.ok) throw new Error(name + ' ' + r.status);
+  return r.text();
+}).catch((e) => { delete files[name]; throw e; }));
+
+async function loadBible(translation) {
+  const [body, dailyText] = await Promise.all([getText(IDS[translation] + '.txt'), getText('daily.txt')]);
+  delete files[IDS[translation] + '.txt']; // the parsed copy is enough (the browser caches the file)
+  const book = [], chapter = [], verse = [], txt = [], codes = {}, chapterStart = NAMES.map(() => []);
+  let b = -1, prev = null;
+  const re = /^﻿?(\S+) (\d{1,3}):(\d{1,3})(.*)$/;
+  const breathe = slicer(5);
+  let seen = 0;
+  for (const line of body.split('\n')) {
+    if (!(++seen & 127)) await breathe();
+    const m = re.exec(line.replace(/\r$/, ''));
+    if (!m) continue;
+    if (m[1] !== prev) { prev = m[1]; codes[prev] = ++b; }
+    const t = m[4].trim();
+    if (!t) continue; // verses the WEB leaves blank (e.g. Luke 17:36)
+    const c = +m[2], cs = chapterStart[b];
+    if (cs[c - 1] === undefined) cs[c - 1] = txt.length;
+    book.push(b); chapter.push(c); verse.push(+m[3]); txt.push(t);
+  }
+  if (b + 1 !== NAMES.length) throw new Error('Expected 66 books, found ' + (b + 1));
+  const B = { translation, abbr: ABBR[translation], title: TITLES[translation], count: txt.length, book, chapter, verse, text: txt, chapterStart };
+  B.chapterCount = (k) => chapterStart[k].length;
+  B.chapterEnd = (k, ch) => (ch < chapterStart[k].length ? chapterStart[k][ch] : k + 1 < NAMES.length ? chapterStart[k + 1][0] : B.count);
+  B.lastVerseNumber = (k, ch) => verse[B.chapterEnd(k, ch) - 1];
+  B.indexOf = (k, ch, v) => {
+    if (k < 0 || k >= NAMES.length || ch < 1 || ch > chapterStart[k].length) return -1;
+    for (let i = chapterStart[k][ch - 1], e = B.chapterEnd(k, ch); i < e; i++) if (verse[i] === v) return i;
+    return -1;
+  };
+  B.indexAtOrAfter = (k, ch, v) => {
+    ch = Math.max(1, Math.min(ch, chapterStart[k].length));
+    const e = B.chapterEnd(k, ch);
+    for (let i = chapterStart[k][ch - 1]; i < e; i++) if (verse[i] >= v) return i;
+    return Math.min(e, B.count - 1);
+  };
+  B.ref = (i) => (book[i] === PSALMS ? 'Psalm' : NAMES[book[i]]) + ' ' + chapter[i] + ':' + verse[i];
+  let norm = null;
+  B.search = async (needle, max) => {
+    if (!norm) {
+      const breathe = slicer(6), a = [];
+      for (let i = 0; i < txt.length; i++) {
+        a.push(normalizeText(txt[i]));
+        if (!(i & 255)) await breathe();
+      }
+      norm = a;
+    }
+    const found = [];
+    let total = 0;
+    for (let i = 0; i < B.count; i++) if (norm[i].includes(needle) && total++ < max) found.push(i);
+    return { found, total };
+  };
+  B.daily = [];
+  for (let line of dailyText.split('\n')) {
+    line = line.trim();
+    const m = /^(\S+) (\d+):(\d+)$/.exec(line);
+    if (!m || line[0] === '#' || codes[m[1]] === undefined) continue;
+    const i = B.indexOf(codes[m[1]], +m[2], +m[3]);
+    if (i >= 0) B.daily.push(i);
+  }
+  if (!B.daily.length) B.daily.push(0);
+  return B;
+}
+
+// ---------------------------------------------------------------- reference search
+
+const ALIAS = {};
+('gn genesis,lv leviticus,nm numbers,dt deuteronomy,jdg judges,jgs judges,rth ruth,sm samuel,sa samuel,kgs kings,ki kings,' +
+  'chr chronicles,ch chronicles,jb job,ps psalms,psa psalms,pss psalms,psm psalms,pr proverbs,prv proverbs,qoh ecclesiastes,' +
+  'sos songofsolomon,sng songofsolomon,canticles songofsolomon,songofsongs songofsolomon,dn daniel,jl joel,ob obadiah,' +
+  'zp zephaniah,zc zechariah,mt matthew,mtt matthew,mk mark,mrk mark,lk luke,jn john,jhn john,rm romans,co corinthians,' +
+  'th thessalonians,ti timothy,tm timothy,php philippians,phm philemon,hb hebrews,jas james,jm james,pe peter,pt peter,' +
+  'jd jude,rv revelation').split(',').forEach((p) => { const [a, n] = p.split(' '); ALIAS[a] = n; });
+const squash = (s) => s.toLowerCase().replace(/[ .]/g, '');
+const KEYS = NAMES.map(squash);
+const REF = /^([1-3])?\s*([a-z][a-z .]*?)\.?\s*(?:(\d{1,3})(?:\s*[:.,\s]\s*(\d{1,3}))?)?$/;
+function normalizeText(s) { return s.toLowerCase().replace(/[‘’]/g, "'").replace(/[“”]/g, '"'); }
+const letterCount = (s) => (s.match(/\p{L}/gu) || []).length;
+
+function matchBooks(num, name) {
+  const rest = squash(name), exact = [], prefix = [];
+  if (!rest) return exact;
+  const alias = ALIAS[rest];
+  KEYS.forEach((key, b) => {
+    const numbered = key[0] >= '0' && key[0] <= '9', bare = numbered ? key.slice(1) : key;
+    if (num && (!numbered || key[0] !== num)) return;
+    if (bare === rest || (alias && bare === alias)) exact.push(b);
+    else if (bare.startsWith(rest)) prefix.push(b);
+  });
+  return exact.concat(prefix);
+}
+
+function references(B, query) {
+  const hits = [], m = REF.exec(query.toLowerCase().trim());
+  if (!m) return hits;
+  const ch = m[3] ? +m[3] : null, v = m[4] ? +m[4] : null, limit = ch === null ? 8 : 5;
+  for (const b of matchBooks(m[1], m[2])) {
+    if (hits.length >= limit) break;
+    const name = b === PSALMS ? 'Psalm' : NAMES[b], chapters = B.chapterCount(b);
+    if (ch === null) {
+      hits.push({ book: b, index: -1, title: NAMES[b], subtitle: chapters === 1 ? '1 chapter' : chapters + ' chapters' });
+      continue;
+    }
+    let c = ch, vs = v === null ? -1 : v;
+    if (chapters === 1 && v === null) { vs = c; c = 1; } // "jude 5" means verse 5
+    if (c < 1 || c > chapters) continue;
+    if (vs < 0) {
+      const first = B.chapterStart[b][c - 1];
+      hits.push({ book: b, index: first, title: name + ' ' + c, subtitle: B.text[first] });
+    } else {
+      const i = B.indexOf(b, c, vs);
+      if (i < 0) continue;
+      hits.push({ book: b, index: i, title: chapters === 1 ? NAMES[b] + ' ' + vs : name + ' ' + c + ':' + vs, subtitle: B.text[i] });
+    }
+  }
+  return hits;
+}
+
+// ---------------------------------------------------------------- background
+
+/** The shared backdrop: blending gradient with two glows, or rising blurred bubbles. */
+const background = (() => {
+  const cv = $('bg'), ctx = cv.getContext('2d', { alpha: false });
+  const SCALE = .5; // everything here is soft, so half resolution looks the same and saves battery
+  let style = COLORFUL, w = 0, h = 0, a = GRADIENTS[0][0], b = GRADIENTS[0][1], travel = 0, base = 0, last = 0;
+  let blend = null, bubbles = null, t0 = performance.now(), glow = null, loop = 0;
+  const mix = (p, q, t) => p.map((v, i) => Math.round(v + (q[i] - v) * t));
+  const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
+  const white = (v) => `rgba(255,255,255,${Math.round(clamp01(v) * 255) / 255})`;
+  const same = (p, q) => p[0] === q[0] && p[1] === q[1] && p[2] === q[2];
+
+  function size() {
+    w = $('app').clientWidth; h = $('app').clientHeight;
+    if (!w || !h) return;
+    cv.width = Math.ceil(w * SCALE); cv.height = Math.ceil(h * SCALE);
+    const R = Math.max(w, h) * .55;
+    glow = sprite(R, [[0, 0x26 / 255], [.45, 0x0D / 255], [1, 0]]);
+    bubbles = style === COLORFUL ? null : makeBubbles();
+    draw();
+  }
+
+  function sprite(r, stops) {
+    const c = document.createElement('canvas'), n = Math.max(2, Math.ceil(2 * r * SCALE));
+    c.width = c.height = n;
+    const g = c.getContext('2d'), grad = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
+    for (const [at, al] of stops) grad.addColorStop(at, white(al));
+    g.fillStyle = grad;
+    g.fillRect(0, 0, n, n);
+    return { c, r };
+  }
+
+  function makeBubbles() {
+    const rnd = JavaRandom(7), unit = Math.min(w, h), peak = style === BLUR_DARK ? .10 : .85, out = [];
+    for (let i = 0; i < 14; i++) {
+      const o = {};
+      o.depth = .25 + rnd.nextFloat() * .75;
+      o.r = unit * (.04 + .16 * o.depth * rnd.nextFloat() + .03 * o.depth) * 2.4;
+      o.x = rnd.nextFloat(); o.y = rnd.nextFloat();
+      o.speed = 5 + 14 * o.depth;
+      o.phase = rnd.nextFloat() * 6.283;
+      o.sway = 6 + 10 * rnd.nextFloat();
+      const al = peak * (.6 + .4 * rnd.nextFloat());
+      o.sp = sprite(o.r, [[0, al], [.2, al * .88], [.4, al * .61], [.6, al * .32], [.8, al * .12], [1, 0]]);
+      out.push(o);
+    }
+    return out;
+  }
+
+  function draw() {
+    if (!w || !h) return;
+    ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
+    const color = style === COLORFUL;
+    const g = color ? ctx.createLinearGradient(0, 0, w, h) : ctx.createLinearGradient(0, 0, w * .35, h);
+    if (color) { g.addColorStop(0, rgb(a)); g.addColorStop(1, rgb(b)); }
+    else (style === BLUR_DARK ? ['#2A2C31', '#17181B', '#0A0A0C'] : ['#FCFCFD', '#EFF1F4', '#E0E3E8'])
+      .forEach((c, i) => g.addColorStop(i / 2, c));
+    ctx.fillStyle = g;
+    ctx.fillRect(0, 0, w, h);
+    const time = (performance.now() - t0) / 1000;
+    const put = (s, x, y) => ctx.drawImage(s.c, x - s.r, y - s.r, 2 * s.r, 2 * s.r);
+    if (color) {
+      put(glow, w * (.18 + .10 * Math.sin(time * .21)), h * (.22 + .10 * Math.sin(travel * .7) + .05 * Math.cos(time * .17)));
+      put(glow, w * (.86 + .08 * Math.cos(time * .19 + 1.3)), h * (.80 + .10 * Math.cos(travel * .55) + .05 * Math.sin(time * .15)));
+    } else if (bubbles) {
+      for (const o of bubbles) {
+        const span = h + 2 * o.r;
+        let y = (o.y * span - time * o.speed - travel * o.depth * h * .35) % span;
+        if (y < 0) y += span;
+        put(o.sp, o.x * w + Math.sin(time * .35 + o.phase) * o.sway, y - o.r);
+      }
+    }
+  }
+
+  function frame() {
+    loop = requestAnimationFrame(frame);
+    draw();
+  }
+
+  let themeTimer = 0;
+  function browserColor() { // the phone browser's own bar picks up the top of the backdrop
+    clearTimeout(themeTimer);
+    themeTimer = setTimeout(() => {
+      const m = document.querySelector('meta[name=theme-color]');
+      if (m) m.content = style === COLORFUL ? rgb(a) : style === BLUR_DARK ? '#2A2C31' : '#FCFCFD';
+    }, 120);
+  }
+
+  return {
+    setStyle(s) {
+      if (blend) blend.cancel();
+      blend = null;
+      style = s; travel = base = last = 0; a = GRADIENTS[0][0]; b = GRADIENTS[0][1]; t0 = performance.now();
+      size();
+      browserColor();
+      cancelAnimationFrame(loop);
+      if (transitionsOn()) frame();
+    },
+    resize: size,
+    startSegment() { base += last; last = 0; },
+    update(from, to, t, tr) {
+      last = tr;
+      travel = base + tr;
+      const blending = blend && blend.running;
+      if (style === COLORFUL && !(blending && t === 0)) {
+        if (blending) blend.cancel();
+        a = mix(from[0], to[0], t);
+        b = mix(from[1], to[1], t);
+        browserColor();
+      }
+      if (!transitionsOn()) draw();
+    },
+    animateTo(p) {
+      if (style !== COLORFUL || (same(a, p[0]) && same(b, p[1]))) return;
+      if (blend) blend.cancel();
+      if (!transitionsOn()) { a = p[0]; b = p[1]; browserColor(); draw(); return; }
+      const a0 = a, b0 = b;
+      // ValueAnimator's default interpolator is accelerate-decelerate.
+      blend = tween(450, (t) => Math.cos((t + 1) * Math.PI) / 2 + .5, (t) => {
+        a = mix(a0, p[0], t); b = mix(b0, p[1], t);
+        browserColor();
+      });
+    },
+  };
+})();
+
+// ---------------------------------------------------------------- app state
+
+const app = $('app'), root = $('root'), navEl = $('nav'), panels = $('panels'), covers = $('covers');
+let bible = null, screen = LOADING, shownScreen = LOADING, feedMode = READ, browseBook = -1, browseReturn = HOME;
+let shuffleOrder = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
+let outgoing = null, current = null, cascadeIndex = 0, homeScroll = null, pendingHomeScroll = 0, gear = null;
+let settings = null, translationStatus = null, translationGen = 0, searchGen = 0, cover = null;
+let feedWidth = 0, feed = null;
+
+const bgStyle = () => prefs.get('bg_style', COLORFUL);
+const isNight = () => bgStyle() !== BLUR_LIGHT;
+const gradient = (v) => GRADIENTS[v % GRADIENTS.length];
+const C = { text: 'var(--text)', sub: 'var(--sub)' };
+
+function dailyIndex() {
+  const d = new Date();
+  const day = Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5), n = bible.daily.length;
+  return bible.daily[((day % n) + n) % n];
+}
+
+function ensureShuffle() {
+  if (shuffleOrder) return;
+  let seed = prefs.getStr('shuffle_seed');
+  if (!/^-?\d+$/.test(seed)) {
+    const r = crypto.getRandomValues(new Uint32Array(2));
+    seed = String(BigInt.asIntN(64, ((BigInt(r[0]) << 32n) | BigInt(r[1])) | 1n));
+    prefs.put({ shuffle_seed: seed });
+  }
+  const n = bible.count, o = Array.from({ length: n }, (_, i) => i), r = JavaRandom(seed);
+  for (let i = n - 1; i > 0; i--) {
+    const j = r.nextInt(i + 1), t = o[i];
+    o[i] = o[j]; o[j] = t;
+  }
+  shuffleOrder = o;
+}
+
+async function share(i) {
+  const body = '“' + bible.text[i] + '”\n— ' + bible.ref(i) + ' (' + bible.abbr + ')';
+  if (navigator.share) {
+    try { await navigator.share({ text: body }); return; } catch (e) { if (e && e.name === 'AbortError') return; }
+  }
+  try { await navigator.clipboard.writeText(body); toast('Verse copied'); } catch (e) { toast('Sharing isn’t available here'); }
+}
+
+function toast(s) {
+  const t = el('toast');
+  t.setAttribute('role', 'status');
+  t.textContent = s;
+  covers.appendChild(t);
+  t.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 150 });
+  setTimeout(() => { t.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, fill: 'forwards' }).onfinish = () => t.remove(); }, 1800);
+}
+
+// ---------------------------------------------------------------- screen changes
+
+/** Starts a new screen. The old one is kept in its layer for runTransition to slide away. */
+function clearScreen() {
+  if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+  const anim = transitionsOn() && navDir !== NAV_NONE && shownScreen !== LOADING && screen !== LOADING && current;
+  shownScreen = screen;
+  if (outgoing) { outgoing.remove(); outgoing = null; }
+  if (feed) { feed.destroy(); feed = null; }
+  const old = current;
+  if (old) {
+    if (old.bar) {
+      if (anim && !navKeepBar) { stay(old.bar); old.view.appendChild(old.bar); } else old.bar.remove();
+    }
+    if (anim) { stay(old.view); outgoing = old.view; outgoing.inert = true; } else old.view.remove();
+  }
+  if (!anim) { navDir = 1; navKeepBar = false; navVertical = false; }
+  current = { view: el('layer'), bar: null };
+  root.appendChild(current.view);
+  saveScreen();
+}
+
+/** Freezes a view where a running animation has got to. */
+function stay(v) {
+  for (const a of v.getAnimations()) {
+    try { a.commitStyles(); } catch (e) { /* not rendered */ }
+    a.cancel();
+  }
+}
+
+/** Call once a screen's views are in place: slides the new screen in as the old one slides out. */
+function runTransition() {
+  updateNavBar();
+  const old = outgoing, dir = navDir, keepBar = navKeepBar, vertical = navVertical;
+  navDir = 1; navKeepBar = false; navVertical = false;
+  if (!old) return;
+  const span = vertical ? root.clientHeight : root.clientWidth, fade = dir === 0, ms = fade ? 200 : 300;
+  const at = (d) => (vertical ? `translateY(${d}px)` : `translateX(${d}px)`);
+  for (const v of [current.view, keepBar ? null : current.bar]) {
+    if (!v) continue;
+    if (fade) v.animate([{ opacity: 0 }, { opacity: 1 }], { duration: ms, delay: 120, easing: PUSH, fill: 'backwards' });
+    else v.animate([{ transform: at(dir * span) }, { transform: at(0) }], { duration: ms, easing: PUSH });
+  }
+  const from = getComputedStyle(old).transform;
+  const a = fade ? old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: PUSH, fill: 'forwards' })
+    : old.animate([{ transform: from === 'none' ? at(0) : from }, { transform: at(-dir * span) }], { duration: ms, easing: PUSH, fill: 'forwards' });
+  a.onfinish = () => { old.remove(); if (outgoing === old) outgoing = null; };
+}
+
+function showLoading() {
+  screen = LOADING;
+  clearScreen();
+  const s = el('spin');
+  s.innerHTML = '<svg viewBox="0 0 48 48"><circle cx="24" cy="24" r="18"/></svg>';
+  s.setAttribute('role', 'progressbar');
+  current.view.appendChild(s);
+}
+
+function addStatusScrim() { current.view.appendChild(el('scrim')); }
+
+function showHome() {
+  screen = HOME;
+  clearScreen();
+  const scroll = el('scroll'), col = el('col home');
+  scroll.appendChild(col);
+
+  const now = new Date(), fmt = (o) => now.toLocaleDateString(undefined, o);
+  const today = fmt({ weekday: 'long' }) + ', ' + fmt({ month: 'long' }) + ' ' + now.getDate();
+  col.appendChild(text(today.toLocaleUpperCase(), 12, { color: C.sub, bold: true, ls: .08, mb: 8 }));
+
+  const title = text('Verse Feed', 32, { color: C.text, bold: true, cls: 'grow' });
+  gear = el('gear frost');
+  const spin = el('');
+  spin.style.height = '100%';
+  spin.innerHTML = svg('settings');
+  gear.appendChild(spin);
+  gear.spin = spin;
+  spin.style.transform = settings ? 'rotate(90deg)' : '';
+  tap(gear, 'Settings', () => { bump(gear); openSettings(true); });
+  const row = el('row', [title, gear], { margin: '2px 0 18px', height: '44.19px', flex: 'none' });
+  col.appendChild(row);
+
+  const daily = dailyIndex(), words = bible.text[daily];
+  const votd = text(joinLines(words, breakLines(words, 21, root.getBoundingClientRect().width - 2 * 20.19 - 2 * 22.1, { best: true })), 21, { serif: true, line: 81, mb: 12 });
+  votd.inner.style.whiteSpace = 'pre';
+  const card = diagonal(el('card', [
+    text('VERSE OF THE DAY', 12, { color: 'rgba(255,255,255,.8)', bold: true, ls: .12, mb: 12 }),
+    votd,
+    text(bible.ref(daily), 15, { bold: true, mb: 16 }),
+    el('pills', [pill('Read in context', 'rgba(255,255,255,.2)', '#fff', openDaily), el('', null, { width: '8px' }),
+      pill('Share', 'rgba(255,255,255,.2)', '#fff', () => share(daily))]),
+  ], { marginBottom: '20px', flex: 'none' }));
+  col.appendChild(card);
+
+  const pos = prefs.get('read_pos', -1), started = pos >= 0 && pos < bible.count;
+  col.appendChild(action(started ? 'Continue reading' : 'Start reading',
+    started ? bible.ref(pos) : 'Genesis 1:1, one verse at a time', () => showFeed(READ, started ? pos : 0)));
+  col.appendChild(action('Shuffle', 'An endless feed of random verses', () => showFeed(SHUFFLE, -1)));
+  col.appendChild(action('Browse', 'Jump to any book, chapter, or verse', () => { browseReturn = HOME; showBooks(); }));
+  col.appendChild(el('grow'));
+
+  const IDLE = 'Swipe up to read today’s verse in context';
+  const arrow = el('arrow');
+  arrow.innerHTML = '<svg viewBox="0 0 10 9"><path d="M1 8.2L5 .9 9 8.2"/></svg>';
+  if (transitionsOn()) arrow.classList.add('bob');
+  const hintText = text(IDLE, 13, { color: C.sub, bold: true });
+  const hint = el('hint', [arrow, hintText], { marginTop: '28px', flex: 'none' });
+  col.appendChild(hint);
+  pullPastBottom(scroll, col, (p) => {
+    hint.style.transform = `scale(${1 + .08 * Math.min(1, p)})`;
+    hintText.set(p >= 1 ? 'Release to open today’s verse' : IDLE);
+    hintText.style.color = p >= 1 ? C.text : C.sub;
+  }, openDaily);
+  col.appendChild(text(bible.title + ' (' + bible.abbr + ') · Public domain · eBible.org', 12, { color: C.sub, center: true, mt: 14 }));
+
+  current.view.appendChild(scroll);
+  addStatusScrim();
+  background.animateTo(gradient(daily)); // Colorful: Home wears today's verse's colours
+  homeScroll = scroll;
+  if (pendingHomeScroll > 0) scroll.scrollTop = pendingHomeScroll;
+  pendingHomeScroll = 0;
+  runTransition();
+}
+
+/** PullScroll: drag up past the bottom to lift the page; let go far enough to open. */
+function pullPastBottom(scroll, child, onProgress, onPull) {
+  let id = null, downY = 0, lastY = 0, startY = 0, lift = 0, pulling = false, spring = null;
+  const bottom = () => scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1;
+  const down = (y) => { if (spring) spring.cancel(); downY = lastY = y; pulling = false; lift = 0; };
+  const move = (y) => {
+    if (!pulling && y < lastY && downY - y > 8 && bottom()) { pulling = true; startY = y; }
+    lastY = y;
+    if (!pulling) return false;
+    lift = Math.max(0, startY - y) * .45;
+    child.style.transform = `translateY(${-lift}px)`;
+    onProgress(lift / 80);
+    return true;
+  };
+  const up = (ok) => {
+    if (!pulling) return;
+    pulling = false;
+    suppressClick();
+    if (ok && lift >= 80) { onPull(); return; }
+    const from = lift;
+    spring = tween(220, decel(1.6), (t) => { child.style.transform = `translateY(${-from * (1 - t)}px)`; });
+    onProgress(0);
+  };
+  scroll.addEventListener('touchstart', (e) => { if (e.touches.length === 1) { id = e.touches[0].identifier; down(e.touches[0].clientY); } }, { passive: true });
+  scroll.addEventListener('touchmove', (e) => {
+    const t = [...e.changedTouches].find((x) => x.identifier === id);
+    if (!t) return;
+    // At the bottom, claim upward drags before the browser decides there's nothing to scroll.
+    const claim = pulling || (bottom() && t.clientY < downY);
+    if (claim && e.cancelable) e.preventDefault();
+    move(t.clientY);
+  }, { passive: false });
+  const end = (ok) => (e) => { if ([...e.changedTouches].some((x) => x.identifier === id)) { id = null; up(ok); } };
+  scroll.addEventListener('touchend', end(true));
+  scroll.addEventListener('touchcancel', end(false));
+  // Mouse (the computer preview).
+  scroll.addEventListener('pointerdown', (e) => {
+    if (e.pointerType !== 'mouse' || e.button) return;
+    down(e.clientY);
+    const mv = (m) => move(m.clientY), fin = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', fin); up(true); };
+    addEventListener('pointermove', mv);
+    addEventListener('pointerup', fin);
+  });
+}
+
+/** Swallows the click that follows a drag. */
+function suppressClick() {
+  const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
+  app.addEventListener('click', stop, { capture: true, once: true });
+  setTimeout(() => app.removeEventListener('click', stop, { capture: true }), 60);
+}
+
+// ---------------------------------------------------------------- feed
+
+function feedColors() {
+  const s = bgStyle();
+  if (s === BLUR_LIGHT) return { text: '#1d2025', sub: 'rgba(29,32,37,.6)', fill: 'rgba(255,255,255,.651)', stroke: 'rgba(0,0,0,.1216)', pill: 'rgba(0,0,0,.0706)', glass: 'rgba(0,0,0,.0784)' };
+  if (s === BLUR_DARK) return { text: '#fff', sub: 'rgba(255,255,255,.6)', fill: 'rgba(255,255,255,.0784)', stroke: 'rgba(255,255,255,.149)', pill: 'rgba(255,255,255,.1216)', glass: 'rgba(255,255,255,.1216)' };
+  return { text: '#fff', sub: 'rgba(255,255,255,.702)', fill: 'rgba(255,255,255,.1216)', stroke: 'rgba(255,255,255,.251)', pill: 'rgba(255,255,255,.149)', glass: 'rgba(255,255,255,.1216)' };
+}
+
+const MAX_LINES = 6;
+
+const glyphCtx = document.createElement('canvas').getContext('2d'), glyphCache = {};
+/** Width of w in whole pixels, as Android measures it: every letter's width is rounded. */
+function androidWidth(w, size, font) {
+  let n = 0;
+  for (const g of w.match(/ffi|ffl|fi|fl|ff|[^]/gu) || []) {
+    const k = font + size + g;
+    if (glyphCache[k] === undefined) {
+      glyphCtx.font = font.replace('$', size + 'px');
+      glyphCache[k] = Math.round(glyphCtx.measureText(g).width);
+    }
+    n += glyphCache[k];
+  }
+  return n;
+}
+const SERIF_FONT = '400 $ "VF Serif", "Noto Serif", Georgia, serif', SANS_FONT = ' $ Roboto, Arial, sans-serif';
+
+/**
+ * Android's line breaking; returns where each line starts. The feed's verses use the simple strategy
+ * (fill each line); every other text uses the high-quality one (o.best), which picks the breaks that
+ * leave the least uneven lines, the last line not counting. o.marks: [from, to] pairs set in bold.
+ */
+function breakLines(s, sp, width, o) {
+  o = o || {};
+  const size = Math.floor(sp * D), max = Math.round(width * D) + (o.sans ? 1 : 0), marks = o.marks || [];
+  const measure = (from, to) => {
+    if (!o.sans) return androidWidth(s.slice(from, to), size, SERIF_FONT);
+    let n = 0, at = from;
+    for (const [a, b] of marks) {
+      const x = Math.max(a, from), y = Math.min(b, to);
+      if (x >= y) continue;
+      n += androidWidth(s.slice(at, x), size, '400' + SANS_FONT) + androidWidth(s.slice(x, y), size, '700' + SANS_FONT);
+      at = y;
+    }
+    return n + androidWidth(s.slice(at, to), size, '400' + SANS_FONT);
+  };
+  // Pieces that can't be split, each with the space before it.
+  const pieces = [], re = /(\s*)([^\s\-\u2013\u2014]*[\-\u2013\u2014]+|[^\s\-\u2013\u2014]+)/g;
+  for (let m; (m = re.exec(s));) {
+    const at = m.index + m[1].length;
+    pieces.push({ at, gap: m[1] ? measure(m.index, at) : 0, w: measure(at, at + m[2].length) });
+  }
+  const starts = [0], n = pieces.length;
+  if (!o.best) {
+    let x = 0;
+    for (const p of pieces) {
+      if (x && x + p.gap + p.w > max) { starts.push(p.at); x = p.w; } else x += (x ? p.gap : 0) + p.w;
+    }
+    return starts;
+  }
+  const linePenalty = sp * D * max, score = [0], prev = [0];
+  for (let e = 1; e <= n; e++) { // best way to end a line after piece e
+    let best = Infinity, from = e - 1, x = 0;
+    for (let b = e - 1; b >= 0; b--) {
+      x += pieces[b].w + (b < e - 1 ? pieces[b + 1].gap : 0);
+      const slack = max - x;
+      if (slack < 0 && b < e - 1) break;
+      const v = score[b] + (slack < 0 ? 1e12 : e === n ? 0 : slack * slack);
+      if (v < best) { best = v; from = b; }
+    }
+    score[e] = best + linePenalty;
+    prev[e] = from;
+  }
+  const back = [];
+  for (let e = n; e > 0; e = prev[e]) if (prev[e] > 0) back.push(pieces[prev[e]].at);
+  return starts.concat(back.reverse());
+}
+const joinLines = (s, starts) => starts.map((a, i) => s.slice(a, starts[i + 1]).trim()).join('\n');
+
+/** Splits verses into pages of at most six lines. */
+function Paginator(texts, width) {
+  const cache = new Map();
+  const lines = (v) => {
+    let r = cache.get(v);
+    if (!r) cache.set(v, r = breakLines(texts[v], 24, width));
+    return r;
+  };
+  return {
+    parts: (v) => Math.max(1, Math.ceil(lines(v).length / MAX_LINES)),
+    chunk: (v, p) => joinLines(texts[v].slice(0, lines(v)[(p + 1) * MAX_LINES]), lines(v).slice(p * MAX_LINES, (p + 1) * MAX_LINES)),
+  };
+}
+
+const key = (seq, part) => seq * 256 + part, seqOf = (k) => Math.floor(k / 256), partOf = (k) => k % 256;
+
+function showFeed(mode, start) {
+  screen = FEED;
+  feedMode = mode;
+  clearScreen();
+  const n = bible.count;
+  const posKey = ['read_pos', 'shuffle_pos', 'daily_pos'][mode], partKey = ['read_part', 'shuffle_part', 'daily_part'][mode];
+  if (mode === SHUFFLE) ensureShuffle();
+  const order = mode === SHUFFLE ? shuffleOrder : null, verseAt = (s) => (order ? order[s] : s);
+  const col = feedColors();
+  feedWidth = root.getBoundingClientRect().width;
+  const pag = Paginator(bible.text, feedWidth - 2 * 18 - 2 * 22);
+  let seq = start >= 0 ? start : prefs.get(posKey, 0);
+  seq = Math.max(0, Math.min(n - 1, seq));
+  let part = start >= 0 ? 0 : prefs.get(partKey, 0);
+  part = Math.max(0, Math.min(pag.parts(verseAt(seq)) - 1, part));
+  prefs.put({ [posKey]: seq, [partKey]: part });
+
+  background.startSegment();
+  background.animateTo(gradient(verseAt(seq)));
+
+  // The fixed "verse x/N" pill.
+  const bar = el('bar'), pillEl = el('counter', null, { background: col.pill, boxShadow: `inset 0 0 0 .76px ${col.glass}`, color: col.text });
+  const label = text('', 14, { bold: true, ls: .04, center: true });
+  pillEl.appendChild(label);
+  bar.appendChild(pillEl);
+  let widthFor = '';
+  const setCounter = (i) => {
+    const last = bible.lastVerseNumber(bible.book[i], bible.chapter[i]), s = 'verse ' + bible.verse[i] + '/' + last;
+    const widest = 'verse ' + String(last).replace(/\d/g, '8') + '/' + last;
+    if (widest !== widthFor) {
+      widthFor = widest;
+      const m = text(widest, 14, { bold: true, ls: .04 });
+      Object.assign(m.style, { position: 'absolute', visibility: 'hidden', whiteSpace: 'nowrap', fontFeatureSettings: '"tnum"' });
+      app.appendChild(m);
+      pillEl.style.minWidth = Math.ceil(m.getBoundingClientRect().width * D) / D + 32 + 'px';
+      m.remove();
+    }
+    label.set(s);
+  };
+
+  const pager = VersePager({
+    create: () => createPage(col),
+    bind: (pg, k) => bindPage(pg, pag, verseAt(seqOf(k)), partOf(k), mode),
+    next: (k) => {
+      const s = seqOf(k);
+      if (partOf(k) + 1 < pag.parts(verseAt(s))) return k + 1;
+      return s + 1 < n ? key(s + 1, 0) : NONE;
+    },
+    prev: (k) => {
+      const s = seqOf(k);
+      if (partOf(k) > 0) return k - 1;
+      return s > 0 ? key(s - 1, pag.parts(verseAt(s - 1)) - 1) : NONE;
+    },
+    onOffset: (pg, off) => {
+      if (pg.intro) {
+        if (Math.abs(off) < .001) return; // let the opening animation run unless you start swiping
+        pg.intro.cancel();
+        pg.intro = null;
+      }
+      applyReveal(pg, 1 - Math.min(1, Math.abs(off)));
+    },
+    onPageChanged: (k) => {
+      prefs.put({ [posKey]: seqOf(k), [partKey]: partOf(k) });
+      setCounter(verseAt(seqOf(k)));
+    },
+    onScroll: (from, to, t, travel) => {
+      const a = gradient(verseAt(seqOf(from)));
+      background.update(a, to === NONE ? a : gradient(verseAt(seqOf(to))), t, travel);
+    },
+  });
+  current.view.appendChild(pager.el);
+  current.bar = bar;
+  root.appendChild(bar);
+  feed = { destroy: () => pager.destroy() };
+  pager.start(key(seq, part));
+  playIntro(pager.currentPage());
+  setCounter(verseAt(seq));
+  runTransition();
+}
+
+function createPage(col) {
+  const ref = text('', 12, { color: col.sub, bold: true, ls: .12, mb: 12 });
+  const verse = text('', 24, { serif: true, spacing: 1.28, color: col.text });
+  verse.inner.style.whiteSpace = 'pre';
+  const dots = text('', 11, { color: col.sub, ls: .25, mt: 14 });
+  const box = el('vbox', [ref, verse, dots], { background: col.fill, boxShadow: `inset 0 0 0 1.14px ${col.stroke}` });
+  const page = { el: null, box, ref, verse, dots, shown: -1, words: [], intro: null, idx: 0 };
+  page.context = pill('Read in context', col.pill, col.text, () => { navDir = -1; navKeepBar = true; showFeed(READ, page.idx); });
+  page.share = pill('Share', col.pill, col.text, () => share(page.idx));
+  page.acts = el('acts', [page.context, el('', null, { width: '8px' }), page.share]);
+  page.el = el('page', [el('pcol', [box, page.acts])]);
+  return page;
+}
+
+function bindPage(pg, pag, idx, part, mode) {
+  const parts = pag.parts(idx);
+  pg.idx = idx;
+  pg.ref.set(bible.ref(idx).toUpperCase());
+  if (pg.intro) { pg.intro.cancel(); pg.intro = null; }
+  const s = pag.chunk(idx, part), frag = document.createDocumentFragment();
+  pg.words = [];
+  for (const piece of s.split(/(\s+)/)) {
+    if (!piece) continue;
+    if (/^\s/.test(piece)) { frag.appendChild(document.createTextNode(piece)); continue; }
+    const w = document.createElement('span');
+    w.textContent = piece;
+    frag.appendChild(w);
+    pg.words.push(w);
+  }
+  pg.verse.inner.replaceChildren(frag);
+  pg.shown = -1;
+  pg.last = -1;
+  pg.dots.hidden = parts <= 1;
+  if (parts > 1) pg.dots.set(Array.from({ length: parts }, (_, i) => (i === part ? '●' : '○')).join(''));
+  pg.context.hidden = mode !== SHUFFLE;
+}
+
+/** Content at arrival progress r (0 hidden, 1 settled): box first, then words, then buttons. */
+function applyReveal(pg, r) {
+  r = clamp01(r);
+  if (r === pg.shown) return;
+  pg.shown = r;
+  const box = easeOut(clamp01(r / .30));
+  pg.box.style.opacity = box;
+  pg.box.style.transform = `translateY(${(1 - box) * 24}px) scale(${.92 + .08 * box})`;
+  const w = clamp01((r - .30) / (.85 - .30));
+  if (Math.abs(w - pg.last) >= .002) {
+    pg.last = w;
+    const n = pg.words.length;
+    for (let i = 0; i < n; i++) pg.words[i].style.opacity = clamp01((w - (n > 1 ? .45 * i / (n - 1) : 0)) / .55);
+  }
+  const btn = easeOut(clamp01((r - .55) / (.90 - .55)));
+  pg.acts.style.opacity = btn;
+  pg.acts.style.transform = `translateY(${(1 - btn) * 10}px)`;
+}
+
+function playIntro(pg) {
+  if (!transitionsOn()) return;
+  applyReveal(pg, 0);
+  const a = tween(550, (t) => t, (t) => { if (pg.intro === a) applyReveal(pg, t); }, () => { if (pg.intro === a) pg.intro = null; });
+  pg.intro = a;
+}
+
+/** Full-screen vertical pager: three pages that rotate as you swipe. */
+function VersePager(ad) {
+  const view = el('pager');
+  let pages = [], keys = [NONE, NONE, NONE], drag = 0, travel = 0, anim = null, h = 0;
+  let pid = null, downX = 0, downY = 0, lastY = 0, dragging = false, samples = [], dead = false;
+
+  const bindSlot = (k) => {
+    const ok = keys[k] !== NONE;
+    pages[k].el.style.visibility = ok ? '' : 'hidden';
+    if (ok) ad.bind(pages[k], keys[k]);
+  };
+  function layout() {
+    h = view.clientHeight;
+    for (let k = 0; k < 3; k++) {
+      const y = (k - 1) * h + drag, off = h > 0 ? y / h : k - 1, a = Math.min(1, Math.abs(off));
+      pages[k].el.style.transform = `translateY(${y}px) scale(${1 - .08 * a})`;
+      pages[k].el.style.opacity = 1 - .5 * a;
+      if (keys[k] !== NONE) ad.onOffset(pages[k], off);
+    }
+    if (keys[1] !== NONE) {
+      const off = h > 0 ? -drag / h : 0, to = off > 0 ? keys[2] : off < 0 ? keys[0] : NONE;
+      ad.onScroll(keys[1], to, Math.min(1, Math.abs(off)), travel + off);
+    }
+  }
+  const finishSettle = () => { if (anim && anim.running) { anim.end(); return true; } return false; };
+  function applyDrag(dy) {
+    if (h <= 0) return;
+    let next = drag + dy;
+    if ((next > 0 && keys[0] === NONE) || (next < 0 && keys[2] === NONE)) {
+      next = Math.max(-h * .2, Math.min(h * .2, drag + dy * .35)); // rubber band at the ends
+    }
+    drag = Math.max(-h, Math.min(h, next));
+    layout();
+  }
+  /** Android's VelocityTracker: a quadratic fit over the last 100 ms, read at the newest point. */
+  function velocity(now) {
+    const last = samples[samples.length - 1];
+    if (!last || now - last.t > 40) return 0;
+    const s = samples.filter((p) => last.t - p.t <= 100).slice(-20);
+    if (s.length < 2) return 0;
+    if (s.length < 3) return (s[1].y - s[0].y) / Math.max(1, s[1].t - s[0].t) * 1000;
+    let n = s.length, sx = 0, sx2 = 0, sx3 = 0, sx4 = 0, sy = 0, sxy = 0, sx2y = 0;
+    for (const p of s) {
+      const x = p.t - last.t, y = p.y, x2 = x * x;
+      sx += x; sx2 += x2; sx3 += x2 * x; sx4 += x2 * x2; sy += y; sxy += x * y; sx2y += x2 * y;
+    }
+    const a = sx2 - sx * sx / n, b = sxy - sx * sy / n, c = sx3 - sx * sx2 / n, d = sx2y - sx2 * sy / n, e = sx4 - sx2 * sx2 / n;
+    const den = a * e - c * c;
+    return Math.abs(den) < 1e-6 ? 0 : (b * e - d * c) / den * 1000;
+  }
+  function release(vy) {
+    let dir = 0;
+    if (Math.abs(vy) > 180) dir = vy < 0 ? 1 : -1;
+    else if (drag < -h * .12) dir = 1;
+    else if (drag > h * .12) dir = -1;
+    if ((dir === 1 && drag > 0) || (dir === -1 && drag < 0)) dir = 0;
+    if ((dir === 1 && keys[2] === NONE) || (dir === -1 && keys[0] === NONE)) dir = 0;
+    settle(dir, dir === 0 ? 0 : Math.abs(vy));
+  }
+  function settle(dir, speed) {
+    if (anim) anim.cancel();
+    const to = -dir * h, from = drag, dist = Math.abs(to - from);
+    if (h <= 0 || dist < .4) {
+      drag = to;
+      if (dir) commit(dir); else layout();
+      return;
+    }
+    let ms = speed > 0 ? 2 * 1.5 * dist / speed * 1000 : 110 + 90 * (dist / h);
+    ms = Math.max(90, Math.min(200, ms));
+    const a = tween(ms, decel(1.5), (t) => { drag = from + (to - from) * t; layout(); }, () => { if (dir && anim === a) commit(dir); });
+    anim = a;
+  }
+  function commit(dir) {
+    if (dir > 0) {
+      pages = [pages[1], pages[2], pages[0]];
+      keys = [keys[1], keys[2], ad.next(keys[2])];
+      travel++;
+      drag = 0;
+      bindSlot(2);
+    } else {
+      pages = [pages[2], pages[0], pages[1]];
+      keys = [ad.prev(keys[0]), keys[0], keys[1]];
+      travel--;
+      drag = 0;
+      bindSlot(0);
+    }
+    layout();
+    if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) { /* not allowed here */ } }
+    ad.onPageChanged(keys[1]);
+  }
+
+  view.addEventListener('pointerdown', (e) => {
+    if (pid !== null || e.button) return;
+    pid = e.pointerId;
+    downX = e.clientX; downY = lastY = e.clientY;
+    samples = [{ t: e.timeStamp, y: e.clientY }];
+    dragging = finishSettle(); // swiping again mid-animation chains straight on
+    if (dragging) suppressClick2 = true;
+  });
+  let suppressClick2 = false;
+  const sample = (e) => {
+    const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const c of list.length ? list : [e]) samples.push({ t: c.timeStamp, y: c.clientY });
+    if (samples.length > 60) samples.splice(0, samples.length - 40);
+  };
+  view.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== pid) return;
+    sample(e);
+    const y = e.clientY, dy = y - downY;
+    if (!dragging && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(e.clientX - downX)) {
+      dragging = true;
+      lastY = y;
+      suppressClick2 = true;
+      try { view.setPointerCapture(pid); } catch (x) { /* pointer already gone */ }
+    }
+    if (dragging) { applyDrag(y - lastY); lastY = y; }
+  });
+  const finish = (e) => {
+    if (e.pointerId !== pid) return;
+    pid = null;
+    if (dragging) {
+      dragging = false;
+      suppressClick();
+      release(velocity(e.timeStamp));
+    }
+  };
+  view.addEventListener('pointerup', finish);
+  view.addEventListener('pointercancel', finish);
+  let wheelAt = 0;
+  view.addEventListener('wheel', (e) => { // mouse wheel and trackpads
+    e.preventDefault();
+    if (Math.abs(e.deltaY) < 4 || e.timeStamp - wheelAt < 260) return;
+    wheelAt = e.timeStamp;
+    step(e.deltaY > 0 ? 1 : -1);
+  }, { passive: false });
+  function step(dir) {
+    finishSettle();
+    if ((dir === 1 && keys[2] === NONE) || (dir === -1 && keys[0] === NONE)) return;
+    settle(dir, 0);
+  }
+  const onKey = (e) => {
+    if (dead || settings || e.target.tagName === 'INPUT') return;
+    if (e.key === 'ArrowDown' || e.key === 'PageDown') step(1);
+    else if (e.key === 'ArrowUp' || e.key === 'PageUp') step(-1);
+  };
+  addEventListener('keydown', onKey);
+  const ro = new ResizeObserver(() => {
+    if (dead || !pages.length || view.clientHeight === h) return;
+    if (anim) anim.cancel();
+    drag = 0;
+    layout();
+  });
+  ro.observe(view);
+
+  return {
+    el: view,
+    start(k) {
+      for (let i = 0; i < 3; i++) { pages[i] = ad.create(); view.appendChild(pages[i].el); }
+      keys = [ad.prev(k), k, ad.next(k)];
+      for (let i = 0; i < 3; i++) bindSlot(i);
+      layout();
+    },
+    currentPage: () => pages[1],
+    destroy() { dead = true; if (anim) anim.cancel(); ro.disconnect(); removeEventListener('keydown', onKey); },
+  };
+}
+
+// ---------------------------------------------------------------- bottom bar
+
+const TABS = [['home', 'Home'], ['read', 'Read'], ['shuffle', 'Shuffle'], ['search', 'Go to']];
+const nav = { cells: [], icons: [], ind: null };
+
+function buildNavBar() {
+  const row = el('nav-row');
+  TABS.forEach(([icon, label], i) => {
+    const ic = el('ic');
+    ic.innerHTML = svg(icon);
+    const cell = el('nav-cell', [ic]);
+    tap(cell, label, () => { bump(ic); onTab(i); });
+    row.appendChild(cell);
+    nav.cells.push(cell);
+    nav.icons.push(ic);
+  });
+  nav.ind = el('nav-ind');
+  navEl.append(row, el('nav-line'), nav.ind);
+  new ResizeObserver(() => placeIndicator(false)).observe(navEl);
+}
+
+function currentTab() {
+  if (screen === FEED) return feedMode === SHUFFLE ? 2 : feedMode === READ ? 1 : 0;
+  return screen === BOOKS || screen === CHAPTERS || screen === VERSES ? 3 : 0;
+}
+
+function onTab(tab) {
+  if (!bible) return;
+  if (settings) closeSettings();
+  const cur = currentTab();
+  if (tab === cur) {
+    if (tab === 0) {
+      if (screen === FEED) leaveDaily(false);
+      else if (homeScroll) homeScroll.scrollTo({ top: 0, behavior: transitionsOn() ? 'smooth' : 'auto' });
+    }
+    return;
+  }
+  navDir = tab > cur ? 1 : -1;
+  navKeepBar = screen === FEED && (tab === 1 || tab === 2);
+  if (tab === 0) showHome();
+  else if (tab === 1) showFeed(READ, -1);
+  else if (tab === 2) showFeed(SHUFFLE, -1);
+  else { browseReturn = screen === FEED ? FEED : HOME; showBooks(); }
+}
+
+function updateNavBar() {
+  const active = currentTab();
+  nav.cells.forEach((c, i) => {
+    c.classList.toggle('on', i === active);
+    if (i === active) c.setAttribute('aria-current', 'page'); else c.removeAttribute('aria-current');
+  });
+  const changed = active !== navActive;
+  if (changed && transitionsOn() && navActive >= 0) {
+    const ic = nav.icons[active];
+    if (ic.bump) ic.bump.cancel();
+    ic.bump = animate(ic, (t) => ({ transform: `scale(${.8 + .2 * t})` }), 260, overshoot(2.5));
+  }
+  navActive = active;
+  placeIndicator(changed);
+}
+
+function placeIndicator(anim) {
+  if (navActive < 0) return;
+  const cell = navEl.clientWidth / 4, x = cell * navActive + (cell - 32) / 2, to = `translateX(${x}px)`;
+  const from = getComputedStyle(nav.ind).transform;
+  nav.ind.style.transform = to;
+  for (const a of nav.ind.getAnimations()) a.cancel();
+  if (anim && transitionsOn() && from !== 'none') nav.ind.animate([{ transform: from }, { transform: to }], { duration: 280, easing: GLIDE });
+}
+
+function openDaily() { navVertical = true; navDir = 1; showFeed(DAILY, dailyIndex()); }
+function leaveDaily(toBottom) { navVertical = true; navDir = -1; pendingHomeScroll = toBottom ? 1e6 : 0; showHome(); }
+
+// ---------------------------------------------------------------- browse and search
+
+function browseScaffold(title, subtitle) {
+  clearScreen();
+  cascadeIndex = 0;
+  const scroll = el('scroll'), col = el('browse');
+  scroll.appendChild(col);
+  const back = tap(el('', [text('‹', 30, { color: C.text, center: true })], {
+    width: '48px', height: '48px', borderRadius: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }), 'Back', handleBack);
+  col.appendChild(el('row', [back, text(title, 24, { color: C.text, bold: true, cls: 'grow' })], { height: '48px', marginBottom: subtitle ? '0' : '4px' }));
+  if (subtitle) col.appendChild(text(subtitle, 14, { color: C.sub, mb: 12, pad: '0 0 0 48px' }));
+  current.view.appendChild(scroll);
+  addStatusScrim();
+  runTransition();
+  return col;
+}
+
+const sectionLabel = (col, s) => col.appendChild(text(s.toUpperCase(), 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mt: 16, mb: 8 }));
+
+/** A grid of tiles that pop in one after another, shortly after the screen slides in. */
+function grid(labels, cols, fn) {
+  const g = el('grid');
+  labels.forEach((l, i) => {
+    const t = tap(el('tile frost', [text(l, 15, { color: C.text })], { width: `calc(${100 / cols}% - 8.38px)` }), null, () => fn(i));
+    g.appendChild(t);
+    popIn(t, 70 + Math.min(cascadeIndex++, 28) * 12);
+  });
+  return g;
+}
+
+function showBooks() {
+  screen = BOOKS;
+  const col = browseScaffold('Books', null);
+  const input = document.createElement('input');
+  input.className = 'search';
+  input.id = 'search';
+  input.type = 'search';
+  input.placeholder = 'Search: John 3:16, Ps 23, or words';
+  input.setAttribute('aria-label', 'Search');
+  input.enterKeyHint = 'search';
+  input.autocomplete = 'off';
+  input.setAttribute('autocorrect', 'off');
+  input.autocapitalize = 'off';
+  input.spellcheck = false;
+  const results = el('stack'), browse = el('stack');
+  results.hidden = true;
+  sectionLabel(browse, 'Old Testament');
+  browse.appendChild(grid(NAMES.slice(0, OT), 2, (i) => openBook(i)));
+  sectionLabel(browse, 'New Testament');
+  browse.appendChild(grid(NAMES.slice(OT), 2, (i) => openBook(OT + i)));
+  col.append(input, results, browse);
+  input.addEventListener('input', () => runSearch(input.value, results, browse));
+  input.addEventListener('keydown', (e) => {
+    if (e.key !== 'Enter') return;
+    e.preventDefault();
+    const first = results.querySelector('.tap');
+    if (first) first.click();
+  });
+}
+
+function runSearch(raw, results, browse) {
+  const gen = ++searchGen, q = raw.trim();
+  results.replaceChildren();
+  results.hidden = !q;
+  browse.hidden = !!q;
+  if (!q) return;
+  let shown = 0;
+  for (const h of references(bible, q)) {
+    const row = resultRow(h.title, h.subtitle, '', h.index < 0 ? 1 : 3,
+      () => (h.index < 0 ? openBook(h.book) : showFeed(READ, h.index)));
+    results.appendChild(row);
+    popIn(row, Math.min(shown++, 8) * 22);
+  }
+  const needle = normalizeText(q);
+  if (letterCount(needle) < 3) {
+    if (!shown) results.appendChild(text('No matches', 13, { color: C.sub, pad: '0 4px', mt: 12 }));
+    return;
+  }
+  let label = text('Searching verses…', 13, { color: C.sub, pad: '0 4px', mt: 14, mb: 4 });
+  results.appendChild(label);
+  const B = bible, refHits = shown;
+  setTimeout(async () => {
+    if (gen !== searchGen || screen !== BOOKS) return; // the user kept typing
+    const { found, total } = await B.search(needle, 60);
+    if (gen !== searchGen || screen !== BOOKS) return;
+    if (!total) {
+      if (!refHits) label.set('No matches'); else label.remove();
+      return;
+    }
+    label.set('VERSES · ' + (total > 60 ? '60+' : total) + (total === 1 ? ' match' : ' matches'));
+    label.inner.style.fontWeight = '700';
+    label.inner.style.letterSpacing = '.08em';
+    found.forEach((i, k) => {
+      const row = resultRow(B.ref(i), B.text[i], needle, 3, () => showFeed(READ, i));
+      results.appendChild(row);
+      popIn(row, Math.min(k, 8) * 22);
+    });
+  }, 200);
+}
+
+/** One line of a result, with every occurrence of the needle in bold. marks: [from, to] pairs. */
+function markLine(s, from, to, marks) {
+  const line = el('');
+  let at = from;
+  for (const [a, b] of marks) {
+    const x = Math.max(a, from), y = Math.min(b, to);
+    if (x >= y) continue;
+    line.append(s.slice(at, x));
+    const bold = document.createElement('b');
+    bold.style.color = C.text;
+    bold.textContent = s.slice(x, y);
+    line.append(bold);
+    at = y;
+  }
+  line.append(s.slice(at, to));
+  return line;
+}
+
+function resultRow(title, sub, needle, maxLines, fn) {
+  const t = text('', 14, { color: C.sub, mt: 1.9 }), marks = [];
+  if (needle) {
+    const norm = normalizeText(sub);
+    if (norm.length === sub.length) {
+      for (let at = norm.indexOf(needle); at >= 0; at = norm.indexOf(needle, at + needle.length)) marks.push([at, at + needle.length]);
+    }
+  }
+  const starts = breakLines(sub, 14, root.getBoundingClientRect().width - 2 * 16 - 2 * 16, { sans: true, best: true, marks }), n = Math.min(starts.length, maxLines);
+  t.inner.replaceChildren();
+  for (let k = 0; k < n; k++) {
+    const last = k === n - 1, line = markLine(sub, starts[k], last ? sub.length : starts[k + 1], marks);
+    line.className = last && starts.length > maxLines ? 'cut' : 'line';
+    t.inner.appendChild(line);
+  }
+  return tap(el('frost', [text(title, 16, { color: C.text, bold: true }), t], { borderRadius: '16px', padding: '12.28px 16px', margin: '4.19px 0' }), null, fn);
+}
+
+function openBook(b) {
+  browseBook = b;
+  if (bible.chapterCount(b) === 1) showVerses(b, 1); else showChapters(b);
+}
+
+function showChapters(b) {
+  screen = CHAPTERS;
+  browseBook = b;
+  const col = browseScaffold(NAMES[b], 'Choose a chapter');
+  col.appendChild(grid(Array.from({ length: bible.chapterCount(b) }, (_, i) => String(i + 1)), 5, (i) => showVerses(b, i + 1)));
+}
+
+function showVerses(b, ch) {
+  screen = VERSES;
+  browseBook = b;
+  prefs.put({ browse_verses_book: b, browse_verses_chapter: ch });
+  const name = b === PSALMS ? 'Psalm' : NAMES[b];
+  const col = browseScaffold(bible.chapterCount(b) === 1 ? NAMES[b] : name + ' ' + ch, 'Choose a verse to start scrolling from');
+  const start = bible.chapterStart[b][ch - 1], end = bible.chapterEnd(b, ch);
+  col.appendChild(grid(bible.verse.slice(start, end).map(String), 5, (i) => showFeed(READ, start + i)));
+}
+
+// ---------------------------------------------------------------- shared pieces
+
+function pill(label, fill, color, fn) {
+  return tap(el('pill', [text(label, 14, { bold: true, color })], { background: fill }), null, fn);
+}
+
+function action(title, sub, fn) {
+  return tap(el('frost', [text(title, 17, { color: C.text, bold: true }), text(sub, 14, { color: C.sub, mt: 2 })],
+    { borderRadius: '18px', padding: '16px 18px', marginBottom: '10px', flex: 'none' }), null, fn);
+}
+
+// ---------------------------------------------------------------- settings
+
+function openSettings(anim) {
+  if (settings || !bible) return;
+  anim = anim && transitionsOn();
+  const panel = el('fill'), dim = el('fill dim'), card = el('sheet');
+  dim.addEventListener('click', closeSettings);
+  card.setAttribute('role', 'dialog');
+  card.setAttribute('aria-label', 'Settings');
+  const title = text('Settings', 20, { color: C.text, bold: true });
+  card.appendChild(title);
+  const s1 = section('Translation', ABBR, [0, 1], 'translation', 0, switchTranslation);
+  translationStatus = text(bible.title, 13, { color: C.sub, pad: '0 4px', mt: 8 });
+  s1.appendChild(translationStatus);
+  const s2 = section('Theme', ['Colorful', 'Blur light', 'Blur dark'], [COLORFUL, BLUR_LIGHT, BLUR_DARK], 'bg_style', COLORFUL, switchTheme);
+  card.append(s1, s2);
+  const sw = root.clientWidth, w = Math.min(360, sw - 24), o = app.getBoundingClientRect(), g = gear.getBoundingClientRect();
+  card.style.width = w + 'px';
+  card.style.top = g.bottom - o.top + 4 + 'px';
+  card.style.transformOrigin = g.left - o.left + g.width / 2 - (sw - 12 - w) + 'px 0';
+  panel.append(dim, card);
+  panels.appendChild(panel);
+  settings = { panel, dim, card };
+  for (const s of [s1, s2]) s.seg.place();
+  turnGear(true, anim);
+  syncHistory();
+  if (!anim) return;
+  animate(dim, (t) => ({ opacity: t }), 220, (t) => Math.cos((t + 1) * Math.PI) / 2 + .5);
+  animate(card, (t) => ({ opacity: clamp01(t), transform: `scale(${.55 + .45 * t})` }), 320, overshoot(1));
+  popIn(title, 60);
+  popIn(s1, 100);
+  popIn(s2, 145);
+}
+
+function closeSettings() {
+  const s = settings;
+  if (!s) return;
+  settings = null;
+  translationStatus = null;
+  turnGear(false, true);
+  syncHistory();
+  if (!transitionsOn()) { s.panel.remove(); return; }
+  s.panel.style.pointerEvents = 'none';
+  s.panel.inert = true;
+  for (const c of s.panel.children) c.style.pointerEvents = 'none';
+  s.dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'cubic-bezier(.3642,0,.6358,1)', fill: 'forwards' });
+  const a = animate(s.card, (t) => ({ opacity: 1 - t, transform: `scale(${1 - .4 * t})` }), 180, accel(1.6));
+  a.effect.updateTiming({ fill: 'both' });
+  a.onfinish = () => s.panel.remove();
+}
+
+function turnGear(open, anim) {
+  if (!gear) return;
+  const to = open ? 90 : 0;
+  gear.spin.style.transform = `rotate(${to}deg)`;
+  if (anim && transitionsOn()) animate(gear.spin, (t) => ({ transform: `rotate(${90 - to + (2 * to - 90) * t}deg)` }), 320, decel(1.8));
+}
+
+function section(label, labels, values, prefKey, def, onPick) {
+  const seg = segmented(labels, values, prefKey, def, onPick);
+  const s = el('', [text(label.toUpperCase(), 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 }), seg], { paddingTop: '18px' });
+  s.seg = seg;
+  return s;
+}
+
+function segmented(labels, values, prefKey, def, onPick) {
+  const hl = diagonal(el('seg-hl')), row = el('seg-row'), seg = el('seg', [hl, row]);
+  let sel = Math.max(0, values.indexOf(prefs.get(prefKey, def)));
+  const opts = labels.map((l, i) => {
+    const t = text(l, 14, { bold: true });
+    const o = tap(el('opt', [t]), l, () => {
+      bump(o);
+      if (i === sel) return;
+      const from = opts[sel];
+      sel = i;
+      opts.forEach((x, k) => x.setAttribute('aria-pressed', k === sel));
+      prefs.put({ [prefKey]: values[i] });
+      glide(hl, from, o);
+      onPick(values[i]);
+    });
+    o.setAttribute('aria-pressed', i === sel);
+    o.style.color = i === sel ? '#fff' : C.text;
+    row.appendChild(o);
+    return o;
+  });
+  seg.place = () => {
+    const o = opts[sel];
+    Object.assign(hl.style, { width: o.offsetWidth + 'px', height: o.offsetHeight + 'px', transform: `translateX(${o.offsetLeft}px)` });
+  };
+  return seg;
+}
+
+function glide(hl, from, to) {
+  const x0 = from.offsetLeft, x1 = to.offsetLeft;
+  const end = () => { hl.style.transform = `translateX(${x1}px)`; from.style.color = C.text; to.style.color = '#fff'; };
+  if (!transitionsOn()) { end(); return; }
+  const off = getComputedStyle(from).getPropertyValue('--text').trim();
+  const c = [0, 1, 2].map((i) => parseInt(off.slice(1 + 2 * i, 3 + 2 * i), 16));
+  const col = (t) => `rgb(${c.map((v) => Math.round(255 + (v - 255) * t)).join(',')})`;
+  tween(260, glideEase, (t) => {
+    hl.style.transform = `translateX(${x0 + (x1 - x0) * t}px) scaleX(${1 + .08 * Math.sin(Math.PI * t)})`;
+    from.style.color = col(t);
+    to.style.color = col(1 - t);
+  }, end);
+}
+
+/** Loads the translation just picked, keeping settings open, then fades the screen to the new text. */
+async function switchTranslation(target) {
+  const gen = ++translationGen;
+  if (translationStatus) {
+    translationStatus.set('Loading ' + TITLES[target] + '…');
+    translationStatus.style.opacity = .5;
+  }
+  let nb;
+  try { nb = await loadBible(target); } catch (e) {
+    if (gen !== translationGen) return;
+    prefs.put({ translation: bible.translation });
+    if (settings) { closeSettings(); openSettings(false); }
+    toast('Couldn’t load that translation. Check your connection.');
+    return;
+  }
+  if (gen !== translationGen) return;
+  const old = bible, put = { read_part: 0, shuffle_part: 0, shuffle_pos: Math.min(prefs.get('shuffle_pos', 0), nb.count - 1) };
+  const rp = prefs.get('read_pos', -1);
+  if (old && rp >= 0 && rp < old.count) put.read_pos = nb.indexAtOrAfter(old.book[rp], old.chapter[rp], old.verse[rp]);
+  prefs.put(put);
+  bible = nb;
+  shuffleOrder = null;
+  if (translationStatus) {
+    const t = translationStatus;
+    t.set(nb.title + '  ✓');
+    t.style.opacity = 1;
+    if (transitionsOn()) t.animate([{ opacity: .5 }, { opacity: 1 }], { duration: 200, easing: 'cubic-bezier(.3642,0,.6358,1)' });
+  }
+  navDir = 0;
+  refreshScreen();
+}
+
+function refreshScreen() {
+  if (screen === FEED) showFeed(feedMode, -1);
+  else if (screen === BOOKS || screen === VERSES) showBooks();
+  else if (screen === CHAPTERS) { if (browseBook >= 0) showChapters(browseBook); else showBooks(); }
+  else { pendingHomeScroll = homeScroll ? homeScroll.scrollTop : 0; showHome(); }
+}
+
+/** The old look blurs out and fades while the rebuilt screen underneath sharpens into focus. */
+function switchTheme() {
+  removeCover();
+  const c = transitionsOn() ? makeCover() : null;
+  if (c) { covers.appendChild(c.el); cover = c; c.after(); }
+  applyTheme();
+  const open = !!settings;
+  if (open) { settings.panel.remove(); settings = null; translationStatus = null; }
+  navDir = NAV_NONE;
+  refreshScreen();
+  if (open) openSettings(false);
+  if (!c) return;
+  // Run by the compositor, so the blur never waits for the page to repaint.
+  const run = (e, frame) => animate(e, frame, 420, decel(1.4));
+  c.anims = [
+    run(c.el, (t) => ({ opacity: 1 - t })),
+    run(c.snap, (t) => ({ filter: `blur(${sigma(.2 + 28 * Math.min(1, t * 1.6))}px)` })),
+    run(root, (t) => ({ filter: `blur(${t >= 1 ? 0 : sigma(28 * .6 * (1 - t))}px)` })),
+  ];
+  c.anims[0].onfinish = () => { if (cover === c) removeCover(); };
+}
+
+const sigma = (r) => .57735 * r + .19; // Android blur radius -> Gaussian sigma (dp)
+
+/**
+ * A copy of what's on screen. Only the content (snap) gets blurred; behind it sits a sharp copy of the
+ * old backdrop, which is soft anyway, so the blur's faded edges never show the new look through.
+ */
+function makeCover() {
+  const snap = el('snap'), pos = [];
+  const bg = document.createElement('canvas'), src = $('bg');
+  bg.width = src.width; bg.height = src.height;
+  bg.getContext('2d').drawImage(src, 0, 0);
+  Object.assign(bg.style, { position: 'absolute', inset: '0', width: '100%', height: '100%' });
+  for (const part of [root, navEl, panels]) {
+    const k = part.cloneNode(true), from = part.querySelectorAll('.scroll'), to = k.querySelectorAll('.scroll');
+    from.forEach((s, i) => pos.push([to[i], s.scrollTop]));
+    k.removeAttribute('id');
+    if (part === navEl) {
+      Object.assign(k.style, { position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 'var(--ib)', background: 'var(--navbg)' });
+      const ind = k.querySelector('.nav-ind');
+      if (ind) ind.style.transform = nav.ind.style.transform;
+    } else k.style.cssText += ';position:absolute;inset:0;overflow:hidden';
+    k.inert = true;
+    snap.appendChild(k);
+  }
+  // Keep the old theme's colours inside the copy.
+  const cs = getComputedStyle(document.documentElement);
+  for (const v of ['--bg', '--surface', '--sheet', '--track', '--scrim', '--scrim0', '--stroke', '--text', '--sub', '--navbg', '--navline']) {
+    snap.style.setProperty(v, cs.getPropertyValue(v));
+  }
+  snap.style.color = 'var(--text)';
+  const box = el('fill cover', [bg, snap]);
+  box.setAttribute('aria-hidden', 'true');
+  return { el: box, snap, anims: [], after: () => pos.forEach(([s, y]) => { s.scrollTop = y; }) };
+}
+
+function removeCover() {
+  if (!cover) return;
+  for (const a of cover.anims) { a.onfinish = null; a.cancel(); }
+  cover.el.remove();
+  cover = null;
+}
+
+function applyTheme() {
+  document.documentElement.classList.toggle('light', !isNight());
+  background.setStyle(bgStyle());
+}
+
+// ---------------------------------------------------------------- back button
+
+function handleBack() {
+  if (!bible) return;
+  if (settings) { closeSettings(); return; }
+  navDir = -1;
+  if (screen === FEED) { if (feedMode === DAILY) leaveDaily(true); else showHome(); }
+  else if (screen === BOOKS) { if (browseReturn === FEED) showFeed(feedMode, -1); else showHome(); }
+  else if (screen === CHAPTERS) showBooks();
+  else if (screen === VERSES) { if (bible.chapterCount(browseBook) === 1) showBooks(); else showChapters(browseBook); }
+}
+
+// The phone's back button/gesture: while there is somewhere to go back to inside the app, one spare
+// history entry catches it.
+let spare = false, popping = false;
+const deep = () => bible && (settings || screen !== HOME);
+function syncHistory() {
+  if (popping || spare || !deep()) return;
+  try { history.pushState({ vf: 1 }, ''); spare = true; } catch (e) { /* not allowed here */ }
+}
+addEventListener('popstate', () => {
+  if (!spare) return;
+  spare = false;
+  if (!deep()) { history.back(); return; } // on Home: leave the site, like Back leaves the app
+  popping = true;
+  handleBack();
+  popping = false;
+  syncHistory();
+});
+addEventListener('keydown', (e) => { if (e.key === 'Escape' && deep()) handleBack(); });
+
+// Like onSaveInstanceState: a reload (or a tab the phone dropped) comes back to the same screen.
+function saveScreen() {
+  if (!bible) return;
+  try { sessionStorage.setItem('versefeed', JSON.stringify({ screen, feedMode, browseBook, browseReturn })); } catch (e) { /* fine */ }
+  syncHistory();
+}
+
+function restore() {
+  let s = null;
+  try { s = JSON.parse(sessionStorage.getItem('versefeed')); } catch (e) { /* fine */ }
+  if (!s || typeof s.screen !== 'number') { showHome(); return; }
+  feedMode = [READ, SHUFFLE, DAILY].includes(s.feedMode) ? s.feedMode : READ;
+  browseBook = NAMES[s.browseBook] ? s.browseBook : -1;
+  browseReturn = s.browseReturn === FEED ? FEED : HOME;
+  const vb = prefs.get('browse_verses_book', -1), vc = prefs.get('browse_verses_chapter', -1);
+  if (s.screen === FEED) showFeed(feedMode, -1);
+  else if (s.screen === BOOKS) showBooks();
+  else if (s.screen === CHAPTERS && browseBook >= 0) showChapters(browseBook);
+  else if (s.screen === VERSES && vb >= 0 && vc > 0) showVerses(vb, vc);
+  else showHome();
+}
+
+// ---------------------------------------------------------------- start
+
+/** Hides the bottom bar while the on-screen keyboard is up. */
+function watchKeyboard() {
+  const vv = window.visualViewport;
+  if (!vv) return;
+  const check = () => {
+    const kb = Math.round(innerHeight - vv.height - vv.offsetTop), up = kb > 120 && vv.scale < 1.05;
+    navEl.hidden = up;
+    document.documentElement.style.setProperty('--insb', up ? kb + 'px' : 'calc(var(--navh) + var(--ib))');
+  };
+  vv.addEventListener('resize', check);
+  vv.addEventListener('scroll', check);
+}
+
+function watchSize() {
+  new ResizeObserver(() => {
+    background.resize();
+    if (screen === FEED && bible && root.clientWidth > 0 && Math.abs(root.getBoundingClientRect().width - feedWidth) > .01) {
+      navDir = NAV_NONE;
+      showFeed(feedMode, -1);
+    }
+  }).observe(app);
+}
+
+async function load() {
+  showLoading();
+  const fonts = document.fonts ? Promise.race([
+    Promise.all(['24px "VF Serif"', '400 14px Roboto', '700 14px Roboto'].map((f) => document.fonts.load(f, 'Verse 1'))),
+    new Promise((r) => setTimeout(r, 4000)),
+  ]).catch(() => {}) : null;
+  try {
+    let t = prefs.get('translation', 0);
+    if (t !== 1) t = 0;
+    const [b] = await Promise.all([loadBible(t), fonts]);
+    bible = b;
+    restore();
+  } catch (e) {
+    const p = el('failed');
+    p.textContent = 'Couldn’t load the Bible text. Check your connection.';
+    const b = document.createElement('button');
+    b.type = 'button';
+    b.textContent = 'Try again';
+    b.onclick = load;
+    p.appendChild(b);
+    current.view.replaceChildren(p);
+  }
+}
+
+function boot() {
+  buildNavBar();
+  applyTheme();
+  watchKeyboard();
+  watchSize();
+  document.addEventListener('contextmenu', (e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
+  document.addEventListener('gesturestart', (e) => e.preventDefault());
+  load();
+}
+
+if (matchMedia('(hover: hover) and (pointer: fine)').matches && innerWidth > 700) {
+  $('gate').hidden = false;
+  app.hidden = true;
+  $('gate-go').onclick = () => {
+    $('gate').hidden = true;
+    app.hidden = false;
+    document.body.classList.add('framed');
+    boot();
+  };
+} else boot();
+})();
