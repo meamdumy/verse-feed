@@ -248,7 +248,10 @@ function JavaRandom(seed) {
 // ---------------------------------------------------------------- Bible
 
 const files = {};
-const getText = (name) => files[name] || (files[name] = fetch(name).then((r) => {
+/** A text file: built into the page (the single-file index.html) or fetched from beside it. */
+const getText = (name) => files[name] || (files[name] = document.getElementById('file-' + name)
+  ? Promise.resolve(document.getElementById('file-' + name).textContent)
+  : fetch(name).then((r) => {
   if (!r.ok) throw new Error(name + ' ' + r.status);
   return r.text();
 }).catch((e) => { delete files[name]; throw e; }));
@@ -1061,9 +1064,7 @@ function VersePager(ad) {
     downX = e.clientX; downY = lastY = e.clientY;
     samples = [{ t: e.timeStamp, y: e.clientY }];
     dragging = finishSettle(); // swiping again mid-animation chains straight on
-    if (dragging) suppressClick2 = true;
   });
-  let suppressClick2 = false;
   const sample = (e) => {
     const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
     for (const c of list.length ? list : [e]) samples.push({ t: c.timeStamp, y: c.clientY });
@@ -1076,7 +1077,6 @@ function VersePager(ad) {
     if (!dragging && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(e.clientX - downX)) {
       dragging = true;
       lastY = y;
-      suppressClick2 = true;
       try { view.setPointerCapture(pid); } catch (x) { /* pointer already gone */ }
     }
     if (dragging) { applyDrag(y - lastY); lastY = y; }
