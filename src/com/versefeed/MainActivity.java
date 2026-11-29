@@ -37,6 +37,7 @@ import android.text.TextWatcher;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.util.TypedValue;
+import android.view.Display;
 import android.view.Gravity;
 import android.view.MotionEvent;
 import android.view.View;
@@ -375,6 +376,42 @@ public final class MainActivity extends Activity {
             WindowManager.LayoutParams lp = w.getAttributes();
             lp.layoutInDisplayCutoutMode = WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
             w.setAttributes(lp);
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        requestFastestDisplay(); // again on every return: the screen's modes can change meanwhile
+    }
+
+    /**
+     * Asks for the screen's highest refresh rate (120 Hz where there is one). Without a request the
+     * phone chooses for itself, and many settle on 60 Hz.
+     */
+    @SuppressWarnings("deprecation")
+    private void requestFastestDisplay() {
+        Display d = Build.VERSION.SDK_INT >= 30 ? getDisplay() : getWindowManager().getDefaultDisplay();
+        if (d == null) return;
+        Display.Mode now = d.getMode(), best = now;
+        for (Display.Mode m : d.getSupportedModes()) { // only modes at the current resolution
+            if (m.getPhysicalWidth() == now.getPhysicalWidth() && m.getPhysicalHeight() == now.getPhysicalHeight()
+                    && m.getRefreshRate() > best.getRefreshRate() + 0.5f) {
+                best = m;
+            }
+        }
+        Window w = getWindow();
+        WindowManager.LayoutParams lp = w.getAttributes();
+        if (lp.preferredDisplayModeId != best.getModeId() || lp.preferredRefreshRate != best.getRefreshRate()) {
+            lp.preferredDisplayModeId = best.getModeId();
+            lp.preferredRefreshRate = best.getRefreshRate();
+            w.setAttributes(lp);
+        }
+        if (Build.VERSION.SDK_INT >= 35) { // Android 15+ also picks a rate per view, and may lower it
+            w.setFrameRatePowerSavingsBalanced(false);
+            w.getDecorView().setRequestedFrameRate(best.getRefreshRate());
+            appFrame.setRequestedFrameRate(best.getRefreshRate());
+            background.setRequestedFrameRate(best.getRefreshRate());
         }
     }
 
@@ -1827,6 +1864,7 @@ public final class MainActivity extends Activity {
         appFrame.removeView(background);
         appFrame.addView(fresh, 0, match());
         background = fresh;
+        requestFastestDisplay();
         boolean settingsOpen = settingsPanel != null;
         if (settingsOpen) { // rebuild the card in the new colours, already open
             ViewGroup parent = (ViewGroup) settingsPanel.getParent();
