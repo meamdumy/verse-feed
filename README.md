@@ -54,8 +54,8 @@ own Apple ID. A free Apple ID works. You need a Windows PC or a Mac and a USB ca
 3. Plug in your iPhone, unlock it, and tap **Trust** when it asks about this computer.
 4. Open Sideloadly. Pick your iPhone, drag `VerseFeed.ipa` into the window, type your Apple ID
    email, and click **Start**. Enter your Apple ID password, and the verification code if asked.
-   These go only to Apple, which uses them to sign the app for your phone. Some people use a
-   spare Apple ID for this.
+   Sideloadly uses them to sign in to Apple and sign the app for your phone. It's a third-party
+   tool that this project doesn't control, so consider using a spare Apple ID.
 5. On the iPhone, turn on Developer Mode: **Settings > Privacy & Security > Developer Mode**,
    then restart and confirm. (The option appears after the first install attempt.)
 6. Trust your Apple ID: **Settings > General > VPN & Device Management**, tap your Apple ID,
