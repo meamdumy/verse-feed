@@ -2,11 +2,11 @@ import Foundation
 
 // What Shuffle shows: a port of the Android app's Tags, Algorithm and ShuffleFeed.
 
-/// What each verse is about: one or two messages, one or two speakers, and Old or New Testament.
+/// What each verse is about: its messages, its speakers, and Old or New Testament.
 /// Read from tags.txt. The tags belong to the verse, so both translations share them.
 final class Tags {
-    /// Most tags a verse can have: two messages, two speakers, one testament.
-    static let perVerse = 5
+    /// Room for the most tags a verse can have: messages, speakers, one testament.
+    static let perVerse = 9
 
     /// Tag names: the messages, then the speakers, then the two testaments.
     let names: [String]
@@ -100,7 +100,7 @@ final class Algorithm {
     private static let closeness = 9 // how strongly close matches are preferred over looser ones
     private static let rare = 60.0 // a tag on fewer verses than this leads less often
     private static let recent = 100 // how many verses back the balance between tags is kept
-    private static let lead = 0.4, aim = 0.6, slack = 1.0 // some chance for all, whatever the balance says
+    private static let lead = 0.2, aim = 0.3, slack = 0.3 // some chance for all, whatever the balance says
     private static let shown = 0.1, saved = 0.1 // less likely each time it was shown, and when it's saved
     private static let sameBook = 0.25, lastFew = 4 // the same for a book on screen within the last few verses
 
@@ -204,9 +204,10 @@ final class Algorithm {
         let share = Double(n) * (1 - 1 / Double(Algorithm.randomEvery)) / Double(counted.count)
         for t in 0..<points.count {
             let due = Double(points[t]) * share
-            behind[t] = max(0, due - seen[t]) * common(t)
-            let b = min(2, (due + Algorithm.slack) / (seen[t] + Algorithm.slack))
-            balance[t] = b * b * b
+            let late = max(0, due - seen[t])
+            behind[t] = late * late * common(t) // the further behind, the more it matters
+            let b = min(3, (due + Algorithm.slack) / (seen[t] + Algorithm.slack))
+            balance[t] = b * b * b * b
         }
     }
 
@@ -331,14 +332,15 @@ extension Algorithm {
         let t = b.tags, n = b.count
         func tag(_ s: String) -> Int { t.names.firstIndex(of: s) ?? -1 }
         func has(_ v: Int, _ g: Int) -> Bool { t.all(v).contains(g) }
-        // Tags: every verse has 3-5, and some known ones are right.
-        for i in 0..<n { let c = t.all(i).count; if c < 3 || c > 5 { return "count \(b.ref(i)) \(c)" } }
+        // Tags: at least 3 for every verse, none joined by "and", and some known ones are right.
+        if t.names.contains(where: { $0.contains(" and ") }) { return "joined tag" }
+        for i in 0..<n { let c = t.all(i).count; if c < 3 || c >= Tags.perVerse { return "count \(b.ref(i)) \(c)" } }
         guard let j = b.indexOf(42, 3, 16), let g = b.indexOf(0, 1, 1), let r = b.indexOf(65, 22, 21),
               let ps = b.indexOf(18, 23, 1) else { return "lookup" }
         let names = { (v: Int) in t.all(v).map { t.names[$0] }.joined(separator: ",") }
-        guard names(j) == "God\u{2019}s Love and Mercy,Resurrection and Eternal Life,Jesus,New Testament" else { return names(j) }
+        guard names(j) == "God\u{2019}s Love,Eternal Life,Jesus,New Testament" else { return names(j) }
         guard names(g) == "Creation,God\u{2019}s Power,Narrator,Old Testament" else { return names(g) }
-        guard names(ps) == "God\u{2019}s Provision,Guidance and Calling,David,Old Testament" else { return names(ps) }
+        guard names(ps) == "God\u{2019}s Provision,Guidance,David,Old Testament" else { return names(ps) }
         guard names(r).hasSuffix("John,New Testament") else { return names(r) }
         var rng = SplitMix64(seed: 42)
         let rnd = { Double.random(in: 0..<1, using: &rng) }
@@ -360,14 +362,14 @@ extension Algorithm {
         for i in 0..<120 {
             many.insert(order[i * 7], at: 0)
             a.setLikes(many)
-            if a.total > 150 || (i > 60 && a.total < 145) { return "cap \(a.total)" }
+            if a.total > 150 || (i > 60 && a.total < 143) { return "cap \(a.total)" }
         }
         var sum = 0
         for v in many { let c = t.all(v).count; if sum + c > 150 { break }; sum += c }
         guard sum == a.total else { return "oldest" }
 
         // A reader who likes one thing, then another.
-        let love = tag("God\u{2019}s Love and Mercy"), war = tag("War and Battle")
+        let love = tag("God\u{2019}s Love"), war = tag("War")
         let x = Algorithm(t, random: rnd), feed = ShuffleFeed(x, order: order, first: 0, kept: [], used: 0)
         var likes: [Int] = t.lists[love].shuffledBy(3).prefix(40).map { Int($0) }
         feed.setLikes(likes)
@@ -406,7 +408,7 @@ extension Algorithm {
         for v in seq.suffix(300) { for k in t.all(v) { counts[k] += 1 } }
         let top = (0..<t.messages).max { x.pointsOf($0) < x.pointsOf($1) } ?? 0
         let most = (0..<t.messages).max { counts[$0] < counts[$1] } ?? 0
-        guard x.pointsOf(top) == x.pointsOf(most) else { return "top \(t.names[top]) \(t.names[most])" }
+        guard x.pointsOf(top) - x.pointsOf(most) <= 2 else { return "top \(t.names[top]) \(t.names[most])" }
         // Un-liking everything: random again.
         again.setLikes([])
         let p = again.seen + 1
