@@ -1,7 +1,7 @@
 /* What Shuffle shows: a port of Tags.java, Algorithm.java and ShuffleFeed.java. */
 'use strict';
 
-const PER_VERSE = 5; // most tags a verse can have: two messages, two speakers, one testament
+const PER_VERSE = 9; // room for the most tags a verse can have: messages, speakers, one testament
 
 /**
  * What each verse is about, from tags.txt. `names`: messages, then speakers, then the testaments;
@@ -48,7 +48,7 @@ const ALGORITHM = {
   CLOSENESS: 9, // how strongly close matches are preferred over looser ones
   RARE: 60, // a tag on fewer verses than this leads less often
   RECENT: 100, // how many verses back the balance between tags is kept
-  LEAD: 0.4, AIM: 0.6, SLACK: 1, // some chance for every tag and like, whatever the balance says
+  LEAD: 0.2, AIM: 0.3, SLACK: 0.3, // some chance for every tag and like, whatever the balance says
   SHOWN: 0.1, SAVED: 0.1, // how much less likely a verse gets each time it was shown, and when it's saved
   SAME_BOOK: 0.25, LAST_FEW: 4, // the same for verses from a book on screen within the last few verses
 };
@@ -82,9 +82,10 @@ function Algorithm(tags, random) {
     }
     for (let t = 0; t < n; t++) {
       const due = points[t] * m * (1 - 1 / A.RANDOM_EVERY) / counted.length;
-      behind[t] = Math.max(0, due - balance[t]) * common(t);
-      const b = Math.min(2, (due + A.SLACK) / (balance[t] + A.SLACK));
-      balance[t] = b * b * b;
+      const late = Math.max(0, due - balance[t]);
+      behind[t] = late * late * common(t); // the further behind, the more it matters
+      const b = Math.min(3, (due + A.SLACK) / (balance[t] + A.SLACK));
+      balance[t] = b * b * b * b;
     }
   }
 
