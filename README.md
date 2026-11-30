@@ -1,8 +1,8 @@
 # Verse Feed
 
-An offline, verse-by-verse Bible tiktok-esque feed for Android and iPhone
+An offline, verse-by-verse Bible TikTok-esque feed for Android and iPhone
 No accounts, ads, subscriptions, AI, or network access (the app requests no permissions). You can also remove the algorithm.
-This is the alternative to BibleScroll that helps your addicted butt with the scrolling addiction to get back into your bible. Frickin' BibleScroll.
+This is the alternative to BibleScroll that helps your sorry butt with the scrolling addiction to get back into your bible. Frickin' BibleScroll. 
 
 **THIS IS NOT A REPLACEMENT FOR YOUR BIBLE, JUST A HEALTHY WAY TO GET BACK INTO IT.**
 
