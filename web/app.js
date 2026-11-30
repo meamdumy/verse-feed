@@ -4,8 +4,8 @@
 
 // ---------------------------------------------------------------- constants
 
-const HOME = 0, FEED = 1, BOOKS = 2, CHAPTERS = 3, VERSES = 4, LOADING = -1;
-const READ = 0, SHUFFLE = 1, DAILY = 2;
+const HOME = 0, FEED = 1, BOOKS = 2, CHAPTERS = 3, VERSES = 4, SAVED = 5, LOADING = -1;
+const READ = 0, SHUFFLE = 1, DAILY = 2, MY_SAVED = 3;
 const COLORFUL = 0, BLUR_LIGHT = 1, BLUR_DARK = 2;
 const NAV_NONE = 2;
 const NONE = -1;
@@ -144,13 +144,37 @@ function diagonal(e) {
   return e;
 }
 
+/** True just after a drag, whose finger-up isn't a tap. */
+let busyUntil = 0;
+const busy = () => performance.now() < busyUntil;
+
 /** Makes e a button: click, keyboard, and Android's ripple. */
 function tap(e, label, fn) {
   e.classList.add('tap');
   e.setAttribute('role', 'button');
   e.tabIndex = 0;
   if (label) e.setAttribute('aria-label', label);
-  e.addEventListener('click', (ev) => { if (!ev.defaultPrevented) fn(ev); });
+  // Browsers drop the click that follows a few fast swipes, so outside scrolling lists (where a tap may
+  // only be stopping the scroll) act when the finger lifts.
+  let down = null, done = 0;
+  e.addEventListener('pointerdown', (ev) => {
+    down = ev.pointerType === 'touch' && !e.closest('.scroll') ? { id: ev.pointerId, x: ev.clientX, y: ev.clientY } : null;
+  });
+  e.addEventListener('pointercancel', () => { down = null; });
+  e.addEventListener('pointerup', (ev) => {
+    const d = down;
+    down = null;
+    if (!d || d.id !== ev.pointerId || Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 12 || busy()) return;
+    const r = e.getBoundingClientRect();
+    if (ev.clientX < r.left || ev.clientX > r.right || ev.clientY < r.top || ev.clientY > r.bottom) return;
+    done = ev.timeStamp;
+    fn(ev);
+  });
+  e.addEventListener('touchend', (ev) => { if (done && ev.timeStamp - done < 50 && ev.cancelable) ev.preventDefault(); }, { passive: false });
+  e.addEventListener('click', (ev) => {
+    if (done && ev.timeStamp - done < 700) { done = 0; return; }
+    if (!ev.defaultPrevented) fn(ev);
+  });
   e.addEventListener('keydown', (ev) => {
     if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); fn(ev); }
   });
@@ -375,12 +399,13 @@ function references(B, query) {
 
 // ---------------------------------------------------------------- background
 
-/** The shared backdrop: blending gradient with two glows, or rising blurred bubbles. */
+/** The shared backdrop: a blending or plain gradient under rising blurred bubbles. */
 const background = (() => {
   const cv = $('bg'), ctx = cv.getContext('2d', { alpha: false });
+  const PACE = 1.6; // how fast the bubbles rise and sway
   const SCALE = .5; // everything here is soft, so half resolution looks the same and saves battery
   let style = COLORFUL, w = 0, h = 0, a = GRADIENTS[0][0], b = GRADIENTS[0][1], travel = 0, base = 0, last = 0;
-  let blend = null, bubbles = null, t0 = performance.now(), glow = null, loop = 0;
+  let blend = null, bubbles = null, t0 = performance.now(), loop = 0;
   const mix = (p, q, t) => p.map((v, i) => Math.round(v + (q[i] - v) * t));
   const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
   const white = (v) => `rgba(255,255,255,${Math.round(clamp01(v) * 255) / 255})`;
@@ -390,9 +415,7 @@ const background = (() => {
     w = $('app').clientWidth; h = $('app').clientHeight;
     if (!w || !h) return;
     cv.width = Math.ceil(w * SCALE); cv.height = Math.ceil(h * SCALE);
-    const R = Math.max(w, h) * .55;
-    glow = sprite(R, [[0, 0x26 / 255], [.45, 0x0D / 255], [1, 0]]);
-    bubbles = style === COLORFUL ? null : makeBubbles();
+    bubbles = makeBubbles();
     draw();
   }
 
@@ -407,7 +430,7 @@ const background = (() => {
   }
 
   function makeBubbles() {
-    const rnd = JavaRandom(7), unit = Math.min(w, h), peak = style === BLUR_DARK ? .10 : .85, out = [];
+    const rnd = JavaRandom(7), unit = Math.min(w, h), peak = style === BLUR_LIGHT ? .9775 : .115, out = [];
     for (let i = 0; i < 14; i++) {
       const o = {};
       o.depth = .25 + rnd.nextFloat() * .75;
@@ -433,18 +456,13 @@ const background = (() => {
       .forEach((c, i) => g.addColorStop(i / 2, c));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    const time = (performance.now() - t0) / 1000;
+    const time = (performance.now() - t0) / 1000 * PACE;
     const put = (s, x, y) => ctx.drawImage(s.c, x - s.r, y - s.r, 2 * s.r, 2 * s.r);
-    if (color) {
-      put(glow, w * (.18 + .10 * Math.sin(time * .21)), h * (.22 + .10 * Math.sin(travel * .7) + .05 * Math.cos(time * .17)));
-      put(glow, w * (.86 + .08 * Math.cos(time * .19 + 1.3)), h * (.80 + .10 * Math.cos(travel * .55) + .05 * Math.sin(time * .15)));
-    } else if (bubbles) {
-      for (const o of bubbles) {
-        const span = h + 2 * o.r;
-        let y = (o.y * span - time * o.speed - travel * o.depth * h * .35) % span;
-        if (y < 0) y += span;
-        put(o.sp, o.x * w + Math.sin(time * .35 + o.phase) * o.sway, y - o.r);
-      }
+    for (const o of bubbles || []) {
+      const span = h + 2 * o.r;
+      let y = (o.y * span - time * o.speed - travel * o.depth * h * .35) % span;
+      if (y < 0) y += span;
+      put(o.sp, o.x * w + Math.sin(time * .35 + o.phase) * o.sway, y - o.r);
     }
   }
 
@@ -500,10 +518,88 @@ const background = (() => {
   };
 })();
 
+// ---------------------------------------------------------------- likes
+
+/** The verses you've liked, by book, chapter and verse, with when each was saved (as on Android). */
+const likes = (() => {
+  const saved = new Map();
+  for (const part of prefs.getStr('likes').split(';')) {
+    const m = /^(\d+)=(\d+)$/.exec(part);
+    if (m) saved.set(+m[1], +m[2]);
+  }
+  const store = () => prefs.put({ likes: [...saved].map(([k, t]) => k + '=' + t).join(';') });
+  const id = (b, c, v) => b << 16 | c << 8 | v;
+  const ref = (k) => (k >> 16 === PSALMS ? 'Psalm' : NAMES[k >> 16]) + ' ' + (k >> 8 & 255) + ':' + (k & 255);
+  const newestFirst = () => [...saved.keys()].sort((x, y) => saved.get(y) - saved.get(x) || x - y);
+  return {
+    ref, newestFirst,
+    idOf: (B, i) => id(B.book[i], B.chapter[i], B.verse[i]),
+    indexIn: (B, k) => B.indexOf(k >> 16, k >> 8 & 255, k & 255),
+    count: () => saved.size,
+    time: (k) => saved.get(k) || 0,
+    add(k, t) { if (!saved.has(k)) { saved.set(k, t); store(); } },
+    remove(k) { if (saved.delete(k)) store(); },
+    export: () => JSON.stringify({
+      app: 'Verse Feed', type: 'saved-verses', version: 1,
+      verses: newestFirst().map((k) => ({ ref: ref(k), book: (k >> 16) + 1, chapter: k >> 8 & 255, verse: k & 255, saved: saved.get(k) })),
+    }, null, 2),
+    /** Adds a file's verses; nothing already saved changes. [added, already saved], or null if it isn't one. */
+    import(json, B, now) {
+      let o;
+      try { o = JSON.parse(json); } catch (e) { return null; }
+      if (!o || o.type !== 'saved-verses' || !Array.isArray(o.verses)) return null;
+      let added = 0, had = 0;
+      const int = (v) => (Number.isInteger(v) ? v : 0);
+      for (const v of o.verses) {
+        if (!v || typeof v !== 'object' || saved.size >= 31200) continue;
+        const b = int(v.book) - 1, c = int(v.chapter), n = int(v.verse);
+        if (b < 0 || b >= NAMES.length || c < 1 || c > B.chapterCount(b) || n < 1) continue;
+        let last = B.lastVerseNumber(b, c); // the translations differ only in Romans 14 and 16
+        if (b === 44) last = Math.max(last, c === 14 ? 26 : c === 16 ? 27 : 0);
+        if (n > last) continue;
+        const k = id(b, c, n);
+        if (saved.has(k)) { had++; continue; }
+        saved.set(k, v.saved > 0 && v.saved <= now ? Math.floor(v.saved) : now);
+        added++;
+      }
+      if (added) store();
+      return [added, had];
+    },
+  };
+})();
+
+const HEART = 'M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54z';
+
+/** The heart icon: an outline that fills in solid. on: 0..1, may overshoot. */
+function heartIcon(size) {
+  const e = el('hicon', null, { width: size + 'px', height: size + 'px' });
+  e.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><path class="ho" d="' + HEART + '" transform="translate(12 12.2) scale(.91) translate(-12 -12.2)"/><path class="hf" d="' + HEART + '"/></svg>';
+  const [line, solid] = e.querySelectorAll('path');
+  let on = 0, anim = null;
+  const show = (v) => {
+    on = v;
+    line.style.display = v < 1 ? '' : 'none';
+    solid.style.display = v > .01 ? '' : 'none';
+    solid.setAttribute('transform', 'translate(12 12.5) scale(' + v + ') translate(-12 -12.5)');
+  };
+  show(0);
+  return {
+    el: e,
+    set(v) { if (anim) anim.cancel(); show(v ? 1 : 0); },
+    animate(v) {
+      if (anim) anim.cancel();
+      if (!transitionsOn()) { show(v ? 1 : 0); return; }
+      const from = on, to = v ? 1 : 0;
+      anim = tween(v ? 380 : 200, v ? overshoot(3) : decel(1.6), (t) => show(from + (to - from) * t));
+    },
+  };
+}
+
 // ---------------------------------------------------------------- app state
 
 const app = $('app'), root = $('root'), navEl = $('nav'), panels = $('panels'), covers = $('covers');
 let bible = null, screen = LOADING, shownScreen = LOADING, feedMode = READ, browseBook = -1, browseReturn = HOME;
+let savedOrder = null, savedTop = 0, savedScroll = null, heartTilt = 0;
 let shuffleOrder = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
 let outgoing = null, current = null, cascadeIndex = 0, homeScroll = null, pendingHomeScroll = 0, gear = null;
 let settings = null, translationStatus = null, translationGen = 0, searchGen = 0, cover = null;
@@ -651,7 +747,8 @@ function showHome() {
   col.appendChild(action(started ? 'Continue reading' : 'Start reading',
     started ? bible.ref(pos) : 'Genesis 1:1, one verse at a time', () => showFeed(READ, started ? pos : 0)));
   col.appendChild(action('Shuffle', 'An endless feed of random verses', () => showFeed(SHUFFLE, -1)));
-  col.appendChild(action('Browse', 'Jump to any book, chapter, or verse', () => { browseReturn = HOME; showBooks(); }));
+  const n = likes.count();
+  col.appendChild(action('Saved verses', n ? countOf(n) : 'Double-tap a verse to save it', () => { savedTop = 0; showSaved(); }));
   col.appendChild(el('grow'));
 
   const IDLE = 'Swipe up to read today’s verse in context';
@@ -724,6 +821,7 @@ function pullPastBottom(scroll, child, onProgress, onPull) {
 
 /** Swallows the click that follows a drag. */
 function suppressClick() {
+  busyUntil = performance.now() + 40;
   const stop = (e) => { e.stopPropagation(); e.preventDefault(); };
   app.addEventListener('click', stop, { capture: true, once: true });
   setTimeout(() => app.removeEventListener('click', stop, { capture: true }), 60);
@@ -825,13 +923,14 @@ function Paginator(texts, width) {
 const key = (seq, part) => seq * 256 + part, seqOf = (k) => Math.floor(k / 256), partOf = (k) => k % 256;
 
 function showFeed(mode, start) {
+  if (mode === MY_SAVED && !(savedOrder && savedOrder.length)) { showSaved(); return; }
   screen = FEED;
   feedMode = mode;
   clearScreen();
-  const n = bible.count;
-  const posKey = ['read_pos', 'shuffle_pos', 'daily_pos'][mode], partKey = ['read_part', 'shuffle_part', 'daily_part'][mode];
+  const n = mode === MY_SAVED ? savedOrder.length : bible.count;
+  const posKey = ['read_pos', 'shuffle_pos', 'daily_pos', 'saved_pos'][mode], partKey = ['read_part', 'shuffle_part', 'daily_part', 'saved_part'][mode];
   if (mode === SHUFFLE) ensureShuffle();
-  const order = mode === SHUFFLE ? shuffleOrder : null, verseAt = (s) => (order ? order[s] : s);
+  const order = mode === SHUFFLE ? shuffleOrder : mode === MY_SAVED ? savedOrder : null, verseAt = (s) => (order ? order[s] : s);
   const col = feedColors();
   feedWidth = root.getBoundingClientRect().width;
   const pag = Paginator(bible.text, feedWidth - 2 * 18 - 2 * 22);
@@ -889,6 +988,11 @@ function showFeed(mode, start) {
       prefs.put({ [posKey]: seqOf(k), [partKey]: partOf(k) });
       setCounter(verseAt(seqOf(k)));
     },
+    onDoubleTap: (pg) => {
+      if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* not allowed here */ } }
+      popHeart(pg);
+      setLiked(pg, true); // like TikTok: a double tap only ever likes
+    },
     onScroll: (from, to, t, travel) => {
       const a = gradient(verseAt(seqOf(from)));
       background.update(a, to === NONE ? a : gradient(verseAt(seqOf(to))), t, travel);
@@ -897,7 +1001,7 @@ function showFeed(mode, start) {
   current.view.appendChild(pager.el);
   current.bar = bar;
   root.appendChild(bar);
-  feed = { destroy: () => pager.destroy() };
+  feed = { destroy: () => pager.destroy(), pages: () => pager.pages() };
   pager.start(key(seq, part));
   playIntro(pager.currentPage());
   setCounter(verseAt(seq));
@@ -910,10 +1014,16 @@ function createPage(col) {
   verse.inner.style.whiteSpace = 'pre';
   const dots = text('', 11, { color: col.sub, ls: .25, mt: 14 });
   const box = el('vbox', [ref, verse, dots], { background: col.fill, boxShadow: `inset 0 0 0 1.14px ${col.stroke}` });
-  const page = { el: null, box, ref, verse, dots, shown: -1, words: [], intro: null, idx: 0 };
-  page.context = pill('Read in context', col.pill, col.text, () => { navDir = -1; navKeepBar = true; showFeed(READ, page.idx); });
+  const page = { el: null, box, ref, verse, dots, shown: -1, words: [], intro: null, idx: 0, id: 0, liked: false };
+  page.context = pill('Read in context', col.pill, col.text, () => { navDir = feedMode === MY_SAVED ? 1 : -1; navKeepBar = true; showFeed(READ, page.idx); });
   page.share = pill('Share', col.pill, col.text, () => share(page.idx));
-  page.acts = el('acts', [page.context, el('', null, { width: '8px' }), page.share]);
+  page.heart = heartIcon(21);
+  page.like = tap(el('like', [page.heart.el], { background: col.pill, color: col.text }), 'Like', () => {
+    bump(page.like);
+    setLiked(page, !likes.time(page.id));
+  });
+  const gap = () => el('', null, { width: '8px' });
+  page.acts = el('acts', [page.context, gap(), page.like, gap(), page.share]);
   page.el = el('page', [el('pcol', [box, page.acts])]);
   return page;
 }
@@ -938,7 +1048,46 @@ function bindPage(pg, pag, idx, part, mode) {
   pg.last = -1;
   pg.dots.hidden = parts <= 1;
   if (parts > 1) pg.dots.set(Array.from({ length: parts }, (_, i) => (i === part ? '●' : '○')).join(''));
-  pg.context.hidden = mode !== SHUFFLE;
+  pg.context.hidden = mode !== SHUFFLE && mode !== MY_SAVED;
+  pg.id = likes.idOf(bible, idx);
+  for (const h of pg.el.querySelectorAll('.pop')) h.remove(); // from the last verse shown here
+  showLiked(pg, !!likes.time(pg.id), false);
+}
+
+/** Likes or un-likes a page's verse; every page showing that verse follows. */
+function setLiked(pg, on) {
+  if (on) likes.add(pg.id, Date.now()); else likes.remove(pg.id);
+  for (const p of feed ? feed.pages() : []) if (p.id === pg.id) showLiked(p, on, true);
+}
+
+function showLiked(pg, on, anim) {
+  const was = pg.liked;
+  pg.liked = on;
+  pg.like.setAttribute('aria-pressed', on);
+  pg.like.setAttribute('aria-label', on ? 'Unlike' : 'Like');
+  if (anim && was !== on) pg.heart.animate(on);
+  else if (!anim) pg.heart.set(on);
+}
+
+/** The double-tap heart: a pane of glass that springs up at the box's upper right corner and floats off. */
+function popHeart(pg) {
+  if (!transitionsOn()) return; // the pill still shows the like
+  const light = bgStyle() === BLUR_LIGHT, gid = 'hg' + heartTilt;
+  const stop = (o, c, a) => '<stop offset="' + o + '" stop-color="' + c + '" stop-opacity="' + a + '"/>';
+  const grad = (k, c, a, b) => '<linearGradient id="' + gid + k + '" gradientUnits="userSpaceOnUse" x1="0" y1="3" x2="0" y2="21.4">' + stop(0, c, a) + stop(1, c, b) + '</linearGradient>';
+  const h = el('pop');
+  h.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs>' + (light ? grad('f', '#fff', .949, .8) + grad('e', '#000', .2, .149) : grad('f', '#fff', .451, .251) + grad('e', '#fff', .8, .4)) +
+    '</defs><path d="' + HEART + '" fill="url(#' + gid + 'f)" stroke="url(#' + gid + 'e)" stroke-width=".5" stroke-linejoin="round"/></svg>';
+  h.style.left = pg.box.offsetLeft + pg.box.offsetWidth - 22 - 38 + 'px';
+  h.style.top = pg.box.offsetTop + 6 - 38 + 'px';
+  pg.el.appendChild(h);
+  const lean = 7 + (heartTilt++ * 5) % 9, spring = overshoot(2.6), MS = 900, HOLD = 500, k = [];
+  for (let i = 0; i <= 45; i++) {
+    const ms = i / 45 * MS, out = clamp01((ms - HOLD) / (MS - HOLD)), away = out * out;
+    const scale = (.35 + .65 * spring(clamp01(ms / 300))) * (1 + .3 * away);
+    k.push({ opacity: Math.min(clamp01(ms / 60), 1 - out), transform: 'translateY(' + -64 * away + 'px) rotate(' + lean * (1 - .4 * away) + 'deg) scale(' + scale + ')' });
+  }
+  h.animate(k, { duration: MS, fill: 'both' }).onfinish = () => h.remove();
 }
 
 /** Content at arrival progress r (0 hidden, 1 settled): box first, then words, then buttons. */
@@ -1063,7 +1212,9 @@ function VersePager(ad) {
     pid = e.pointerId;
     downX = e.clientX; downY = lastY = e.clientY;
     samples = [{ t: e.timeStamp, y: e.clientY }];
+    downAt = e.timeStamp;
     dragging = finishSettle(); // swiping again mid-animation chains straight on
+    if (dragging) busyUntil = Infinity; // this touch is the pager's, not a button's
   });
   const sample = (e) => {
     const list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
@@ -1081,9 +1232,18 @@ function VersePager(ad) {
     }
     if (dragging) { applyDrag(y - lastY); lastY = y; }
   });
+  let tapAt = 0, tapX = 0, tapY = 0, downAt = 0;
   const finish = (e) => {
     if (e.pointerId !== pid) return;
     pid = null;
+    if (busyUntil === Infinity) busyUntil = performance.now() + 40;
+    if (!dragging && e.type === 'pointerup' && !e.target.closest('.tap')) { // Android's double tap: 300 ms, 100 dp
+      const quick = e.timeStamp - downAt < 400;
+      const second = quick && tapAt && downAt - tapAt <= 300 && Math.hypot(e.clientX - tapX, e.clientY - tapY) <= 100;
+      tapAt = quick ? e.timeStamp : 0;
+      tapX = e.clientX; tapY = e.clientY;
+      if (second) ad.onDoubleTap(pages[1]);
+    } else tapAt = 0;
     if (dragging) {
       dragging = false;
       suppressClick();
@@ -1127,6 +1287,7 @@ function VersePager(ad) {
       layout();
     },
     currentPage: () => pages[1],
+    pages: () => pages,
     destroy() { dead = true; if (anim) anim.cancel(); ro.disconnect(); removeEventListener('keydown', onKey); },
   };
 }
@@ -1163,7 +1324,8 @@ function onTab(tab) {
   const cur = currentTab();
   if (tab === cur) {
     if (tab === 0) {
-      if (screen === FEED) leaveDaily(false);
+      if (screen === FEED && feedMode === DAILY) leaveDaily(false);
+      else if (screen !== HOME) { navDir = -1; showHome(); }
       else if (homeScroll) homeScroll.scrollTo({ top: 0, behavior: transitionsOn() ? 'smooth' : 'auto' });
     }
     return;
@@ -1211,14 +1373,19 @@ function browseScaffold(title, subtitle) {
   cascadeIndex = 0;
   const scroll = el('scroll'), col = el('browse');
   scroll.appendChild(col);
-  const back = tap(el('', [text('‹', 30, { color: C.text, center: true })], {
-    width: '48px', height: '48px', borderRadius: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }), 'Back', handleBack);
-  col.appendChild(el('row', [back, text(title, 24, { color: C.text, bold: true, cls: 'grow' })], { height: '48px', marginBottom: subtitle ? '0' : '4px' }));
-  if (subtitle) col.appendChild(text(subtitle, 14, { color: C.sub, mb: 12, pad: '0 0 0 48px' }));
+  addHeader(col, title, subtitle);
   current.view.appendChild(scroll);
   addStatusScrim();
   runTransition();
   return col;
+}
+
+/** Back arrow, title and an optional line under it. */
+function addHeader(col, title, subtitle) {
+  const back = tap(el('', [text('‹', 30, { color: C.text, center: true })], {
+    width: '48px', height: '48px', borderRadius: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }), 'Back', handleBack);
+  col.appendChild(el('row', [back, text(title, 24, { color: C.text, bold: true, cls: 'grow' })], { height: '48px', marginBottom: subtitle ? '0' : '4px' }));
+  if (subtitle) col.appendChild(text(subtitle, 14, { color: C.sub, mb: 12.19, pad: '0 0 0 48px' }));
 }
 
 const sectionLabel = (col, s) => col.appendChild(text(s.toUpperCase(), 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mt: 16, mb: 8 }));
@@ -1322,21 +1489,28 @@ function markLine(s, from, to, marks) {
   return line;
 }
 
-function resultRow(title, sub, needle, maxLines, fn) {
-  const t = text('', 14, { color: C.sub, mt: 1.9 }), marks = [];
-  if (needle) {
-    const norm = normalizeText(sub);
-    if (norm.length === sub.length) {
-      for (let at = norm.indexOf(needle); at >= 0; at = norm.indexOf(needle, at + needle.length)) marks.push([at, at + needle.length]);
-    }
-  }
-  const starts = breakLines(sub, 14, root.getBoundingClientRect().width - 2 * 16 - 2 * 16, { sans: true, best: true, marks }), n = Math.min(starts.length, maxLines);
+/** Text broken Android's way, cut with an ellipsis after maxLines. marks: [from, to] pairs in bold. */
+function clippedText(sub, sp, width, maxLines, marks) {
+  const t = text('', sp, { color: C.sub, mt: 1.9 });
+  const starts = breakLines(sub, sp, width, { sans: true, best: true, marks }), n = Math.min(starts.length, maxLines);
   t.inner.replaceChildren();
   for (let k = 0; k < n; k++) {
     const last = k === n - 1, line = markLine(sub, starts[k], last ? sub.length : starts[k + 1], marks);
     line.className = last && starts.length > maxLines ? 'cut' : 'line';
     t.inner.appendChild(line);
   }
+  return t;
+}
+
+function resultRow(title, sub, needle, maxLines, fn) {
+  const marks = [];
+  if (needle) {
+    const norm = normalizeText(sub);
+    if (norm.length === sub.length) {
+      for (let at = norm.indexOf(needle); at >= 0; at = norm.indexOf(needle, at + needle.length)) marks.push([at, at + needle.length]);
+    }
+  }
+  const t = clippedText(sub, 14, root.getBoundingClientRect().width - 2 * 16 - 2 * 16, maxLines, marks);
   return tap(el('frost', [text(title, 16, { color: C.text, bold: true }), t], { borderRadius: '16px', padding: '12.28px 16px', margin: '4.19px 0' }), null, fn);
 }
 
@@ -1360,6 +1534,138 @@ function showVerses(b, ch) {
   const col = browseScaffold(bible.chapterCount(b) === 1 ? NAMES[b] : name + ' ' + ch, 'Choose a verse to start scrolling from');
   const start = bible.chapterStart[b][ch - 1], end = bible.chapterEnd(b, ch);
   col.appendChild(grid(bible.verse.slice(start, end).map(String), 5, (i) => showFeed(READ, start + i)));
+}
+
+// ---------------------------------------------------------------- saved verses
+
+const countOf = (n) => (n === 1 ? '1 verse' : n.toLocaleString() + ' verses');
+const verses = (n) => (n === 1 ? '1 verse' : n + ' verses');
+
+/** Saved verses that exist in this translation, newest first, as verse indexes. */
+const savedIndexes = () => likes.newestFirst().map((k) => likes.indexIn(bible, k)).filter((i) => i >= 0);
+
+/** The list of liked verses, newest first, with export and import. Rows are added as you scroll. */
+function showSaved() {
+  screen = SAVED;
+  clearScreen();
+  const ids = likes.newestFirst(), n = ids.length, times = new Map(ids.map((k) => [k, likes.time(k)]));
+  savedOrder = savedIndexes();
+  const scroll = el('scroll'), col = el('browse');
+  scroll.appendChild(col);
+  addHeader(col, 'Saved verses', n ? countOf(n) : 'Verses you like are kept here');
+  const tools = el('tools', [n ? glassPill('Export', exportLikes) : null, glassPill('Import', importLikes)]);
+  col.appendChild(tools);
+  popIn(tools, 70);
+  if (!n) {
+    const heart = heartIcon(56);
+    heart.el.style.margin = '0 auto';
+    heart.el.style.color = C.sub;
+    const empty = el('', [heart.el, text('No saved verses yet', 17, { color: C.text, bold: true, center: true, mt: 16 }),
+      text('Double-tap a verse while you read, or tap its heart.', 14, { color: C.sub, center: true, mt: 4 })], { padding: '72px 24px 0' });
+    col.appendChild(empty);
+    popIn(empty, 110);
+  }
+  let shown = 0;
+  const more = (to, first) => {
+    const f = document.createDocumentFragment();
+    for (; shown < Math.min(n, to); shown++) {
+      const row = savedRow(ids[shown], times, scroll);
+      f.appendChild(row);
+      if (first && shown < 12) popIn(row, 110 + shown * 24);
+    }
+    col.appendChild(f);
+  };
+  const fill = () => { while (shown < n && scroll.scrollTop + 2.5 * scroll.clientHeight > scroll.scrollHeight) more(shown + 30); };
+  current.view.appendChild(scroll);
+  more(16, savedTop === 0);
+  if (savedTop > 0) {
+    while (shown < n && scroll.scrollHeight < savedTop + 2 * scroll.clientHeight) more(shown + 60);
+    scroll.scrollTop = savedTop;
+  }
+  savedTop = 0;
+  scroll.addEventListener('scroll', fill, { passive: true });
+  requestAnimationFrame(fill);
+  savedScroll = scroll;
+  addStatusScrim();
+  runTransition();
+}
+
+function savedRow(id, times, scroll) {
+  const idx = likes.indexIn(bible, id), words = el('grow');
+  const sub = idx >= 0 ? bible.text[idx] : 'Not in the ' + bible.title;
+  words.append(text(likes.ref(id), 16, { color: C.text, bold: true }), clippedText(sub, 14, root.getBoundingClientRect().width - 32.1 - 70, 3, []));
+  const icon = heartIcon(22);
+  icon.set(true);
+  const heart = el('rowheart', [icon.el]);
+  // Un-liking here keeps the row in place (dimmed) until you leave, so a slip is one tap to undo.
+  tap(heart, 'Unlike ' + likes.ref(id), (e) => {
+    e.stopPropagation();
+    bump(heart);
+    const on = !likes.time(id);
+    if (on) likes.add(id, times.get(id)); else likes.remove(id);
+    savedOrder = savedIndexes();
+    icon.animate(on);
+    heart.setAttribute('aria-label', (on ? 'Unlike ' : 'Like ') + likes.ref(id));
+    words.style.opacity = on ? 1 : .45;
+  });
+  heart.addEventListener('pointerdown', (e) => e.stopPropagation());
+  heart.addEventListener('keydown', (e) => e.stopPropagation());
+  const row = el('frost saved', [words, heart]);
+  if (idx >= 0) {
+    tap(row, null, () => {
+      const at = savedOrder.indexOf(idx);
+      if (at < 0) return;
+      savedTop = scroll.scrollTop;
+      showFeed(MY_SAVED, at);
+    });
+  }
+  return row;
+}
+
+function glassPill(label, fn) {
+  const p = tap(el('pill frost', [text(label, 14, { bold: true, color: C.text })]), null, () => { bump(p); fn(); });
+  return p;
+}
+
+function exportLikes() {
+  const d = new Date(), two = (v) => String(v).padStart(2, '0');
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(new Blob([likes.export()], { type: 'application/json' }));
+  a.download = 'verse-feed-saved-' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '.json';
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(a.href), 60000);
+  toast('Exported ' + verses(likes.count()));
+}
+
+function importLikes() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.json,application/json,text/plain';
+  input.style.display = 'none';
+  input.onchange = async () => {
+    const f = input.files[0];
+    input.remove();
+    if (!f) return;
+    let json = null;
+    if (f.size <= 8 << 20) { try { json = await f.text(); } catch (e) { /* unreadable */ } }
+    finishImport(json);
+  };
+  document.body.appendChild(input); // some browsers drop a picker whose input isn't in the page
+  input.click();
+}
+
+function finishImport(json) {
+  const r = json === null ? null : likes.import(json.replace(/^\uFEFF/, ''), bible, Date.now());
+  if (!r) { toast('That isn\u2019t a Verse Feed saved-verses file'); return; }
+  toast(!r[0] ? (r[1] ? 'Already saved: ' + verses(r[1]) : 'No verses in that file')
+    : 'Added ' + verses(r[0]) + (r[1] ? ', ' + r[1] + ' already saved' : ''));
+  if (r[0] && screen === SAVED) {
+    navDir = 0; // crossfade to the longer list
+    savedTop = 0;
+    showSaved();
+  }
 }
 
 // ---------------------------------------------------------------- shared pieces
@@ -1501,6 +1807,7 @@ async function switchTranslation(target) {
   prefs.put(put);
   bible = nb;
   shuffleOrder = null;
+  savedOrder = savedIndexes();
   if (translationStatus) {
     const t = translationStatus;
     t.set(nb.title + '  ✓');
@@ -1514,6 +1821,7 @@ async function switchTranslation(target) {
 function refreshScreen() {
   if (screen === FEED) showFeed(feedMode, -1);
   else if (screen === BOOKS || screen === VERSES) showBooks();
+  else if (screen === SAVED) showSaved();
   else if (screen === CHAPTERS) { if (browseBook >= 0) showChapters(browseBook); else showBooks(); }
   else { pendingHomeScroll = homeScroll ? homeScroll.scrollTop : 0; showHome(); }
 }
@@ -1557,7 +1865,7 @@ function makeCover() {
     from.forEach((s, i) => pos.push([to[i], s.scrollTop]));
     k.removeAttribute('id');
     if (part === navEl) {
-      Object.assign(k.style, { position: 'absolute', left: 0, right: 0, bottom: 0, paddingBottom: 'var(--ib)', background: 'var(--navbg)' });
+      k.className = 'navcopy';
       const ind = k.querySelector('.nav-ind');
       if (ind) ind.style.transform = nav.ind.style.transform;
     } else k.style.cssText += ';position:absolute;inset:0;overflow:hidden';
@@ -1566,7 +1874,7 @@ function makeCover() {
   }
   // Keep the old theme's colours inside the copy.
   const cs = getComputedStyle(document.documentElement);
-  for (const v of ['--bg', '--surface', '--sheet', '--track', '--scrim', '--scrim0', '--stroke', '--text', '--sub', '--navbg', '--navline']) {
+  for (const v of ['--bg', '--surface', '--sheet', '--track', '--scrim', '--scrim0', '--stroke', '--text', '--sub', '--navbg', '--navglass', '--navline']) {
     snap.style.setProperty(v, cs.getPropertyValue(v));
   }
   snap.style.color = 'var(--text)';
@@ -1593,7 +1901,8 @@ function handleBack() {
   if (!bible) return;
   if (settings) { closeSettings(); return; }
   navDir = -1;
-  if (screen === FEED) { if (feedMode === DAILY) leaveDaily(true); else showHome(); }
+  if (screen === FEED) { if (feedMode === DAILY) leaveDaily(true); else if (feedMode === MY_SAVED) showSaved(); else showHome(); }
+  else if (screen === SAVED) showHome();
   else if (screen === BOOKS) { if (browseReturn === FEED) showFeed(feedMode, -1); else showHome(); }
   else if (screen === CHAPTERS) showBooks();
   else if (screen === VERSES) { if (bible.chapterCount(browseBook) === 1) showBooks(); else showChapters(browseBook); }
@@ -1633,7 +1942,8 @@ function restore() {
   browseBook = NAMES[s.browseBook] ? s.browseBook : -1;
   browseReturn = s.browseReturn === FEED ? FEED : HOME;
   const vb = prefs.get('browse_verses_book', -1), vc = prefs.get('browse_verses_chapter', -1);
-  if (s.screen === FEED) showFeed(feedMode, -1);
+  if (s.screen === SAVED || (s.screen === FEED && s.feedMode === MY_SAVED)) showSaved();
+  else if (s.screen === FEED) showFeed(feedMode, -1);
   else if (s.screen === BOOKS) showBooks();
   else if (s.screen === CHAPTERS && browseBook >= 0) showChapters(browseBook);
   else if (s.screen === VERSES && vb >= 0 && vc > 0) showVerses(vb, vc);
