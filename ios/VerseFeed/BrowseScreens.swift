@@ -60,11 +60,11 @@ struct StatusFade: View {
     var body: some View {
         let top = light ? Color(red: 0.957, green: 0.961, blue: 0.969).opacity(0.9)
                         : Color(red: 0.043, green: 0.043, blue: 0.055).opacity(0.8)
-        VStack(spacing: 0) {
+        GeometryReader { g in
+            let bar = g.safeAreaInsets.top
             LinearGradient(colors: [top, top.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 14)
-                .ignoresSafeArea(edges: .top) // grows up to cover the status bar
-            Spacer()
+                .frame(height: bar + 14) // covers the status bar, as on Android
+                .offset(y: -bar)
         }
         .allowsHitTesting(false)
     }

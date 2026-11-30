@@ -19,16 +19,18 @@ final class Likes: ObservableObject {
         }
     }
 
-    static func id(_ book: Int, _ chapter: Int, _ verse: Int) -> Int { book << 16 | chapter << 8 | verse }
+    static func id(_ book: Int, _ chapter: Int, _ verse: Int) -> Int { (book << 16) | (chapter << 8) | verse }
     static func id(_ b: Bible, _ i: Int) -> Int { id(b.book[i], b.chapter[i], b.verse[i]) }
 
     static func ref(_ id: Int) -> String {
         let book = id >> 16
-        return (book == Bible.psalms ? "Psalm" : Bible.names[book]) + " \(id >> 8 & 0xFF):\(id & 0xFF)"
+        let name: String = book == Bible.psalms ? "Psalm" : Bible.names[book]
+        let chapter: Int = (id >> 8) & 0xFF, verse: Int = id & 0xFF
+        return "\(name) \(chapter):\(verse)"
     }
 
     /// Index of a saved verse in this translation, or nil where the translation leaves it out.
-    static func index(_ b: Bible, _ id: Int) -> Int? { b.indexOf(id >> 16, id >> 8 & 0xFF, id & 0xFF) }
+    static func index(_ b: Bible, _ id: Int) -> Int? { b.indexOf(id >> 16, (id >> 8) & 0xFF, id & 0xFF) }
 
     static var now: Int64 { Int64(Date().timeIntervalSince1970 * 1000) }
 
@@ -62,8 +64,15 @@ final class Likes: ObservableObject {
 
     /// The list as a file, newest first. The same format on Android, iPhone and the web.
     func export() -> Data {
-        let verses: [[String: Any]] = newestFirst.map { id in
-            ["ref": Likes.ref(id), "book": (id >> 16) + 1, "chapter": id >> 8 & 0xFF, "verse": id & 0xFF, "saved": saved[id] ?? 0]
+        var verses: [[String: Any]] = []
+        for id in newestFirst {
+            var v: [String: Any] = [:]
+            v["ref"] = Likes.ref(id)
+            v["book"] = (id >> 16) + 1
+            v["chapter"] = (id >> 8) & 0xFF
+            v["verse"] = id & 0xFF
+            v["saved"] = saved[id] ?? 0
+            verses.append(v)
         }
         let o: [String: Any] = ["app": "Verse Feed", "type": "saved-verses", "version": 1, "verses": verses]
         return (try? JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys])) ?? Data()
@@ -117,8 +126,10 @@ final class Likes: ObservableObject {
         guard let c = copy.importFile(l.export(), b, now: now), c.added == 7, copy.saved == l.saved else { return "round trip" }
         guard let again = copy.importFile(l.export(), b, now: now), again.added == 0, again.had == 7 else { return "again" }
         let o = (try? JSONSerialization.jsonObject(with: l.export())) as? [String: Any]
-        let first = (o?["verses"] as? [[String: Any]])?.last
-        guard o?["app"] as? String == "Verse Feed", first?["ref"] as? String == "Genesis 1:1", first?["book"] as? Int == 1 else { return "format" }
+        let list = (o?["verses"] as? [[String: Any]]) ?? []
+        let first = list.first { ($0["ref"] as? String) == "Genesis 1:1" }
+        guard (o?["app"] as? String) == "Verse Feed", list.count == 7, (first?["book"] as? Int) == 1,
+              (list.last?["ref"] as? String) == "John 3:16" else { return "format" }
         return "ok"
     }
     #endif
@@ -185,25 +196,34 @@ struct PopHeart: View {
     let onDone: () -> Void
     @State private var start = Date.now
 
-    private static let total = 0.9, hold = 0.5, rise = 0.3
+    private static let total: Double = 0.9, hold: Double = 0.5, rise: Double = 0.3
+
+    private var glass: some View {
+        let fill: [Color] = light ? [Color.white.opacity(0.95), Color.white.opacity(0.8)]
+                                  : [Color.white.opacity(0.45), Color.white.opacity(0.25)]
+        let edge: [Color] = light ? [Color.black.opacity(0.2), Color.black.opacity(0.15)]
+                                  : [Color.white.opacity(0.8), Color.white.opacity(0.4)]
+        return HeartShape()
+            .fill(LinearGradient(colors: fill, startPoint: .top, endPoint: .bottom))
+            .overlay(HeartShape().stroke(LinearGradient(colors: edge, startPoint: .top, endPoint: .bottom), lineWidth: 1.6))
+    }
 
     var body: some View {
         TimelineView(.animation) { ctx in
             let t = max(0, ctx.date.timeIntervalSince(start))
-            let out = clamp01((t - PopHeart.hold) / (PopHeart.total - PopHeart.hold)), away = out * out
-            let k = clamp01(t / PopHeart.rise) - 1
-            let spring = k * k * (3.6 * k + 2.6) + 1 // overshoot, as on Android
-            let top = light ? 0.95 : 0.45, bottom = light ? 0.8 : 0.25
-            let edge: Color = light ? .black : .white
-            HeartShape()
-                .fill(LinearGradient(colors: [.white.opacity(top), .white.opacity(bottom)], startPoint: .top, endPoint: .bottom))
-                .overlay(HeartShape().stroke(LinearGradient(colors: [edge.opacity(light ? 0.2 : 0.8), edge.opacity(light ? 0.15 : 0.4)],
-                                                            startPoint: .top, endPoint: .bottom), lineWidth: 1.6))
+            let out: Double = clamp01((t - PopHeart.hold) / (PopHeart.total - PopHeart.hold))
+            let away: Double = out * out
+            let k: Double = clamp01(t / PopHeart.rise) - 1
+            let spring: Double = k * k * (3.6 * k + 2.6) + 1 // overshoot, as on Android
+            let scale: Double = (0.35 + 0.65 * spring) * (1 + 0.3 * away)
+            let turn: Double = lean * (1 - 0.4 * away)
+            let alpha: Double = min(clamp01(t / 0.06), 1 - out)
+            glass
                 .frame(width: 76, height: 76)
-                .scaleEffect((0.35 + 0.65 * spring) * (1 + 0.3 * away))
-                .rotationEffect(.degrees(lean * (1 - 0.4 * away)))
+                .scaleEffect(scale)
+                .rotationEffect(.degrees(turn))
                 .offset(y: -64 * away)
-                .opacity(min(clamp01(t / 0.06), 1 - out))
+                .opacity(alpha)
         }
         .frame(width: 76, height: 76)
         .allowsHitTesting(false)

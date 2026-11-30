@@ -94,11 +94,12 @@ final class LikesTests: XCTestCase {
 
     func test4ExportAndImportSheets() {
         launch(["-startScreen", "saved"])
-        app.buttons["Export"].firstMatch.tap(); pause(4); shot("export")
-        let save = app.buttons.matching(NSPredicate(format: "label IN {'Move','Save','Export'}"))
-        XCTAssertTrue(save.count > 0 || app.navigationBars.count > 0, "export sheet")
-        app.swipeDown(velocity: .fast); pause(2)
-        if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap(); pause(2) }
+        app.buttons["Export"].firstMatch.tap(); pause(15); shot("export")
+        let save = app.buttons.matching(NSPredicate(format: "label IN {'Move','Save'}")).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 20), "export sheet offers Save")
+        shot("export-ready")
+        if save.isEnabled { save.tap(); pause(1.2); shot("exported"); pause(2) }
+        else if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap(); pause(2) }
         app.buttons["Import"].firstMatch.tap(); pause(4); shot("import")
         if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap(); pause(2) }
         shot("after-sheets")
