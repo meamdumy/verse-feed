@@ -1,8 +1,10 @@
 # Verse Feed
 
-An offline, verse-by-verse Bible tiktok-esque feed for Android and iPhone
-No accounts, ads, subscriptions, AI, or network access (the app requests no permissions). 
-This is the alternative to BibleScroll that helps with the scrolling addiction. Frickin' BibleScroll.
+An offline, verse-by-verse Bible TikTok-esque feed for Android and iPhone
+No accounts, ads, subscriptions, AI, or network access (the app requests no permissions). You can also remove the algorithm.
+This is the alternative to BibleScroll that helps your sorry butt with the scrolling addiction to get back into your bible. Frickin' BibleScroll. 
+
+**THIS IS NOT A REPLACEMENT FOR YOUR BIBLE, JUST A HEALTHY WAY TO GET BACK INTO IT.**
 
 <img width="244.8" height="598.4" alt="Screenshot_20261124-003506_Verse Feed" src="https://github.com/user-attachments/assets/fca2d181-df01-40fb-a9aa-a0ecdd7ed838" /> <img width="244.8" height="598.4" alt="Screenshot_20261124-003503_Verse Feed" src="https://github.com/user-attachments/assets/53f01df6-570d-406f-aa7c-058da1ff33ec" /> <img width="244.8" height="598.4" alt="Screenshot_20261124-003459_Verse Feed" src="https://github.com/user-attachments/assets/630833cb-f3ea-460c-886c-7fb4a9c2f5dd" />
 
@@ -14,9 +16,10 @@ This is the alternative to BibleScroll that helps with the scrolling addiction. 
 - **Bottom bar**: Just like tiktok
 - **Today's verse in context**: See the daily verse(just a random one), scroll to see the context without losing your place
 - **Read**: swipe up/down through the whole Bible one verse at a time; remembers where you stopped. 
-- **Shuffle**: read verses at random
+- **Shuffle**: read with a tag-based algorithm/at random
+- **Likes**: you can like verses and save them for later
 - **Browse**: you can look stuff up
-- **Settings**: Dark/Light/Colorful(my fav) Mode, change translation
+- **Settings**: Dark/Light/Colorful(my fav) Mode, change translation, clear/remove algorithm
 - **Translation**: WEB or BSB. (NIV ripoffs that are open source)
 - Android 8.0+ (API 26), or iPhone with iOS 17+.
 
