@@ -172,6 +172,38 @@ final class LikesTests: XCTestCase {
         XCTAssertFalse(again == "?", "Shuffle opens after a restart")
     }
 
+    /// Shuffle saved by 1.1 (a seed and a place in the random order) carries on where it was.
+    func test9UpgradeAndTranslation() {
+        func open(_ pos: Int) -> String {
+            app.terminate()
+            app.launchArguments = ["-bg_style", "0", "-uitest", "YES", "-translation", "0", "-likes", "", "-shuffle_seed", "987654321",
+                                   "-shuffle_feed", "", "-shuffle_pos", String(pos), "-shuffle_part", "0"]
+            app.launch(); pause(5)
+            return verseRefAfterShuffle()
+        }
+        let at29 = open(29), at31 = open(31), at30 = open(30)
+        XCTAssertNotEqual(at30, at29)
+        var back = at30
+        for _ in 0..<4 where back == at30 { app.windows.firstMatch.swipeDown(velocity: .fast); pause(1); back = verseRef }
+        XCTAssertEqual(back, at29, "swiping back shows what 1.1 showed")
+        var on = back
+        for _ in 0..<8 where on != at31 { app.windows.firstMatch.swipeUp(velocity: .fast); pause(1); on = verseRef }
+        XCTAssertEqual(on, at31, "and on is the same random order")
+        // The other translation shows the same verse.
+        app.terminate()
+        app.launchArguments = ["-bg_style", "0", "-uitest", "YES", "-likes", ""]
+        app.launch(); pause(5)
+        let here = verseRefAfterShuffle()
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+        app.buttons["BSB"].firstMatch.tap(); pause(4); shot("bsb")
+        XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Berean Standard Bible'")).firstMatch.exists)
+        point(0.5, 0.9).tap(); pause(1.5)
+        XCTAssertEqual(verseRefAfterShuffle(), here, "same verse in the other translation"); shot("shuffle-bsb")
+        app.windows.firstMatch.swipeUp(velocity: .fast); pause(1.2)
+        XCTAssertFalse(verseRef == "?")
+    }
+
     private func verseRefAfterShuffle() -> String {
         app.buttons["Shuffle"].firstMatch.tap(); pause(2)
         return verseRef

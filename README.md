@@ -103,6 +103,9 @@ The iOS app is a native SwiftUI version in `ios/`, with its Xcode project descri
 - `src/com/versefeed/WordReveal.java`: the word-by-word fade-in.
 - `src/com/versefeed/FeedBackground.java`: the gradients and blurred bubbles behind every screen.
 - `src/com/versefeed/Likes.java`: the saved verses, with export and import (the same file on every platform).
+- `src/com/versefeed/Algorithm.java`, `ShuffleFeed.java`, `Tags.java`: what Shuffle shows. Each like gives its verse's tags
+  a point; from 20 points on, Shuffle leans towards the tags with the most (the newest 150 points count),
+  and every fifth verse stays random.
 - `src/com/versefeed/HeartDrawable.java`, `BlurBar.java`: the heart, and the frosted bottom bar.
 - `src/com/versefeed/MainActivity.java`: home, feed, browse and search screens, transitions.
 - `ios/VerseFeed/`: the iPhone app (SwiftUI). `Feed.swift` is the swipe pager (a port of
@@ -110,6 +113,7 @@ The iOS app is a native SwiftUI version in `ios/`, with its Xcode project descri
   backdrops, and `Bible.swift`, `RefSearch.swift`, `Paginator.swift` and `Likes.swift` match their
   Java counterparts.
 - `web/`: the browser trial. `node web/serve.mjs` previews it, `node web/build.mjs` builds it.
+- `tags/`: what every verse is about (messages, speakers, testament), and how the tags were made.
 - `assets/web.txt`: WEB text from eBible.org (`engwebp_vpl`), unmodified; see `assets/web_about.htm`.
 - `assets/bsb.txt`: BSB text from eBible.org (`engbsb_vpl`); see `assets/bsb_about.htm`. Two
   conversion artifacts were tidied: 29 stray spaces left before punctuation where footnote
