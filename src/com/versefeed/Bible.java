@@ -14,7 +14,7 @@ import java.util.HashMap;
  * One whole Bible translation, loaded from assets/&lt;id&gt;.txt ("GEN 1:1 text" per line).
  * Only one translation is kept in memory at a time.
  */
-final class Bible {
+final class Bible implements Tags.Index {
 
     /** Asset file names (without .txt), abbreviations and full names, by translation number. */
     static final String[] TRANSLATION_IDS = {"web", "bsb"};
@@ -48,6 +48,7 @@ final class Bible {
     final int[][] chapterStart;
     /** Verse indices for the verse of the day, in rotation order. */
     final int[] daily;
+    final Tags tags;
 
     private static Bible instance;
 
@@ -138,6 +139,32 @@ final class Bible {
         }
 
         daily = loadDaily(ctx, codes);
+        try (BufferedReader r = new BufferedReader(new InputStreamReader(
+                ctx.getAssets().open("tags.txt"), StandardCharsets.UTF_8), 1 << 16)) {
+            tags = new Tags(r, this, OLD_TESTAMENT_BOOKS);
+        }
+    }
+
+    // ------------------------------------------------------------------ for Tags
+
+    @Override
+    public int count() {
+        return count;
+    }
+
+    @Override
+    public int chapterStart(int b, int ch) {
+        return chapterStart[b][ch - 1];
+    }
+
+    @Override
+    public int verse(int i) {
+        return verse[i];
+    }
+
+    @Override
+    public int book(int i) {
+        return book[i];
     }
 
     private int[] loadDaily(Context ctx, HashMap<String, Integer> codes) throws IOException {
@@ -171,7 +198,8 @@ final class Bible {
     }
 
     /** Index just past the last verse of the chapter. */
-    int chapterEnd(int b, int ch) {
+    @Override
+    public int chapterEnd(int b, int ch) {
         if (ch < chapterStart[b].length) return chapterStart[b][ch];
         if (b + 1 < NAMES.length) return chapterStart[b + 1][0];
         return count;

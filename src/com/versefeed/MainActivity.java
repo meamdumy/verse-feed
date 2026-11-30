@@ -78,11 +78,13 @@ import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
 import java.util.function.IntConsumer;
+import java.util.function.IntUnaryOperator;
 
 public final class MainActivity extends Activity {
 
@@ -126,7 +128,7 @@ public final class MainActivity extends Activity {
     private int feedMode = MODE_READ;
     private int browseBook = -1;
     private int browseReturn = SCREEN_HOME;
-    private int[] shuffleOrder;
+    private ShuffleFeed shuffle;
     private Likes likes;
     private int[] savedOrder; // the verses being swiped through in MODE_SAVED, fixed when it opens
     private VersePager pager; // the feed on screen
@@ -673,7 +675,7 @@ public final class MainActivity extends Activity {
         col.addView(action(started ? "Continue reading" : "Start reading",
                 started ? bible.ref(readPos) : "Genesis 1:1, one verse at a time",
                 v -> showFeed(MODE_READ, started ? readPos : 0)), matchWrap(0, dp(10)));
-        col.addView(action("Shuffle", "An endless feed of random verses",
+        col.addView(action("Shuffle", "An endless feed that learns what you like",
                 v -> showFeed(MODE_SHUFFLE, -1)), matchWrap(0, dp(10)));
         int n = likes.count();
         col.addView(action("Saved verses", n == 0 ? "Double-tap a verse to save it" : countOf(n),
@@ -774,7 +776,13 @@ public final class MainActivity extends Activity {
         final String posKey = new String[]{"read_pos", "shuffle_pos", "daily_pos", "saved_pos"}[mode];
         final String partKey = new String[]{"read_part", "shuffle_part", "daily_part", "saved_part"}[mode];
         if (mode == MODE_SHUFFLE) ensureShuffle();
-        final int[] order = mode == MODE_SHUFFLE ? shuffleOrder : mode == MODE_SAVED ? savedOrder : null;
+        final int[] saved = savedOrder;
+        final ShuffleFeed sh = shuffle;
+        // The verse at each place of this feed, and the places it runs between (Shuffle never ends).
+        final IntUnaryOperator order = mode == MODE_SHUFFLE ? sh::at
+                : mode == MODE_SAVED ? place -> saved[place] : IntUnaryOperator.identity();
+        final int firstPlace = mode == MODE_SHUFFLE ? sh.first() : 0;
+        final int lastPlace = mode == MODE_SHUFFLE ? Integer.MAX_VALUE : n - 1;
 
         final int bgStyle = prefs.getInt("bg_style", BG_COLORFUL);
         applyFeedStyle(bgStyle);
@@ -787,10 +795,11 @@ public final class MainActivity extends Activity {
         paginator = pag;
 
         int seq = start >= 0 ? start : prefs.getInt(posKey, 0);
-        seq = Math.max(0, Math.min(n - 1, seq));
+        seq = Math.max(firstPlace, Math.min(mode == MODE_SHUFFLE ? sh.seen() : lastPlace, seq));
         int part = start >= 0 ? 0 : prefs.getInt(partKey, 0);
         part = Math.max(0, Math.min(pag.parts(verseAt(order, seq)) - 1, part));
         prefs.edit().putInt(posKey, seq).putInt(partKey, part).apply();
+        if (mode == MODE_SHUFFLE) saveShuffle(seq);
 
         // The shared background carries on behind the feed; ease it into this verse's colours.
         background.startSegment();
@@ -813,14 +822,14 @@ public final class MainActivity extends Activity {
             public long next(long key) {
                 int s = seqOf(key), p = partOf(key);
                 if (p + 1 < pag.parts(verseAt(order, s))) return key + 1;
-                return s + 1 < n ? key(s + 1, 0) : VersePager.NONE;
+                return s < lastPlace ? key(s + 1, 0) : VersePager.NONE;
             }
 
             @Override
             public long prev(long key) {
                 int s = seqOf(key), p = partOf(key);
                 if (p > 0) return key - 1;
-                return s > 0 ? key(s - 1, pag.parts(verseAt(order, s - 1)) - 1) : VersePager.NONE;
+                return s > firstPlace ? key(s - 1, pag.parts(verseAt(order, s - 1)) - 1) : VersePager.NONE;
             }
 
             @Override
@@ -839,6 +848,10 @@ public final class MainActivity extends Activity {
             @Override
             public void onPageChanged(long k) {
                 prefs.edit().putInt(posKey, seqOf(k)).putInt(partKey, partOf(k)).apply();
+                if (mode == MODE_SHUFFLE) {
+                    sh.reached(seqOf(k));
+                    saveShuffle(seqOf(k));
+                }
                 setCounter(verseAt(order, seqOf(k)), true);
             }
 
@@ -1296,8 +1309,8 @@ public final class MainActivity extends Activity {
         return (int) (key & 0xFF);
     }
 
-    private static int verseAt(int[] order, int seq) {
-        return order == null ? seq : order[seq];
+    private static int verseAt(IntUnaryOperator order, int seq) {
+        return order.applyAsInt(seq);
     }
 
     private static int[] gradient(int verse) {
@@ -1310,6 +1323,10 @@ public final class MainActivity extends Activity {
     private void setLiked(PageHolder h, boolean on) {
         if (on) likes.add(h.verseId, System.currentTimeMillis());
         else likes.remove(h.verseId);
+        if (feedMode == MODE_SHUFFLE && shuffle != null) {
+            shuffle.setLikes(likeIndexes()); // what comes next may be different now
+            pager.refreshNext();
+        }
         if (pager == null) return;
         for (int i = 0; i < pager.getChildCount(); i++) { // a long verse can fill several pages
             PageHolder p = (PageHolder) pager.getChildAt(i).getTag();
@@ -1959,24 +1976,63 @@ public final class MainActivity extends Activity {
         return list[(int) Math.floorMod(day, (long) list.length)];
     }
 
+    /** Shuffle as it was left, with the verses ahead chosen from the likes there are now. */
     private void ensureShuffle() {
-        if (shuffleOrder != null) return;
-        long seed = prefs.getLong("shuffle_seed", 0L);
-        if (seed == 0L) {
-            seed = new Random().nextLong() | 1L;
-            prefs.edit().putLong("shuffle_seed", seed).apply();
+        if (shuffle == null) {
+            long seed = prefs.getLong("shuffle_seed", 0L);
+            if (seed == 0L) {
+                seed = new Random().nextLong() | 1L;
+                prefs.edit().putLong("shuffle_seed", seed).apply();
+            }
+            int[] random = ShuffleFeed.randomOrder(seed, bible.count);
+            int first, next;
+            int[] kept;
+            String list = prefs.getString("shuffle_feed", "");
+            if (list.isEmpty()) {
+                // From before there was an algorithm: Shuffle was this order, up to shuffle_pos.
+                int pos = Math.max(0, Math.min(random.length - 1, prefs.getInt("shuffle_pos", 0)));
+                first = Math.max(0, pos + 1 - ShuffleFeed.REMEMBER);
+                kept = Arrays.copyOfRange(random, first, pos + 1);
+                next = pos + 1;
+            } else {
+                first = prefs.getInt("shuffle_first", 0);
+                next = prefs.getInt("shuffle_next", 0);
+                String[] ids = list.split(",");
+                kept = new int[ids.length];
+                for (int k = 0; k < ids.length; k++) {
+                    int id = Integer.parseInt(ids[k]);
+                    kept[k] = bible.indexAtOrAfter(id >> 16, id >> 8 & 0xFF, id & 0xFF);
+                }
+            }
+            shuffle = new ShuffleFeed(new Algorithm(bible.tags, bible.count), random, first, kept, next,
+                    new Random());
         }
-        int n = bible.count;
-        int[] order = new int[n];
-        for (int i = 0; i < n; i++) order[i] = i;
-        Random r = new Random(seed);
-        for (int i = n - 1; i > 0; i--) {
-            int j = r.nextInt(i + 1);
-            int t = order[i];
-            order[i] = order[j];
-            order[j] = t;
+        shuffle.setLikes(likeIndexes());
+    }
+
+    /** Remembers the verses seen in Shuffle (by book, chapter and verse, like the likes). */
+    private void saveShuffle(int place) {
+        int to = shuffle.seen();
+        int from = Math.max(shuffle.first(), Math.min(place, to + 1 - ShuffleFeed.REMEMBER));
+        StringBuilder s = new StringBuilder((to + 1 - from) * 8);
+        for (int k = from; k <= to; k++) {
+            if (k > from) s.append(',');
+            s.append(Likes.idOf(bible, shuffle.at(k)));
         }
-        shuffleOrder = order;
+        prefs.edit().putString("shuffle_feed", s.toString()).putInt("shuffle_first", from)
+                .putInt("shuffle_next", shuffle.randomNext()).apply();
+    }
+
+    /** The liked verses in this translation, most recently liked first. */
+    private int[] likeIndexes() {
+        List<Integer> ids = likes.newestFirst();
+        int[] out = new int[ids.size()];
+        int n = 0;
+        for (int id : ids) {
+            int i = Likes.indexIn(bible, id);
+            if (i >= 0) out[n++] = i;
+        }
+        return Arrays.copyOf(out, n);
     }
 
     private void share(int i) {
@@ -2254,8 +2310,7 @@ public final class MainActivity extends Activity {
                 Bible old = bible;
                 SharedPreferences.Editor e = prefs.edit()
                         .putInt("read_part", 0)
-                        .putInt("shuffle_part", 0)
-                        .putInt("shuffle_pos", Math.min(prefs.getInt("shuffle_pos", 0), nb.count - 1));
+                        .putInt("shuffle_part", 0);
                 int readPos = prefs.getInt("read_pos", -1);
                 if (old != null && readPos >= 0 && readPos < old.count) {
                     e.putInt("read_pos", nb.indexAtOrAfter(old.book[readPos], old.chapter[readPos],
@@ -2264,7 +2319,7 @@ public final class MainActivity extends Activity {
                 e.commit();
                 bible = nb;
                 paginator = null;
-                shuffleOrder = null;
+                shuffle = null;
                 savedOrder = savedIndexes();
                 if (translationStatus != null) {
                     translationStatus.setText(nb.title + "  ✓");

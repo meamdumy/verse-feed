@@ -110,6 +110,14 @@ final class VersePager extends FrameLayout {
         layoutPages();
     }
 
+    /** The page after this one may be another by now. Does nothing while it's partly on screen. */
+    void refreshNext() {
+        if (adapter == null || drag != 0 || anim != null && anim.isRunning()) return;
+        keys[2] = adapter.next(keys[1]);
+        bindSlot(2);
+        layoutPages();
+    }
+
     View currentPage() {
         return pages[1];
     }
