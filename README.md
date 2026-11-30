@@ -69,6 +69,38 @@ Sideloadly again with the same `.ipa` to renew it; your place and settings are k
 Apple ID can have up to 3 sideloaded apps at a time. A paid Apple Developer account signs it
 for a year. [AltStore](https://altstore.io) works too, and can renew the app over Wi-Fi.
 
+## How the algorithm works
+Shuffle learns from the verses you like. It all happens on your device: no account, nothing sent
+anywhere, and no AI running in the app.
+
+**Tags.** Every verse has 3 to 5 tags: one or two for what it's about, one or two for who is
+speaking, and Old or New Testament. John 3:16, for example, is *God's Love and Mercy*,
+*Resurrection and Eternal Life*, *Jesus* and *New Testament*. Both translations share the same tags,
+and the full list is in [`tags/verse-tags.csv`](tags/verse-tags.csv). It's a fixed list, made ahead
+of time from an outline of every chapter (written by Claude) and the words of each verse, so some
+tags won't be perfect. [`tags/README.md`](tags/README.md) says how.
+
+**Points.** Liking a verse gives one point to each of its tags. Un-liking it takes them back.
+
+- **Under 20 points** (about 5 to 7 likes), Shuffle is completely random.
+- **From 20 points on**, it leans towards the tags you have the most points in.
+- **At most 150 points count.** When a new like would go over that, the likes you made longest ago
+  drop out, so your feed keeps changing with you.
+
+**Picking a verse.** Shuffle takes one of your likes that still counts and looks for verses with
+similar tags. The closest matches come up most, but not only the perfect ones. It also watches what
+it showed lately: tags that fell behind their points come up more, and ones that got ahead come up
+less, so the tags with the most points show the most.
+
+- **Every fifth verse is random**, so it notices when your interests change.
+- **No verse comes up twice within 20 verses.**
+- Verses you've already saved, verses it showed recently, and books you just saw come up less often.
+- When you like something, the verses ahead are picked again. The ones you've already seen stay put,
+  so swiping back still works.
+
+**Turning it off.** Settings has an On/Off switch (Off is completely random) and **Clear
+algorithm**, which makes it start over from your next likes. Neither one touches your saved verses.
+
 ## Build
 
 ### Android
