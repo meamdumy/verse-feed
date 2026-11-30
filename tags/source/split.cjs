@@ -16,7 +16,7 @@ const PAIRS = {
   'Faith and Trust': P('Faith', 'Trust', /\b(faith\w*|believ\w+|belief)\b/i, /\b(trust\w*|rely|relies|relied|confiden\w+|refuge|hope\w*|wait\w*|lean|commit)\b/i),
   'Hope and Comfort': P('Hope', 'Comfort', /\b(hop(e|es|ed|ing)|wait\w*|future|look(ing)? forward|eager\w*|expect\w*|promise\w*)\b/i, /\b(comfort\w*|consol\w*|encourag\w*|heal\w*|refresh\w*|bind up|brokenhearted|wipe|tender\w*)\b/i),
   'Joy and Celebration': P('Joy', 'Celebration', /\b(joy\w*|rejoic\w*|glad\w*|delight\w*|happy|cheerful|laugh\w*)\b/i, /\b(celebrat\w*|feast\w*|banquet|wedding|danc\w+|shout\w*|trumpets?|festival|music)\b/i),
-  'Peace and Rest': P('Peace', 'Rest', /\b(peace\w*|quarrel\w*|reconcil\w*|harmony|covenant)\b/i, /\b(rest\w*|sleep|lie down|quietw*|weary|calm)\b/i),
+  'Peace and Rest': P('Peace', 'Rest', /\b(peace\w*|quarrel\w*|reconcil\w*|harmony|covenant)\b/i, /\b(rest\w*|sleep|lie down|quiet(ly|ness|ed)?|weary|calm)\b/i),
   'Kindness and Generosity': P('Kindness', 'Generosity', /\b(kind\w*|merc\w+|compassion|help\w*|favor|welcom\w*|care\w*|wash\w*|serv\w+|gentle\w*)\b/i, /\b(gener\w+|giv(e|es|ing|en)|gave|gifts?|lend\w*|shar\w+|poor|needy|contribut\w*|collection|offering|coins)\b/i),
   'Sin and Temptation': P('Sin', 'Temptation', /\b(sin\w*|iniquit\w*|transgress\w*|evil|wicked\w*|guilt\w*|adulter\w*|abomination\w*|immoral\w*)\b/i, /\b(tempt\w*|entic\w*|seduc\w*|desir\w+|lust\w*|lure\w*|snare|bait|craving\w*)\b/i),
   'Rebellion and Unbelief': P('Rebellion', 'Unbelief', /\b(rebel\w*|refus\w*|stubborn\w*|disobe\w*|turned away|forsak\w*|forsook|abandon\w*|grumbl\w*|reject\w*|stiff-necked|complain\w*|against)\b/i, /\b(unbelie\w*|did not believe|not believe|doubt\w*|hardened|hard\w* (of )?hearts?|faithless|sign)\b/i),
