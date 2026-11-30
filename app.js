@@ -281,7 +281,7 @@ const getText = (name) => files[name] || (files[name] = document.getElementById(
 }).catch((e) => { delete files[name]; throw e; }));
 
 async function loadBible(translation) {
-  const [body, dailyText] = await Promise.all([getText(IDS[translation] + '.txt'), getText('daily.txt')]);
+  const [body, dailyText, tagText] = await Promise.all([IDS[translation] + '.txt', 'daily.txt', 'tags.txt'].map(getText));
   delete files[IDS[translation] + '.txt']; // the parsed copy is enough (the browser caches the file)
   const book = [], chapter = [], verse = [], txt = [], codes = {}, chapterStart = NAMES.map(() => []);
   let b = -1, prev = null;
@@ -340,6 +340,7 @@ async function loadBible(translation) {
     if (i >= 0) B.daily.push(i);
   }
   if (!B.daily.length) B.daily.push(0);
+  B.tags = await Tags(tagText, B, OT, breathe);
   return B;
 }
 
@@ -600,7 +601,7 @@ function heartIcon(size) {
 const app = $('app'), root = $('root'), navEl = $('nav'), panels = $('panels'), covers = $('covers');
 let bible = null, screen = LOADING, shownScreen = LOADING, feedMode = READ, browseBook = -1, browseReturn = HOME;
 let savedOrder = null, savedTop = -1, savedScroll = null, heartTilt = 0;
-let shuffleOrder = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
+let shuffle = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
 let outgoing = null, current = null, cascadeIndex = 0, homeScroll = null, pendingHomeScroll = 0, gear = null;
 let settings = null, translationStatus = null, translationGen = 0, searchGen = 0, cover = null;
 let feedWidth = 0, feed = null;
@@ -616,8 +617,13 @@ function dailyIndex() {
   return bible.daily[((day % n) + n) % n];
 }
 
+/** Shuffle as it was left, with the verses ahead chosen from the likes there are now. */
 function ensureShuffle() {
-  if (shuffleOrder) return;
+  if (!shuffle) shuffle = loadShuffle();
+  shuffle.setLikes(savedIndexes());
+}
+
+function loadShuffle() {
   let seed = prefs.getStr('shuffle_seed');
   if (!/^-?\d+$/.test(seed)) {
     const r = crypto.getRandomValues(new Uint32Array(2));
@@ -629,7 +635,20 @@ function ensureShuffle() {
     const j = r.nextInt(i + 1), t = o[i];
     o[i] = o[j]; o[j] = t;
   }
-  shuffleOrder = o;
+  const algorithm = Algorithm(bible.tags, Math.random), list = prefs.getStr('shuffle_feed');
+  if (!list) { // from before there was an algorithm: Shuffle was this order, up to shuffle_pos
+    const pos = Math.max(0, Math.min(n - 1, prefs.get('shuffle_pos', 0))), first = Math.max(0, pos + 1 - REMEMBER);
+    return ShuffleFeed(algorithm, o, first, o.slice(first, pos + 1), pos + 1);
+  }
+  const kept = list.split(',').map((k) => bible.indexAtOrAfter(k >> 16, k >> 8 & 255, k & 255));
+  return ShuffleFeed(algorithm, o, prefs.get('shuffle_first', 0), kept, prefs.get('shuffle_next', 0));
+}
+
+/** Remembers the verses seen in Shuffle (by book, chapter and verse, like the likes). */
+function saveShuffle(place) {
+  const to = shuffle.seen(), from = Math.max(shuffle.first, Math.min(place, to + 1 - REMEMBER)), ids = [];
+  for (let k = from; k <= to; k++) ids.push(likes.idOf(bible, shuffle.at(k)));
+  prefs.put({ shuffle_feed: ids.join(','), shuffle_first: from, shuffle_next: shuffle.next() });
 }
 
 async function share(i) {
@@ -746,7 +765,7 @@ function showHome() {
   const pos = prefs.get('read_pos', -1), started = pos >= 0 && pos < bible.count;
   col.appendChild(action(started ? 'Continue reading' : 'Start reading',
     started ? bible.ref(pos) : 'Genesis 1:1, one verse at a time', () => showFeed(READ, started ? pos : 0)));
-  col.appendChild(action('Shuffle', 'An endless feed of random verses', () => showFeed(SHUFFLE, -1)));
+  col.appendChild(action('Shuffle', 'An endless feed that learns what you like', () => showFeed(SHUFFLE, -1)));
   const n = likes.count();
   col.appendChild(action('Saved verses', n ? countOf(n) : 'Double-tap a verse to save it', () => { savedTop = -1; showSaved(); }));
   col.appendChild(el('grow'));
@@ -930,15 +949,18 @@ function showFeed(mode, start) {
   const n = mode === MY_SAVED ? savedOrder.length : bible.count;
   const posKey = ['read_pos', 'shuffle_pos', 'daily_pos', 'saved_pos'][mode], partKey = ['read_part', 'shuffle_part', 'daily_part', 'saved_part'][mode];
   if (mode === SHUFFLE) ensureShuffle();
-  const order = mode === SHUFFLE ? shuffleOrder : mode === MY_SAVED ? savedOrder : null, verseAt = (s) => (order ? order[s] : s);
+  // The verse at each place of this feed, and the places it runs between (Shuffle never ends).
+  const sh = shuffle, saved = savedOrder, verseAt = mode === SHUFFLE ? sh.at : mode === MY_SAVED ? (s) => saved[s] : (s) => s;
+  const firstPlace = mode === SHUFFLE ? sh.first : 0, lastPlace = mode === SHUFFLE ? Infinity : n - 1;
   const col = feedColors();
   feedWidth = root.getBoundingClientRect().width;
   const pag = Paginator(bible.text, feedWidth - 2 * 18 - 2 * 22);
   let seq = start >= 0 ? start : prefs.get(posKey, 0);
-  seq = Math.max(0, Math.min(n - 1, seq));
+  seq = Math.max(firstPlace, Math.min(mode === SHUFFLE ? sh.seen() : lastPlace, seq));
   let part = start >= 0 ? 0 : prefs.get(partKey, 0);
   part = Math.max(0, Math.min(pag.parts(verseAt(seq)) - 1, part));
   prefs.put({ [posKey]: seq, [partKey]: part });
+  if (mode === SHUFFLE) saveShuffle(seq);
 
   background.startSegment();
   background.animateTo(gradient(verseAt(seq)));
@@ -969,12 +991,12 @@ function showFeed(mode, start) {
     next: (k) => {
       const s = seqOf(k);
       if (partOf(k) + 1 < pag.parts(verseAt(s))) return k + 1;
-      return s + 1 < n ? key(s + 1, 0) : NONE;
+      return s < lastPlace ? key(s + 1, 0) : NONE;
     },
     prev: (k) => {
       const s = seqOf(k);
       if (partOf(k) > 0) return k - 1;
-      return s > 0 ? key(s - 1, pag.parts(verseAt(s - 1)) - 1) : NONE;
+      return s > firstPlace ? key(s - 1, pag.parts(verseAt(s - 1)) - 1) : NONE;
     },
     onOffset: (pg, off) => {
       if (pg.intro) {
@@ -986,6 +1008,7 @@ function showFeed(mode, start) {
     },
     onPageChanged: (k) => {
       prefs.put({ [posKey]: seqOf(k), [partKey]: partOf(k) });
+      if (mode === SHUFFLE) { sh.reached(seqOf(k)); saveShuffle(seqOf(k)); }
       setCounter(verseAt(seqOf(k)));
     },
     onDoubleTap: (pg) => {
@@ -1001,7 +1024,7 @@ function showFeed(mode, start) {
   current.view.appendChild(pager.el);
   current.bar = bar;
   root.appendChild(bar);
-  feed = { destroy: () => pager.destroy(), pages: () => pager.pages() };
+  feed = { destroy: () => pager.destroy(), pages: () => pager.pages(), refreshNext: () => pager.refreshNext() };
   pager.start(key(seq, part));
   playIntro(pager.currentPage());
   setCounter(verseAt(seq));
@@ -1057,6 +1080,10 @@ function bindPage(pg, pag, idx, part, mode) {
 /** Likes or un-likes a page's verse; every page showing that verse follows. */
 function setLiked(pg, on) {
   if (on) likes.add(pg.id, Date.now()); else likes.remove(pg.id);
+  if (feed && feedMode === SHUFFLE && shuffle) {
+    shuffle.setLikes(savedIndexes()); // what comes next may be different now
+    feed.refreshNext();
+  }
   for (const p of feed ? feed.pages() : []) if (p.id === pg.id) showLiked(p, on, true);
 }
 
@@ -1284,6 +1311,13 @@ function VersePager(ad) {
       for (let i = 0; i < 3; i++) { pages[i] = ad.create(); view.appendChild(pages[i].el); }
       keys = [ad.prev(k), k, ad.next(k)];
       for (let i = 0; i < 3; i++) bindSlot(i);
+      layout();
+    },
+    /** The page after this one may be another by now. Does nothing while it's partly on screen. */
+    refreshNext() {
+      if (drag || (anim && anim.running)) return;
+      keys[2] = ad.next(keys[1]);
+      bindSlot(2);
       layout();
     },
     currentPage: () => pages[1],
@@ -1801,12 +1835,12 @@ async function switchTranslation(target) {
     return;
   }
   if (gen !== translationGen) return;
-  const old = bible, put = { read_part: 0, shuffle_part: 0, shuffle_pos: Math.min(prefs.get('shuffle_pos', 0), nb.count - 1) };
+  const old = bible, put = { read_part: 0, shuffle_part: 0 };
   const rp = prefs.get('read_pos', -1);
   if (old && rp >= 0 && rp < old.count) put.read_pos = nb.indexAtOrAfter(old.book[rp], old.chapter[rp], old.verse[rp]);
   prefs.put(put);
   bible = nb;
-  shuffleOrder = null;
+  shuffle = null;
   savedOrder = savedIndexes();
   if (translationStatus) {
     const t = translationStatus;
