@@ -121,12 +121,15 @@ final class AppState: ObservableObject {
 
     // MARK: navigation
 
+    /// Android's screen-change timing.
+    static let slide = Animation.timingCurve(0.2, 0, 0, 1, duration: 0.3)
+
     /// Changes screen with a push: the new screen slides fully in from `edge` while the old one
     /// slides fully out the other side, so the see-through screens never overlap.
     func go(_ s: Screen, from edge: Edge) {
         pushEdge = edge
         DispatchQueue.main.async {
-            withAnimation(.snappy(duration: 0.32)) {
+            withAnimation(AppState.slide) {
                 self.screen = s
                 self.screenID = UUID()
                 // Leaving the feed: the verse counter slides out with it.

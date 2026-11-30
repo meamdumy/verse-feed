@@ -641,7 +641,7 @@ struct FeedScreen: View {
             .onAppear {
                 if app.counterVerse == nil {
                     // Arriving from another tab: the counter slides in with the feed.
-                    withAnimation(.snappy(duration: 0.32)) { app.counterVerse = session.counterVerse }
+                    withAnimation(AppState.slide) { app.counterVerse = session.counterVerse }
                 } else {
                     app.counterVerse = session.counterVerse // feed to feed: it stays put
                 }

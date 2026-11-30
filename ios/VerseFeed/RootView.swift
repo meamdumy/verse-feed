@@ -24,7 +24,7 @@ struct RootView: View {
                 // status bar. The window already clips the sliding screens.
                 screen(bible)
                     .id(app.screenID)
-                    .transition(.push(from: app.pushEdge))
+                    .transition(.strip(from: app.pushEdge))
 
                 if !app.screen.isFeed { StatusFade(light: app.theme.isLight) }
 
@@ -36,7 +36,7 @@ struct RootView: View {
                             .padding(.top, 6)
                         Spacer()
                     }
-                    .transition(.push(from: app.pushEdge))
+                    .transition(.strip(from: app.pushEdge))
                     .allowsHitTesting(false)
                 }
             } else {
@@ -109,6 +109,18 @@ struct RootView: View {
         case .saved:
             SavedScreen(likes: app.likes, bible: bible)
         }
+    }
+}
+
+extension AnyTransition {
+    /// Like pages on a strip: the new screen slides fully in from `edge` while the old one slides fully
+    /// out the other side, in step. (SwiftUI's own push also fades both, leaving the screen empty
+    /// for a moment halfway.)
+    static func strip(from edge: Edge) -> AnyTransition {
+        let size = UIScreen.main.bounds.size
+        let x: CGFloat = edge == .trailing ? size.width : edge == .leading ? -size.width : 0
+        let y: CGFloat = edge == .bottom ? size.height : edge == .top ? -size.height : 0
+        return .asymmetric(insertion: .offset(x: x, y: y), removal: .offset(x: -x, y: -y))
     }
 }
 
