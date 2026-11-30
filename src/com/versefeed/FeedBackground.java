@@ -16,10 +16,11 @@ import java.util.Random;
  * The feed's backdrop, drawn behind the (transparent) pages.
  * <ul>
  * <li>COLOR: a diagonal gradient whose colours blend from one verse's palette to the next as
- * you drag, with two soft glows that drift with the scroll.</li>
- * <li>BUBBLES: one constant grey gradient (light or dark) with slowly rising, heavily blurred
- * bubbles that also shift with the scroll (parallax).</li>
+ * you drag.</li>
+ * <li>BUBBLES: one constant grey gradient (light or dark).</li>
  * </ul>
+ * Both carry the same slowly rising, heavily blurred bubbles, which also shift with the scroll
+ * (parallax).
  */
 final class FeedBackground extends View {
 
@@ -28,6 +29,7 @@ final class FeedBackground extends View {
 
     private static final int BUBBLE_COUNT = 14;
     private static final float BLUR_SPREAD = 2.4f; // glow radius / bubble radius
+    private static final float PACE = 1.6f; // how fast the bubbles rise and sway
 
     private final int style;
     private final boolean night;
@@ -41,7 +43,6 @@ final class FeedBackground extends View {
     private int w, h;
     private int colorA = 0xFF1E1B4B, colorB = 0xFF4338CA;
     private float travel;
-    private RadialGradient glow;
     private Bubble[] bubbles;
 
     private static final class Bubble {
@@ -118,10 +119,7 @@ final class FeedBackground extends View {
         w = nw;
         h = nh;
         buildFill();
-        float big = Math.max(w, h);
-        glow = new RadialGradient(0, 0, big * 0.55f, new int[]{0x26FFFFFF, 0x0DFFFFFF, 0x00FFFFFF},
-                new float[]{0f, 0.45f, 1f}, Shader.TileMode.CLAMP);
-        if (style == STYLE_BUBBLES) buildBubbles();
+        buildBubbles();
     }
 
     private void buildFill() {
@@ -140,7 +138,7 @@ final class FeedBackground extends View {
     private void buildBubbles() {
         Random rnd = new Random(7);
         float unit = Math.min(w, h);
-        float peak = night ? 0.10f : 0.85f;
+        float peak = night || style == STYLE_COLOR ? 0.115f : 0.9775f;
         bubbles = new Bubble[BUBBLE_COUNT];
         for (int i = 0; i < BUBBLE_COUNT; i++) {
             Bubble b = new Bubble();
@@ -167,18 +165,7 @@ final class FeedBackground extends View {
     protected void onDraw(Canvas c) {
         if (w <= 0 || h <= 0) return;
         c.drawRect(0, 0, w, h, fill);
-        float time = (SystemClock.uptimeMillis() - t0) / 1000f;
-        if (style == STYLE_COLOR) {
-            // Two soft lights that slowly wander on their own and swing with each swipe.
-            drawGlow(c,
-                    w * (0.18f + 0.10f * (float) Math.sin(time * 0.21f)),
-                    h * (0.22f + 0.10f * (float) Math.sin(travel * 0.7f) + 0.05f * (float) Math.cos(time * 0.17f)));
-            drawGlow(c,
-                    w * (0.86f + 0.08f * (float) Math.cos(time * 0.19f + 1.3f)),
-                    h * (0.80f + 0.10f * (float) Math.cos(travel * 0.55f) + 0.05f * (float) Math.sin(time * 0.15f)));
-            if (animate) postInvalidateOnAnimation();
-            return;
-        }
+        float time = (SystemClock.uptimeMillis() - t0) / 1000f * PACE;
         if (bubbles == null) return;
         for (Bubble b : bubbles) {
             float span = h + 2 * b.r;
@@ -192,14 +179,6 @@ final class FeedBackground extends View {
             c.restore();
         }
         if (animate) postInvalidateOnAnimation();
-    }
-
-    private void drawGlow(Canvas c, float x, float y) {
-        c.save();
-        c.translate(x, y);
-        shaded.setShader(glow);
-        c.drawCircle(0, 0, Math.max(w, h) * 0.55f, shaded);
-        c.restore();
     }
 
     @Override
