@@ -78,7 +78,8 @@ final class AppState: ObservableObject {
 
     let backdrop = Backdrop()
     let defaults = UserDefaults.standard
-    private var shuffleOrder: [Int]?
+    private var shuffle: (feed: ShuffleFeed, bible: Bible)?
+    @Published var algorithmTest = "" // UI tests only
     private var translationGen = 0
 
     init() {
@@ -92,6 +93,14 @@ final class AppState: ObservableObject {
                 self.translationStatus = b.translation.title
                 self.backdrop.animate(to: Palettes.forVerse(self.dailyIndex))
                 self.applyLaunchScreen()
+                #if DEBUG
+                if self.uiTest {
+                    DispatchQueue.global().async {
+                        let r = Algorithm.selfTest(b)
+                        DispatchQueue.main.async { self.algorithmTest = r }
+                    }
+                }
+                #endif
             }
         }
     }
@@ -203,8 +212,16 @@ final class AppState: ObservableObject {
         return p >= 0 && p < bible.count ? p : nil
     }
 
-    func shuffleOrder(for bible: Bible) -> [Int] {
-        if let o = shuffleOrder, o.count == bible.count { return o }
+    /// Shuffle as it was left, with the verses ahead chosen from the likes there are now.
+    func shuffleFeed(_ bible: Bible) -> ShuffleFeed {
+        let s: ShuffleFeed
+        if let old = shuffle, old.bible === bible { s = old.feed } else { s = loadShuffle(bible) }
+        shuffle = (s, bible)
+        s.setLikes(savedIndexes(bible))
+        return s
+    }
+
+    private func loadShuffle(_ bible: Bible) -> ShuffleFeed {
         var seed = UInt64(bitPattern: Int64(defaults.integer(forKey: "shuffle_seed")))
         if seed == 0 {
             seed = UInt64.random(in: 1...UInt64.max)
@@ -213,8 +230,26 @@ final class AppState: ObservableObject {
         var rng = SplitMix64(seed: seed)
         var order = Array(0..<bible.count)
         order.shuffle(using: &rng)
-        shuffleOrder = order
-        return order
+        let algorithm = Algorithm(bible.tags)
+        let list = (defaults.string(forKey: "shuffle_feed") ?? "").split(separator: ",").compactMap { Int($0) }
+        if list.isEmpty { // from before there was an algorithm: Shuffle was this order, up to shuffle_pos
+            let pos = max(0, min(order.count - 1, defaults.integer(forKey: "shuffle_pos")))
+            let first = max(0, pos + 1 - ShuffleFeed.remember)
+            return ShuffleFeed(algorithm, order: order, first: first, kept: Array(order[first...pos]), used: pos + 1)
+        }
+        let kept = list.map { bible.indexAtOrAfter($0 >> 16, ($0 >> 8) & 0xFF, $0 & 0xFF) }
+        return ShuffleFeed(algorithm, order: order, first: defaults.integer(forKey: "shuffle_first"), kept: kept,
+                           used: defaults.integer(forKey: "shuffle_next"))
+    }
+
+    /// Remembers the verses seen in Shuffle (by book, chapter and verse, like the likes).
+    func saveShuffle(_ bible: Bible, _ place: Int) {
+        guard let s = shuffle?.feed, shuffle?.bible === bible else { return }
+        let from = max(s.first, min(place, s.seen + 1 - ShuffleFeed.remember))
+        let ids = (from...s.seen).map { String(Likes.id(bible, s.at($0))) }
+        defaults.set(ids.joined(separator: ","), forKey: "shuffle_feed")
+        defaults.set(from, forKey: "shuffle_first")
+        defaults.set(s.usedBySeen, forKey: "shuffle_next")
     }
 
     func share(_ i: Int) {
@@ -290,8 +325,7 @@ final class AppState: ObservableObject {
                 }
                 self.defaults.set(0, forKey: "read_part")
                 self.defaults.set(0, forKey: "shuffle_part")
-                self.defaults.set(min(self.defaults.integer(forKey: "shuffle_pos"), nb.count - 1), forKey: "shuffle_pos")
-                self.shuffleOrder = nil
+                self.shuffle = nil
                 self.savedOrder = self.savedIndexes(nb)
                 let cover = self.coverScreen()
                 var tx = Transaction()

@@ -39,6 +39,7 @@ final class Bible {
     let chapterStart: [[Int]]
     /// Verse indices for the verse of the day, in rotation order.
     let daily: [Int]
+    let tags: Tags
 
     var count: Int { text.count }
 
@@ -122,6 +123,10 @@ final class Bible {
             }
         }
         daily = found.isEmpty ? [0] : found
+
+        let turl = Bundle.main.url(forResource: "tags", withExtension: "txt")
+        tags = Tags(turl.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "",
+                    book: bk, verse: vs, chapterStart: starts)
     }
 
     // MARK: lookups

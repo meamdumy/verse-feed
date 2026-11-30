@@ -32,6 +32,8 @@ targets:
         buildPhase: resources
       - path: ../assets/daily.txt
         buildPhase: resources
+      - path: ../assets/tags.txt
+        buildPhase: resources
     info:
       path: VerseFeed/Info.plist
       properties:

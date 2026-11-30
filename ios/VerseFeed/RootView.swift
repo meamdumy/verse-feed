@@ -84,7 +84,7 @@ struct RootView: View {
                     .zIndex(3)
                 #if DEBUG
                 if let b = app.bible {
-                    Text("selftest " + Likes.selfTest(b)).font(.system(size: 6)).opacity(0.02)
+                    VStack { Text("selftest " + Likes.selfTest(b)); Text("algorithm " + app.algorithmTest) }.font(.system(size: 6)).opacity(0.02)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .allowsHitTesting(false)
                         .zIndex(3)

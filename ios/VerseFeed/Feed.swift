@@ -3,19 +3,21 @@ import UIKit
 
 // MARK: - Feed data
 
-/// What a feed shows: the order of verses (Read/today's verse go in Bible order, Shuffle in a
-/// fixed random order) split into pages of at most six lines. A page key packs
+/// What a feed shows: the order of verses (Read and today's verse go in Bible order, Saved through
+/// your likes, Shuffle endlessly) split into pages of at most six lines. A page key packs
 /// (position in the feed, part of the verse).
 final class FeedSource {
     let bible: Bible
     let mode: FeedMode
     let order: [Int]?
+    let shuffle: ShuffleFeed?
     let paginator: Paginator
 
-    init(bible: Bible, mode: FeedMode, order: [Int]?, textWidth: CGFloat) {
+    init(bible: Bible, mode: FeedMode, order: [Int]?, shuffle: ShuffleFeed?, textWidth: CGFloat) {
         self.bible = bible
         self.mode = mode
         self.order = order
+        self.shuffle = shuffle
         paginator = Paginator(textWidth: textWidth)
     }
 
@@ -23,8 +25,10 @@ final class FeedSource {
     static func seq(_ key: Int) -> Int { key >> 8 }
     static func part(_ key: Int) -> Int { key & 0xFF }
 
-    var count: Int { order?.count ?? bible.count }
-    func verse(atSeq s: Int) -> Int { order?[s] ?? s }
+    /// The places this feed runs between (Shuffle never ends).
+    var firstPlace: Int { shuffle?.first ?? 0 }
+    var lastPlace: Int { shuffle != nil ? Int.max >> 9 : (order?.count ?? bible.count) - 1 }
+    func verse(atSeq s: Int) -> Int { shuffle?.at(s) ?? order?[s] ?? s }
     func verse(_ key: Int) -> Int { verse(atSeq: FeedSource.seq(key)) }
 
     func parts(_ key: Int) -> Int {
@@ -35,13 +39,13 @@ final class FeedSource {
     func next(_ key: Int) -> Int? {
         let s = FeedSource.seq(key), p = FeedSource.part(key)
         if p + 1 < parts(key) { return key + 1 }
-        return s + 1 < count ? FeedSource.key(s + 1, 0) : nil
+        return s < lastPlace ? FeedSource.key(s + 1, 0) : nil
     }
 
     func prev(_ key: Int) -> Int? {
         let s = FeedSource.seq(key), p = FeedSource.part(key)
         if p > 0 { return key - 1 }
-        guard s > 0 else { return nil }
+        guard s > firstPlace else { return nil }
         let pk = FeedSource.key(s - 1, 0)
         return FeedSource.key(s - 1, parts(pk) - 1)
     }
@@ -54,20 +58,17 @@ final class FeedSession: ObservableObject {
     @Published var counterVerse: Int
 
     init(app: AppState, bible: Bible, mode: FeedMode, start: Int, textWidth: CGFloat) {
-        let order: [Int]?
-        switch mode {
-        case .shuffle: order = app.shuffleOrder(for: bible)
-        case .saved: order = app.savedOrder.isEmpty ? [0] : app.savedOrder // fixed while you swipe through it
-        default: order = nil
-        }
-        let src = FeedSource(bible: bible, mode: mode, order: order, textWidth: textWidth)
+        let order: [Int]? = mode == .saved ? (app.savedOrder.isEmpty ? [0] : app.savedOrder) : nil // fixed while you swipe through it
+        let shuffle = mode == .shuffle ? app.shuffleFeed(bible) : nil
+        let src = FeedSource(bible: bible, mode: mode, order: order, shuffle: shuffle, textWidth: textWidth)
         let d = app.defaults
         var seq = start >= 0 ? start : d.integer(forKey: mode.posKey)
-        seq = max(0, min(src.count - 1, seq))
+        seq = max(src.firstPlace, min(shuffle?.seen ?? src.lastPlace, seq))
         var part = start >= 0 ? 0 : d.integer(forKey: mode.partKey)
         part = max(0, min(src.parts(FeedSource.key(seq, 0)) - 1, part))
         d.set(seq, forKey: mode.posKey)
         d.set(part, forKey: mode.partKey)
+        if mode == .shuffle { app.saveShuffle(bible, seq) }
         source = src
         startKey = FeedSource.key(seq, part)
         counterVerse = src.verse(atSeq: seq)
@@ -260,6 +261,7 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     private let onShare: (Int) -> Void
     private let onContext: (Int) -> Void
     private let likes: Likes
+    private let onLikes: () -> Void
     private let light: Bool
     private let likeHaptic = UIImpactFeedbackGenerator(style: .medium)
     private var popCount = 0
@@ -285,11 +287,12 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     private var introStart: CFTimeInterval = 0
 
     init(source: FeedSource, startKey: Int, colors: FeedColors, bottomInset: CGFloat, backdrop: Backdrop,
-         likes: Likes, light: Bool,
+         likes: Likes, light: Bool, onLikes: @escaping () -> Void,
          onPageChanged: @escaping (Int) -> Void, onShare: @escaping (Int) -> Void, onContext: @escaping (Int) -> Void) {
         self.source = source
         self.likes = likes
         self.light = light
+        self.onLikes = onLikes
         self.colors = colors
         self.bottomInset = bottomInset
         self.backdrop = backdrop
@@ -403,6 +406,18 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
         let id = Likes.id(source.bible, verse)
         if on { likes.add(id, time: Likes.now) } else { likes.remove(id) }
         for pc in pages.compactMap({ $0 }) where pc.model.verseIndex == verse { pc.model.liked = on }
+        if source.mode == .shuffle {
+            onLikes() // what comes next may be different now
+            refreshNext()
+        }
+    }
+
+    /// The page after this one may be another by now. Does nothing while it's partly on screen.
+    private func refreshNext() {
+        guard drag == 0, settleLink == nil else { return }
+        keys[2] = keys[1].flatMap { source.next($0) }
+        bind(2)
+        layoutPages()
     }
 
     private func bind(_ k: Int) {
@@ -594,13 +609,14 @@ struct FeedPager: UIViewControllerRepresentable {
     let backdrop: Backdrop
     let likes: Likes
     let light: Bool
+    let onLikes: () -> Void
     let onPageChanged: (Int) -> Void
     let onShare: (Int) -> Void
     let onContext: (Int) -> Void
 
     func makeUIViewController(context: Context) -> FeedController {
         FeedController(source: session.source, startKey: session.startKey, colors: colors, bottomInset: bottomInset,
-                       backdrop: backdrop, likes: likes, light: light, onPageChanged: onPageChanged, onShare: onShare, onContext: onContext)
+                       backdrop: backdrop, likes: likes, light: light, onLikes: onLikes, onPageChanged: onPageChanged, onShare: onShare, onContext: onContext)
     }
 
     func updateUIViewController(_ vc: FeedController, context: Context) {}
@@ -628,10 +644,15 @@ struct FeedScreen: View {
         let colors = app.feed
         FeedPager(session: session, colors: colors, bottomInset: BottomBar.contentInset + 8, backdrop: app.backdrop,
                   likes: app.likes, light: app.theme.isLight,
+                  onLikes: { session.source.shuffle?.setLikes(app.savedIndexes(session.source.bible)) },
                   onPageChanged: { key in
                       let d = app.defaults
                       d.set(FeedSource.seq(key), forKey: mode.posKey)
                       d.set(FeedSource.part(key), forKey: mode.partKey)
+                      if let s = session.source.shuffle {
+                          s.reached(FeedSource.seq(key))
+                          app.saveShuffle(session.source.bible, FeedSource.seq(key))
+                      }
                       session.counterVerse = session.source.verse(key)
                       app.counterVerse = session.counterVerse
                   },

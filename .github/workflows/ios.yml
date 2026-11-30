@@ -4,7 +4,7 @@ name: iOS build
 
 on:
   push:
-    branches: [main, ios-app, release-1.1]
+    branches: [main, ios-app, algorithm]
     paths:
       - "ios/**"
       - "assets/**"

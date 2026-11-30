@@ -121,6 +121,62 @@ final class LikesTests: XCTestCase {
         }
     }
 
+    /// Shuffle: random without likes, led by the likes with 20+ points, keeps its place, Read in context.
+    func test7Algorithm() {
+        launch(["-translation", "0", "-shuffle_feed", "", "-shuffle_pos", "0"])
+        let test = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'algorithm ' AND label != 'algorithm '")).firstMatch
+        XCTAssertTrue(test.waitForExistence(timeout: 120), "self-test finished")
+        XCTAssertEqual(test.label, "algorithm ok")
+    }
+
+    private var verseRef: String {
+        let m = app.staticTexts.matching(NSPredicate(format: "label MATCHES %@", "^[1-3]? ?[A-Z ]+ [0-9]+:[0-9]+$"))
+        return m.allElementsBoundByIndex.first { $0.isHittable || $0.frame.midY > 100 && $0.frame.midY < 700 }?.label ?? "?"
+    }
+
+    func test8ShuffleFollowsLikes() {
+        // Eight sayings of Jesus about the kingdom of God (Matthew 13): over 20 points.
+        let ids = [24, 31, 33, 44, 45, 47, 52, 11].map { (39 << 16) | (13 << 8) | $0 }
+        let likes = ids.enumerated().map { "\($0.element)=\(1_700_000_000_000 + $0.offset)" }.joined(separator: ";")
+        app.launchArguments = ["-bg_style", "0", "-uitest", "YES", "-translation", "0", "-likes", likes]
+        app.launch(); pause(5)
+        app.buttons["Shuffle"].firstMatch.tap(); pause(2)
+        var refs: [String] = []
+        for _ in 0..<16 {
+            app.windows.firstMatch.swipeUp(velocity: .fast); pause(0.9)
+            refs.append(verseRef)
+        }
+        shot("shuffle-liked")
+        print("ALGORITHM refs " + refs.joined(separator: " | "))
+        let gospels = refs.filter { r in ["MATTHEW", "MARK", "LUKE", "JOHN", "ACTS", "REVELATION"].contains { r.hasPrefix($0) } }.count
+        XCTAssertGreaterThan(gospels, 9, refs.joined(separator: " | "))
+        XCTAssertLessThan(gospels, 17)
+        let here = verseRef
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        app.buttons["Shuffle"].firstMatch.tap(); pause(2)
+        XCTAssertEqual(verseRef, here, "keeps its place")
+        let context = app.buttons.matching(NSPredicate(format: "label == 'Read in context'")).allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(context, "Read in context is there")
+        context?.tap(); pause(2); shot("context")
+        XCTAssertEqual(verseRef, here, "opens the verse in Read")
+        XCTAssertFalse(button(containing: "Read in context").exists)
+        app.buttons["Shuffle"].firstMatch.tap(); pause(2)
+        XCTAssertEqual(verseRef, here, "Shuffle is where it was")
+        app.windows.firstMatch.swipeDown(velocity: .fast); pause(1.2)
+        XCTAssertNotEqual(verseRef, here, "swiping back works")
+        point(0.4, 0.45).doubleTap(); pause(1.2)
+        XCTAssertGreaterThan(liked, 0, "double tap likes in Shuffle"); shot("shuffle-like")
+        // A new launch: the same place.
+        app.terminate(); app.launch(); pause(5)
+        let again = verseRefAfterShuffle()
+        XCTAssertFalse(again == "?", "Shuffle opens after a restart")
+    }
+
+    private func verseRefAfterShuffle() -> String {
+        app.buttons["Shuffle"].firstMatch.tap(); pause(2)
+        return verseRef
+    }
+
     func test6BarBlur() {
         for (n, t) in [("color", "0"), ("light", "1"), ("dark", "2")] {
             app.launchArguments = ["-bg_style", t, "-uitest", "YES", "-startScreen", "books"]
