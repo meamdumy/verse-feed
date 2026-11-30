@@ -49,8 +49,8 @@ Verse Feed isn't on the App Store, so you install the `.ipa` yourself ("sideload
 own Apple ID. A free Apple ID works. You need a Windows PC or a Mac and a USB cable.
 
 1. Download `VerseFeed.ipa` from the [latest release](../../releases/latest) to your computer.
-2. Install [Sideloadly](https://sideloadly.io). On Windows, also install **iTunes** and
-   **iCloud** from Apple's website (the Microsoft Store versions don't work with Sideloadly).
+2. Install [Sideloadly](https://sideloadly.io). On Windows, also install **[iTunes](https://secure-appldnld.apple.com/itunes12/001-80053-20210422-E8A3B28C-A3B2-11EB-BE07-CE1B67FC6302/iTunes64Setup.exe)** and
+   **[iCloud](https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe)** from Apple's website (the Microsoft Store versions don't work with Sideloadly).
 3. Plug in your iPhone, unlock it, and tap **Trust** when it asks about this computer.
 4. Open Sideloadly. Pick your iPhone, drag `VerseFeed.ipa` into the window, type your Apple ID
    email, and click **Start**. Enter your Apple ID password, and the verification code if asked.
