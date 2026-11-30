@@ -52,7 +52,7 @@ struct HomeScreen: View {
                         } else {
                             row("Start reading", "Genesis 1:1, one verse at a time") { app.go(.feed(.read, 0), from: .trailing) }
                         }
-                        row("Shuffle", "An endless feed that learns what you like") { app.selectTab(2) }
+                        row("Shuffle", app.shuffleSubtitle) { app.selectTab(2) }
                         row("Saved verses", likes.count == 0 ? "Double-tap a verse to save it" : Likes.countText(likes.count)) {
                             app.savedTop = nil
                             app.go(.saved, from: .trailing)

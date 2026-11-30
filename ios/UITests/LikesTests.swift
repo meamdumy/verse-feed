@@ -209,6 +209,54 @@ final class LikesTests: XCTestCase {
         return verseRef
     }
 
+    /// Settings: the algorithm turned off and on, and cleared. The saved verses stay.
+    func testAlgorithmSettings() {
+        let ids = [24, 31, 33, 44, 45, 47, 52, 11].map { (39 << 16) | (13 << 8) | $0 }
+        let likes = ids.enumerated().map { "\($0.element)=\(1_700_000_000_000 + $0.offset)" }.joined(separator: ";")
+        app.launchArguments = ["-bg_style", "0", "-uitest", "YES", "-translation", "0", "-likes", likes]
+        app.launch(); pause(5)
+        func text(_ s: String) -> Bool { app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH %@", s)).firstMatch.waitForExistence(timeout: 3) }
+        func gospels(_ n: Int) -> Int {
+            app.buttons["Shuffle"].firstMatch.tap(); pause(2)
+            var hits = 0
+            for _ in 0..<n {
+                app.windows.firstMatch.swipeUp(velocity: .fast); pause(0.9)
+                if ["MATTHEW", "MARK", "LUKE", "JOHN"].contains(where: { verseRef.hasPrefix($0) }) { hits += 1 }
+            }
+            app.buttons["Home"].firstMatch.tap(); pause(1.5)
+            return hits
+        }
+        app.buttons["Settings"].firstMatch.tap(); pause(1.5); shot("algorithm-on")
+        XCTAssertTrue(text("Following your likes: "))
+        app.buttons["Off"].firstMatch.tap(); pause(1); shot("algorithm-off")
+        XCTAssertTrue(text("Shuffle is completely random"))
+        point(0.5, 0.9).tap(); pause(1.5)
+        XCTAssertTrue(button(containing: "An endless feed of random verses").exists, "Home says so"); shot("algorithm-home-off")
+        XCTAssertLessThan(gospels(10), 7, "random")
+        app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+        app.buttons["On"].firstMatch.tap(); pause(1)
+        XCTAssertTrue(text("Following your likes: "))
+        point(0.5, 0.9).tap(); pause(1.5)
+        XCTAssertGreaterThan(gospels(10), 5, "on again")
+        app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+        app.buttons["Clear algorithm"].firstMatch.tap(); pause(1)
+        XCTAssertTrue(app.buttons["Tap again to clear"].exists, "asks"); shot("algorithm-ask")
+        XCTAssertTrue(text("Following your likes: "))
+        pause(3.5)
+        XCTAssertTrue(app.buttons["Clear algorithm"].exists, "forgets the question")
+        app.buttons["Clear algorithm"].firstMatch.tap(); pause(0.6)
+        app.buttons["Tap again to clear"].firstMatch.tap(); pause(1); shot("algorithm-cleared")
+        XCTAssertTrue(text("Still learning: 0 of 20 points"))
+        point(0.5, 0.9).tap(); pause(1.5)
+        XCTAssertTrue(button(containing: "8 verses").exists, "saved verses stay")
+        XCTAssertLessThan(gospels(10), 7, "random again")
+        app.buttons["Read"].firstMatch.tap(); pause(2)
+        point(0.4, 0.45).doubleTap(); pause(1.2)
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+        XCTAssertFalse(text("Still learning: 0 of"), "a new like counts again"); shot("algorithm-again")
+    }
+
     func test6BarBlur() {
         for (n, t) in [("color", "0"), ("light", "1"), ("dark", "2")] {
             app.launchArguments = ["-bg_style", t, "-uitest", "YES", "-startScreen", "books"]

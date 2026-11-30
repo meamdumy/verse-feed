@@ -601,7 +601,7 @@ function heartIcon(size) {
 const app = $('app'), root = $('root'), navEl = $('nav'), panels = $('panels'), covers = $('covers');
 let bible = null, screen = LOADING, shownScreen = LOADING, feedMode = READ, browseBook = -1, browseReturn = HOME;
 let savedOrder = null, savedTop = -1, savedScroll = null, heartTilt = 0;
-let shuffle = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
+let shuffle = null, homeShuffle = null, algorithmStatus = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
 let outgoing = null, current = null, cascadeIndex = 0, homeScroll = null, pendingHomeScroll = 0, gear = null;
 let settings = null, translationStatus = null, translationGen = 0, searchGen = 0, cover = null;
 let feedWidth = 0, feed = null;
@@ -620,7 +620,7 @@ function dailyIndex() {
 /** Shuffle as it was left, with the verses ahead chosen from the likes there are now. */
 function ensureShuffle() {
   if (!shuffle) shuffle = loadShuffle();
-  shuffle.setLikes(savedIndexes());
+  shuffle.setLikes(learnedFrom());
 }
 
 function loadShuffle() {
@@ -765,7 +765,9 @@ function showHome() {
   const pos = prefs.get('read_pos', -1), started = pos >= 0 && pos < bible.count;
   col.appendChild(action(started ? 'Continue reading' : 'Start reading',
     started ? bible.ref(pos) : 'Genesis 1:1, one verse at a time', () => showFeed(READ, started ? pos : 0)));
-  col.appendChild(action('Shuffle', 'An endless feed that learns what you like', () => showFeed(SHUFFLE, -1)));
+  const shuffleRow = action('Shuffle', shuffleSubtitle(), () => showFeed(SHUFFLE, -1));
+  homeShuffle = shuffleRow.children[1];
+  col.appendChild(shuffleRow);
   const n = likes.count();
   col.appendChild(action('Saved verses', n ? countOf(n) : 'Double-tap a verse to save it', () => { savedTop = -1; showSaved(); }));
   col.appendChild(el('grow'));
@@ -1081,7 +1083,7 @@ function bindPage(pg, pag, idx, part, mode) {
 function setLiked(pg, on) {
   if (on) likes.add(pg.id, Date.now()); else likes.remove(pg.id);
   if (feed && feedMode === SHUFFLE && shuffle) {
-    shuffle.setLikes(savedIndexes()); // what comes next may be different now
+    shuffle.setLikes(learnedFrom()); // what comes next may be different now
     feed.refreshNext();
   }
   for (const p of feed ? feed.pages() : []) if (p.id === pg.id) showLiked(p, on, true);
@@ -1728,7 +1730,10 @@ function openSettings(anim) {
   translationStatus = text(bible.title, 13, { color: C.sub, pad: '0 4px', mt: 8 });
   s1.appendChild(translationStatus);
   const s2 = section('Theme', ['Colorful', 'Blur light', 'Blur dark'], [COLORFUL, BLUR_LIGHT, BLUR_DARK], 'bg_style', COLORFUL, switchTheme);
-  card.append(s1, s2);
+  const s3 = section('Shuffle algorithm', ['On', 'Off'], [1, 0], 'algorithm', 1, algorithmChanged);
+  algorithmStatus = text(algorithmState(), 13, { color: C.sub, pad: '0 4px', mt: 8 });
+  s3.append(algorithmStatus, clearButton());
+  card.append(s1, s2, s3);
   const sw = root.clientWidth, w = Math.min(360, sw - 24), o = app.getBoundingClientRect(), g = gear.getBoundingClientRect();
   card.style.width = w + 'px';
   card.style.top = g.bottom - o.top + 4 + 'px';
@@ -1736,7 +1741,7 @@ function openSettings(anim) {
   panel.append(dim, card);
   panels.appendChild(panel);
   settings = { panel, dim, card };
-  for (const s of [s1, s2]) s.seg.place();
+  for (const s of [s1, s2, s3]) s.seg.place();
   turnGear(true, anim);
   syncHistory();
   if (!anim) return;
@@ -1745,6 +1750,7 @@ function openSettings(anim) {
   popIn(title, 60);
   popIn(s1, 100);
   popIn(s2, 145);
+  popIn(s3, 190);
 }
 
 function closeSettings() {
@@ -1752,6 +1758,7 @@ function closeSettings() {
   if (!s) return;
   settings = null;
   translationStatus = null;
+  algorithmStatus = null;
   turnGear(false, true);
   syncHistory();
   if (!transitionsOn()) { s.panel.remove(); return; }
@@ -1762,6 +1769,46 @@ function closeSettings() {
   const a = animate(s.card, (t) => ({ opacity: 1 - t, transform: `scale(${1 - .4 * t})` }), 180, accel(1.6));
   a.effect.updateTiming({ fill: 'both' });
   a.onfinish = () => s.panel.remove();
+}
+
+const algorithmOn = () => prefs.get('algorithm', 1) !== 0;
+const shuffleSubtitle = () => (algorithmOn() ? 'An endless feed that learns what you like' : 'An endless feed of random verses');
+
+/** The likes the algorithm learns from: none while it's off, and only those since it was last cleared. */
+function learnedFrom() {
+  if (!algorithmOn()) return [];
+  const cleared = prefs.get('algorithm_cleared', 0);
+  return likes.newestFirst().filter((k) => likes.time(k) > cleared).map((k) => likes.indexIn(bible, k)).filter((i) => i >= 0);
+}
+
+/** What the algorithm is doing, under its switch in settings. */
+function algorithmState() {
+  if (!algorithmOn()) return 'Shuffle is completely random';
+  const a = Algorithm(bible.tags, Math.random);
+  a.setLikes(learnedFrom());
+  return a.total() >= ALGORITHM.MIN_POINTS ? 'Following your likes: ' + a.total() + ' of ' + ALGORITHM.MAX_POINTS + ' points'
+    : 'Still learning: ' + a.total() + ' of ' + ALGORITHM.MIN_POINTS + ' points';
+}
+
+function algorithmChanged() {
+  if (homeShuffle) homeShuffle.set(shuffleSubtitle());
+  if (algorithmStatus) algorithmStatus.set(algorithmState());
+}
+
+/** "Clear algorithm": asks once more, then forgets the points. The saved verses stay. */
+function clearButton() {
+  const t = text('Clear algorithm', 14, { bold: true, center: true });
+  let sure = false, timer = 0;
+  const say = (s) => { t.set(s); b.setAttribute('aria-label', s); };
+  const b = tap(el('clear', [t]), 'Clear algorithm', () => {
+    bump(b);
+    clearTimeout(timer);
+    if (sure) { prefs.put({ algorithm_cleared: Date.now() }); algorithmChanged(); say('Cleared  ✓'); }
+    else say('Tap again to clear');
+    sure = !sure;
+    timer = setTimeout(() => { sure = false; say('Clear algorithm'); }, 3000);
+  });
+  return b;
 }
 
 function turnGear(open, anim) {
@@ -1867,7 +1914,7 @@ function switchTheme() {
   if (c) { covers.appendChild(c.el); cover = c; c.after(); }
   applyTheme();
   const open = !!settings;
-  if (open) { settings.panel.remove(); settings = null; translationStatus = null; }
+  if (open) { settings.panel.remove(); settings = null; translationStatus = null; algorithmStatus = null; }
   navDir = NAV_NONE;
   refreshScreen();
   if (open) openSettings(false);

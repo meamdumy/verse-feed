@@ -129,6 +129,7 @@ public final class MainActivity extends Activity {
     private int browseBook = -1;
     private int browseReturn = SCREEN_HOME;
     private ShuffleFeed shuffle;
+    private TextView homeShuffle; // Home's line about Shuffle, which says if the algorithm is on
     private Likes likes;
     private int[] savedOrder; // the verses being swiped through in MODE_SAVED, fixed when it opens
     private VersePager pager; // the feed on screen
@@ -675,8 +676,9 @@ public final class MainActivity extends Activity {
         col.addView(action(started ? "Continue reading" : "Start reading",
                 started ? bible.ref(readPos) : "Genesis 1:1, one verse at a time",
                 v -> showFeed(MODE_READ, started ? readPos : 0)), matchWrap(0, dp(10)));
-        col.addView(action("Shuffle", "An endless feed that learns what you like",
-                v -> showFeed(MODE_SHUFFLE, -1)), matchWrap(0, dp(10)));
+        LinearLayout shuffleRow = action("Shuffle", shuffleSubtitle(), v -> showFeed(MODE_SHUFFLE, -1));
+        homeShuffle = (TextView) shuffleRow.getChildAt(1);
+        col.addView(shuffleRow, matchWrap(0, dp(10)));
         int n = likes.count();
         col.addView(action("Saved verses", n == 0 ? "Double-tap a verse to save it" : countOf(n),
                 v -> {
@@ -2023,12 +2025,18 @@ public final class MainActivity extends Activity {
                 .putInt("shuffle_next", shuffle.randomNext()).apply();
     }
 
-    /** The liked verses in this translation, most recently liked first. */
+    /**
+     * The likes the algorithm learns from, as verses of this translation, most recently liked first:
+     * none while it's off, and only those since it was last cleared.
+     */
     private int[] likeIndexes() {
+        if (!algorithmOn()) return new int[0];
+        long cleared = prefs.getLong("algorithm_cleared", 0L);
         List<Integer> ids = likes.newestFirst();
         int[] out = new int[ids.size()];
         int n = 0;
         for (int id : ids) {
+            if (likes.time(id) <= cleared) break; // this one and all older ones are cleared
             int i = Likes.indexIn(bible, id);
             if (i >= 0) out[n++] = i;
         }
@@ -2043,7 +2051,7 @@ public final class MainActivity extends Activity {
         startActivity(Intent.createChooser(send, null));
     }
 
-    private View action(String title, String subtitle, View.OnClickListener click) {
+    private LinearLayout action(String title, String subtitle, View.OnClickListener click) {
         LinearLayout row = vertical();
         row.setPadding(dp(18), dp(16), dp(18), dp(16));
         row.setBackground(ripple(color(R.color.surface), dp(18), true));
@@ -2110,6 +2118,13 @@ public final class MainActivity extends Activity {
                 new int[]{BG_COLORFUL, BG_BLUR_LIGHT, BG_BLUR_DARK}, "bg_style", BG_COLORFUL,
                 v -> switchTheme());
 
+        LinearLayout s3 = settingSection(card, "Shuffle algorithm", new String[]{"On", "Off"}, new int[]{1, 0},
+                "algorithm", 1, v -> algorithmChanged());
+        algorithmStatus = text(algorithmState(), 13, color(R.color.subtext));
+        algorithmStatus.setPadding(dp(4), 0, dp(4), 0);
+        s3.addView(algorithmStatus, matchWrap(dp(8), 0));
+        s3.addView(clearButton(), matchWrap(dp(10), 0));
+
         int sw = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
         int w = Math.min(dp(360), sw - dp(24));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w,
@@ -2146,6 +2161,7 @@ public final class MainActivity extends Activity {
         popIn(title, 60);
         popIn(s1, 100);
         popIn(s2, 145);
+        popIn(s3, 190);
     }
 
     /** Shrinks the card back into the gear and lifts the dimming. */
@@ -2154,6 +2170,7 @@ public final class MainActivity extends Activity {
         if (panel == null) return;
         settingsPanel = null;
         translationStatus = null;
+        algorithmStatus = null;
         turnGear(false, true);
         Runnable remove = () -> {
             ViewGroup parent = (ViewGroup) panel.getParent();
@@ -2168,6 +2185,60 @@ public final class MainActivity extends Activity {
         scrim.animate().alpha(0f).setDuration(180).start();
         card.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(180)
                 .setInterpolator(new AccelerateInterpolator(1.6f)).withEndAction(remove).start();
+    }
+
+    private TextView algorithmStatus;
+
+    private boolean algorithmOn() {
+        return prefs.getInt("algorithm", 1) != 0;
+    }
+
+    private String shuffleSubtitle() {
+        return algorithmOn() ? "An endless feed that learns what you like" : "An endless feed of random verses";
+    }
+
+    /** What the algorithm is doing, under its switch in settings. */
+    private String algorithmState() {
+        if (!algorithmOn()) return "Shuffle is completely random";
+        Algorithm a = new Algorithm(bible.tags, bible.count);
+        a.setLikes(likeIndexes());
+        return a.active() ? "Following your likes: " + a.total() + " of " + Algorithm.MAX_POINTS + " points"
+                : "Still learning: " + a.total() + " of " + Algorithm.MIN_POINTS + " points";
+    }
+
+    private void algorithmChanged() {
+        if (homeShuffle != null) homeShuffle.setText(shuffleSubtitle());
+        if (algorithmStatus != null) algorithmStatus.setText(algorithmState());
+    }
+
+    /** "Clear algorithm": asks once more, then forgets the points. The saved verses stay. */
+    private View clearButton() {
+        final TextView b = text("Clear algorithm", 14, color(R.color.text));
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setGravity(Gravity.CENTER);
+        b.setPadding(dp(4), dp(13), dp(4), dp(13));
+        b.setBackground(ripple(color(R.color.track), dp(15), false));
+        final boolean[] sure = {false};
+        final Runnable reset = () -> {
+            sure[0] = false;
+            b.setText("Clear algorithm");
+        };
+        b.setOnClickListener(v -> {
+            bump(v);
+            v.removeCallbacks(reset);
+            if (sure[0]) {
+                prefs.edit().putLong("algorithm_cleared", System.currentTimeMillis()).apply();
+                algorithmChanged();
+                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+                sure[0] = false;
+                b.setText("Cleared  ✓");
+            } else {
+                sure[0] = true;
+                b.setText("Tap again to clear");
+            }
+            v.postDelayed(reset, 3000);
+        });
+        return b;
     }
 
     private void turnGear(boolean open, boolean anim) {

@@ -644,7 +644,7 @@ struct FeedScreen: View {
         let colors = app.feed
         FeedPager(session: session, colors: colors, bottomInset: BottomBar.contentInset + 8, backdrop: app.backdrop,
                   likes: app.likes, light: app.theme.isLight,
-                  onLikes: { session.source.shuffle?.setLikes(app.savedIndexes(session.source.bible)) },
+                  onLikes: { session.source.shuffle?.setLikes(app.learnedFrom(session.source.bible)) },
                   onPageChanged: { key in
                       let d = app.defaults
                       d.set(FeedSource.seq(key), forKey: mode.posKey)

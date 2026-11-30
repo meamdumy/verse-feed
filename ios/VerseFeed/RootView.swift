@@ -220,6 +220,18 @@ struct SettingsOverlay: View {
                               selected: app.theme.rawValue) { app.setTheme(ThemeStyle(rawValue: $0) ?? .colorful) }
                 }
                 .popIn(shown, delay: 0.145)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    label("Shuffle algorithm")
+                    Segmented(options: ["On", "Off"], selected: app.algorithmOn ? 0 : 1) { app.setAlgorithm($0 == 0) }
+                    Text(app.algorithmState)
+                        .font(.system(size: 13)).foregroundStyle(c.subtext)
+                        .padding(.top, 8).padding(.leading, 4)
+                        .transaction { $0.animation = nil } // changes in place, no ghosting
+                    ClearAlgorithmButton()
+                        .padding(.top, 10)
+                }
+                .popIn(shown, delay: 0.19)
             }
             .onAppear { shown = true }
             .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
@@ -238,6 +250,44 @@ struct SettingsOverlay: View {
             .font(.system(size: 12, weight: .bold)).tracking(1.2)
             .foregroundStyle(app.ui.subtext)
             .padding(.top, 18).padding(.bottom, 8).padding(.leading, 4)
+    }
+}
+
+/// "Clear algorithm": asks once more, then forgets the points. The saved verses stay.
+struct ClearAlgorithmButton: View {
+    @EnvironmentObject var app: AppState
+    @State private var title = "Clear algorithm"
+    @State private var sure = false
+    @State private var taps = 0
+
+    var body: some View {
+        Button {
+            taps += 1
+            let tap = taps
+            if sure {
+                app.clearAlgorithm()
+                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                title = "Cleared  \u{2713}"
+            } else {
+                title = "Tap again to clear"
+            }
+            sure.toggle()
+            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
+                guard tap == taps else { return }
+                sure = false
+                title = "Clear algorithm"
+            }
+        } label: {
+            Text(title)
+                .font(.system(size: 14, weight: .bold))
+                .foregroundStyle(app.ui.text)
+                .frame(maxWidth: .infinity)
+                .padding(.vertical, 13)
+                .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(app.ui.track))
+                .contentShape(Rectangle())
+                .transaction { $0.animation = nil }
+        }
+        .buttonStyle(BounceStyle())
     }
 }
 

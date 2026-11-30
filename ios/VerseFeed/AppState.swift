@@ -80,6 +80,8 @@ final class AppState: ObservableObject {
     let defaults = UserDefaults.standard
     private var shuffle: (feed: ShuffleFeed, bible: Bible)?
     @Published var algorithmTest = "" // UI tests only
+    @Published var algorithmOn = UserDefaults.standard.object(forKey: "algorithm") == nil || UserDefaults.standard.integer(forKey: "algorithm") != 0
+    @Published private var algorithmCleared = Int64(UserDefaults.standard.integer(forKey: "algorithm_cleared"))
     private var translationGen = 0
 
     init() {
@@ -212,12 +214,43 @@ final class AppState: ObservableObject {
         return p >= 0 && p < bible.count ? p : nil
     }
 
+    // MARK: the Shuffle algorithm
+
+    var shuffleSubtitle: String { algorithmOn ? "An endless feed that learns what you like" : "An endless feed of random verses" }
+
+    /// The likes the algorithm learns from: none while it's off, and only those since it was last cleared.
+    func learnedFrom(_ b: Bible) -> [Int] {
+        guard algorithmOn else { return [] }
+        return likes.newestFirst.filter { (likes.saved[$0] ?? 0) > algorithmCleared }.compactMap { Likes.index(b, $0) }
+    }
+
+    /// What the algorithm is doing, under its switch in settings.
+    var algorithmState: String {
+        guard algorithmOn else { return "Shuffle is completely random" }
+        guard let bible else { return "" }
+        let a = Algorithm(bible.tags)
+        a.setLikes(learnedFrom(bible))
+        return a.total >= Algorithm.minPoints ? "Following your likes: \(a.total) of \(Algorithm.maxPoints) points"
+            : "Still learning: \(a.total) of \(Algorithm.minPoints) points"
+    }
+
+    func setAlgorithm(_ on: Bool) {
+        defaults.set(on ? 1 : 0, forKey: "algorithm")
+        algorithmOn = on
+    }
+
+    /// Forgets the points. The saved verses stay.
+    func clearAlgorithm() {
+        algorithmCleared = Likes.now
+        defaults.set(Int(algorithmCleared), forKey: "algorithm_cleared")
+    }
+
     /// Shuffle as it was left, with the verses ahead chosen from the likes there are now.
     func shuffleFeed(_ bible: Bible) -> ShuffleFeed {
         let s: ShuffleFeed
         if let old = shuffle, old.bible === bible { s = old.feed } else { s = loadShuffle(bible) }
         shuffle = (s, bible)
-        s.setLikes(savedIndexes(bible))
+        s.setLikes(learnedFrom(bible))
         return s
     }
 
