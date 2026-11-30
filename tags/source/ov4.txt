@@ -1,0 +1,15 @@
+ISA 3:6 A Man; 3:7 A Man; 4:1 A Woman; 5:19 The People; 6:7 Angels; 6:8 The LORD; 10:8 King of Assyria; 10:9 King of Assyria; 10:13 King of Assyria; 12:1 The People; 12:4 The People; 14:10 A King; 14:13 A King; 14:16 The People; 19:11 Isaiah; 21:6 The LORD; 21:9 A Watchman; 21:11 A Man; 21:12 A Watchman; 22:13 The People; 25:9 The People; 28:15 The People; 29:11 The People; 29:12 The People; 29:15 The People; 29:16 Isaiah; 29:16b Isaiah; 30:10 The People; 30:16 The People; 30:21 The LORD; 30:22 Isaiah; 33:24 The People; 36:11 Eliakim; 37:3 Servants and Officials; 37:24 The LORD; 38:10 Hezekiah; 38:11 Hezekiah; 39:8b Hezekiah; 40:3 The Prophets; 40:6 A Voice from Heaven; 40:6b Isaiah; 40:27 The People; 41:6 The People; 41:7 The People; 44:16 A Man; 44:17 A Man; 44:19 A Man; 44:20 A Man; 48:20 The LORD; 49:3 The LORD; 49:4 The Messiah; 49:14 The People; 49:6 The LORD; 49:20 The People; 56:3 The People; 56:3b The People; 57:10 The LORD; 57:14 The LORD; 40:9 Isaiah; 65:5 The People
+JER 2:20 The People; 2:23 The People; 2:25 The People; 3:22 The LORD; 5:12 The People; 6:4 The People; 12:4 The People; 16:19 The People; 17:15 The People; 20:15 A Man; 21:2 Servants and Officials; 26:11 Religious Leaders; 29:15 The LORD; 37:13 Servants and Officials; 38:5 Zedekiah; 41:6 Ishmael; 41:8 The People; 40:15 Johanan; 51:54 Jeremiah; 51:35 The People; 10:19 Jeremiah; 13:22 The LORD; 8:14 The People; 14:7 The People
+LAM 2:12 A Child; 2:15 The People; 2:16 The People; 3:24 Jeremiah; 3:24b Jeremiah; 3:42 Jeremiah; 3:57 The LORD; 4:15 The People; 4:15b The People; 4:15c The People; 3:54 Jeremiah
+EZE 3:24 The LORD; 9:1 The LORD; 9:11 Angels; 10:13 Ezekiel; 20:49 Ezekiel; 40:4 Angels; 40:45 Angels; 41:4 Angels; 41:22 Angels; 42:13 Angels; 43:18 The LORD; 46:20 Angels; 46:24 Angels; 47:6 Angels; 47:8 Angels
+AMO 1:2 Amos; 6:10 A Man; 6:10b A Man; 6:10c A Man; 8:5 The People
+JOE 2:17 Religious Leaders
+MIC 2:7 Micah; 2:11 Micah; 3:1 Micah; 3:11 The People; 4:2 The People; 7:10 The People; 2:6 The People; 4:11 The People
+HAB 1:2 Habakkuk; 2:6 The People
+ZEP 3:16 Zephaniah; 2:15 The People; 1:12 The People
+NAH 2:8 The People; 2:9 The People; 3:7 The People
+SOL 2:10 The Groom; 3:3 The Bride; 5:2 The Groom; 7:8 The Groom
+JDG 18:23 The People; 5:1 Deborah,Barak; 5:2 Deborah,Barak
+MAT 4:17 Jesus
+LUK 15:18 Jesus; 15:19 Jesus
+ACT 10:22 Servants and Officials
