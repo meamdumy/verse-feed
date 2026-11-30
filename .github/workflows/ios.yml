@@ -4,7 +4,7 @@ name: iOS build
 
 on:
   push:
-    branches: [main, ios-app]
+    branches: [main, ios-app, release-1.1]
     paths:
       - "ios/**"
       - "assets/**"
@@ -110,7 +110,7 @@ jobs:
             xcrun simctl io "$DEVICE" screenshot "shots/$1.png" > /dev/null
           }
           for theme in 0 1 2; do
-            for screen in home read shuffle daily books chapters settings; do
+            for screen in home read shuffle daily books chapters settings saved; do
               shoot "t${theme}-${screen}" "$theme" "$screen"
             done
           done
@@ -120,6 +120,53 @@ jobs:
         with:
           name: VerseFeed-screenshots
           path: ios/shots
+
+  # Likes, the saved list, export and import, tested in the simulator.
+  likes:
+    runs-on: macos-15
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Boot an iPhone simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -E "^ +iPhone 16 \(" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -z "$DEVICE" ]; then DEVICE=$(xcrun simctl list devices available | grep -E "^ +iPhone" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/'); fi
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+
+      - name: Test
+        working-directory: ios
+        run: |
+          xcodebuild test -project VerseFeed.xcodeproj -scheme VerseFeed -resultBundlePath likes.xcresult \
+            -only-testing:VerseFeedUITests/LikesTests \
+            -destination "id=$DEVICE" -derivedDataPath simlikes CODE_SIGNING_ALLOWED=NO 2>&1 \
+            | tee likes.log | grep -E "Test Case|error:|failed|\*\* TEST" || true
+          grep -q "TEST SUCCEEDED" likes.log
+
+      - name: Save screenshots
+        if: always()
+        working-directory: ios
+        run: |
+          mkdir -p likes-shots
+          xcrun xcresulttool export attachments --path likes.xcresult --output-path likes-shots || true
+          ls likes-shots | head -40
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VerseFeed-likes
+          path: |
+            ios/likes-shots
+            ios/likes.log
 
   # Records the simulator screen while a UI test drives every animated interaction, then cuts the
   # video into frame strips around each step so the animations can be checked frame by frame.
@@ -160,6 +207,7 @@ jobs:
           for i in $(seq 1 100); do grep -q "Recording started" rec.log && break; sleep 0.1; done
           python3 -c 'import time; print(time.time())' > start.txt
           xcodebuild test-without-building -project VerseFeed.xcodeproj -scheme VerseFeed \
+            -only-testing:VerseFeedUITests/AnimationTour \
             -destination "id=$DEVICE" -derivedDataPath simtest CODE_SIGNING_ALLOWED=NO 2>&1 \
             | tee test.log | grep -E "STEP |Test Case|error:|XCTAssert|failed" || true
           sleep 1

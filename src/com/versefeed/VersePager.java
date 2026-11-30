@@ -52,6 +52,10 @@ final class VersePager extends FrameLayout {
          * distance moved in pages (fractional while dragging), for parallax effects.
          */
         void onScroll(long from, long to, float t, float travel);
+
+        /** Two quick taps on the current page (each further quick tap counts again). */
+        default void onDoubleTap(float x, float y) {
+        }
     }
 
     private static final float DISTANCE_THRESHOLD = 0.12f; // fraction of the height
@@ -74,6 +78,9 @@ final class VersePager extends FrameLayout {
     private VelocityTracker velocity;
     private float downX, downY, lastY;
     private boolean dragging;
+    private long tapTime; // of the last single tap, for spotting double taps
+    private float tapX, tapY;
+    private final int doubleTapSlop;
     private ValueAnimator anim;
 
     VersePager(Context ctx) {
@@ -81,6 +88,7 @@ final class VersePager extends FrameLayout {
         ViewConfiguration vc = ViewConfiguration.get(ctx);
         touchSlop = vc.getScaledTouchSlop();
         maxFling = vc.getScaledMaximumFlingVelocity();
+        doubleTapSlop = vc.getScaledDoubleTapSlop();
         // A short, quick flick is enough to change pages.
         flingThreshold = 180 * getResources().getDisplayMetrics().density;
         setClipChildren(true);
@@ -215,11 +223,17 @@ final class VersePager extends FrameLayout {
                 return true;
             }
             case MotionEvent.ACTION_UP:
-                if (dragging) release();
-                else performClick();
+                if (dragging) {
+                    tapTime = 0;
+                    release();
+                } else {
+                    performClick();
+                    tapped(e);
+                }
                 dragging = false;
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                tapTime = 0;
                 if (dragging) release();
                 dragging = false;
                 return true;
@@ -231,6 +245,19 @@ final class VersePager extends FrameLayout {
     @Override
     public boolean performClick() {
         return super.performClick();
+    }
+
+    /** A finger came and went without dragging: the second such tap nearby makes a double tap. */
+    private void tapped(MotionEvent e) {
+        float x = e.getX(), y = e.getY();
+        boolean quick = e.getEventTime() - e.getDownTime() < ViewConfiguration.getLongPressTimeout();
+        boolean second = quick && tapTime != 0
+                && e.getDownTime() - tapTime <= ViewConfiguration.getDoubleTapTimeout()
+                && Math.hypot(x - tapX, y - tapY) <= doubleTapSlop;
+        tapTime = quick ? e.getEventTime() : 0;
+        tapX = x;
+        tapY = y;
+        if (second && listener != null) listener.onDoubleTap(x, y);
     }
 
     private void applyDrag(float dy) {

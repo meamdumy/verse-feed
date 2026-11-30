@@ -1,0 +1,133 @@
+import XCTest
+
+/// Likes, the saved list, export and import, driven in the simulator. Screenshots are attached so CI
+/// can save them.
+final class LikesTests: XCTestCase {
+
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+    }
+
+    private func launch(_ extra: [String] = [], clear: Bool = true) {
+        app.launchArguments = ["-bg_style", "0", "-uitest", "YES"] + (clear ? ["-likes", "", "-read_pos", "0"] : []) + extra
+        app.launch()
+        Thread.sleep(forTimeInterval: 4)
+    }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
+    private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+    }
+    private func button(containing s: String) -> XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch
+    }
+    private var liked: Int { app.buttons.matching(NSPredicate(format: "label == %@", "Unlike")).count }
+
+    func test1SelfTest() {
+        launch()
+        XCTAssertTrue(app.staticTexts["selftest ok"].waitForExistence(timeout: 8),
+                      "self-test: " + (app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'selftest'")).firstMatch.label))
+    }
+
+    func test2DoubleTapAndPill() {
+        launch()
+        XCTAssertTrue(button(containing: "Saved verses").exists, "Saved verses on Home")
+        XCTAssertFalse(button(containing: "Browse").exists, "Browse is gone")
+        app.buttons["Read"].firstMatch.tap(); pause(2)
+        XCTAssertEqual(liked, 0)
+        point(0.4, 0.45).tap(); pause(1)
+        XCTAssertEqual(liked, 0, "one tap does nothing")
+        point(0.4, 0.45).doubleTap()
+        pause(0.2); shot("heart")
+        pause(1.2)
+        XCTAssertEqual(liked, 1, "double tap likes")
+        shot("liked")
+        point(0.4, 0.45).doubleTap(); pause(1.2)
+        XCTAssertEqual(liked, 1, "double tap keeps it liked")
+        app.windows.firstMatch.swipeUp(velocity: .fast); pause(1.2)
+        app.windows.firstMatch.swipeUp(velocity: .fast); pause(1.2)
+        app.windows.firstMatch.swipeUp(velocity: .fast); pause(1.2)
+        XCTAssertEqual(liked, 0, "swiping never likes")
+        let like = app.buttons.matching(NSPredicate(format: "label == 'Like'")).allElementsBoundByIndex.first { $0.isHittable }
+        XCTAssertNotNil(like)
+        like?.tap(); pause(1)
+        XCTAssertEqual(liked, 1, "pill likes")
+        let unlike = app.buttons.matching(NSPredicate(format: "label == 'Unlike'")).allElementsBoundByIndex.first { $0.isHittable }
+        unlike?.tap(); pause(1)
+        XCTAssertEqual(liked, 0, "pill un-likes")
+        point(0.4, 0.45).doubleTap(); pause(0.1)
+        app.windows.firstMatch.swipeUp(velocity: .fast); pause(0.3); shot("heart-then-swipe"); pause(1)
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        shot("home")
+        XCTAssertTrue(button(containing: "2 verses").exists, "Home counts them")
+    }
+
+    func test3SavedList() {
+        launch(["-startScreen", "saved"])
+        pause(1); shot("saved")
+        XCTAssertTrue(app.staticTexts["5 verses"].exists, "count")
+        XCTAssertTrue(app.buttons["Export"].exists && app.buttons["Import"].exists)
+        let heart = app.buttons["Unlike Genesis 1:2"].firstMatch
+        XCTAssertTrue(heart.exists)
+        heart.tap(); pause(0.8); shot("saved-dim")
+        XCTAssertTrue(app.buttons["Like Genesis 1:2"].firstMatch.exists, "un-liked in place")
+        app.buttons["Like Genesis 1:2"].firstMatch.tap(); pause(0.8)
+        XCTAssertTrue(app.buttons["Unlike Genesis 1:2"].firstMatch.exists, "liked again")
+        button(containing: "Genesis 1:9").tap(); pause(2); shot("saved-feed")
+        XCTAssertTrue(button(containing: "Read in context").exists, "opens a feed of saved verses")
+        app.windows.firstMatch.swipeUp(velocity: .fast); pause(1.2); shot("saved-feed-2")
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        XCTAssertTrue(app.staticTexts["Saved verses"].exists, "Home steps back to the list"); shot("saved-back")
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        XCTAssertTrue(app.staticTexts["Verse Feed"].exists, "and then Home")
+    }
+
+    func test4ExportAndImportSheets() {
+        launch(["-startScreen", "saved"])
+        app.buttons["Export"].firstMatch.tap(); pause(15); shot("export")
+        let save = app.buttons.matching(NSPredicate(format: "label IN {'Move','Save'}")).firstMatch
+        XCTAssertTrue(save.waitForExistence(timeout: 20), "export sheet offers Save")
+        shot("export-ready")
+        if save.isEnabled { save.tap(); pause(1.2); shot("exported"); pause(2) }
+        else if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap(); pause(2) }
+        app.buttons["Import"].firstMatch.tap(); pause(4); shot("import")
+        if app.buttons["Cancel"].exists { app.buttons["Cancel"].firstMatch.tap(); pause(2) }
+        shot("after-sheets")
+        XCTAssertEqual(app.state, .runningForeground)
+    }
+
+    func test5EmptyAndThemes() {
+        launch(["-startScreen", "saved-empty"])
+        shot("saved-empty")
+        XCTAssertTrue(app.staticTexts["No saved verses yet"].exists)
+        for (n, t) in [("light", "1"), ("dark", "2")] {
+            app.terminate()
+            app.launchArguments = ["-bg_style", t, "-uitest", "YES", "-likes", "", "-startScreen", "read"]
+            app.launch(); pause(5)
+            point(0.4, 0.45).doubleTap(); pause(0.2); shot("heart-" + n); pause(1)
+            app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4))
+                .press(forDuration: 0.05, thenDragTo: point(0.5, 0.75), withVelocity: .slow, thenHoldForDuration: 0.1)
+            pause(1)
+        }
+    }
+
+    func test6BarBlur() {
+        for (n, t) in [("color", "0"), ("light", "1"), ("dark", "2")] {
+            app.launchArguments = ["-bg_style", t, "-uitest", "YES", "-startScreen", "books"]
+            app.launch(); pause(5)
+            app.windows.firstMatch.swipeUp(velocity: .slow); pause(1.5)
+            shot("bar-" + n)
+            app.terminate()
+        }
+    }
+}

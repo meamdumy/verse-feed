@@ -101,12 +101,15 @@ The iOS app is a native SwiftUI version in `ios/`, with its Xcode project descri
 - `src/com/versefeed/PullScroll.java`: the home page's swipe-past-the-bottom gesture.
 - `src/com/versefeed/Paginator.java`: splits long verses into 6-line pages.
 - `src/com/versefeed/WordReveal.java`: the word-by-word fade-in.
-- `src/com/versefeed/FeedBackground.java`: the blending gradient and blurred-bubble backdrops.
+- `src/com/versefeed/FeedBackground.java`: the gradients and blurred bubbles behind every screen.
+- `src/com/versefeed/Likes.java`: the saved verses, with export and import (the same file on every platform).
+- `src/com/versefeed/HeartDrawable.java`, `BlurBar.java`: the heart, and the frosted bottom bar.
 - `src/com/versefeed/MainActivity.java`: home, feed, browse and search screens, transitions.
 - `ios/VerseFeed/`: the iPhone app (SwiftUI). `Feed.swift` is the swipe pager (a port of
   `VersePager`), `AppState.swift` holds navigation and settings, `Background.swift` the
-  backdrops, and `Bible.swift`, `RefSearch.swift` and `Paginator.swift` match their Java
-  counterparts.
+  backdrops, and `Bible.swift`, `RefSearch.swift`, `Paginator.swift` and `Likes.swift` match their
+  Java counterparts.
+- `web/`: the browser trial. `node web/serve.mjs` previews it, `node web/build.mjs` builds it.
 - `assets/web.txt`: WEB text from eBible.org (`engwebp_vpl`), unmodified; see `assets/web_about.htm`.
 - `assets/bsb.txt`: BSB text from eBible.org (`engbsb_vpl`); see `assets/bsb_about.htm`. Two
   conversion artifacts were tidied: 29 stray spaces left before punctuation where footnote

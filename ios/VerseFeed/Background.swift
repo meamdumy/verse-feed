@@ -68,64 +68,28 @@ struct BackgroundView: View {
 
     var body: some View {
         Group {
-            switch style {
-            case .colorful: ColorfulBackground(backdrop: backdrop)
-            case .blurLight: BubbleBackground(backdrop: backdrop, dark: false)
-            case .blurDark: BubbleBackground(backdrop: backdrop, dark: true)
-            }
+            BubbleBackground(backdrop: backdrop, style: style)
         }
         .ignoresSafeArea()
     }
 }
 
-/// A diagonal gradient in the current verse's colours with two soft lights that slowly wander
-/// on their own and swing with each swipe.
-private struct ColorfulBackground: View {
-    @ObservedObject var backdrop: Backdrop
-
-    var body: some View {
-        TimelineView(.animation) { ctx in
-            let time = ctx.date.timeIntervalSinceReferenceDate
-            GeometryReader { geo in
-                let w = Double(geo.size.width), h = Double(geo.size.height)
-                let big: Double = max(w, h) * 1.1
-                let tr: Double = backdrop.travel
-                let x1: Double = w * (0.18 + 0.10 * sin(time * 0.21))
-                let y1: Double = h * (0.22 + 0.10 * sin(tr * 0.7) + 0.05 * cos(time * 0.17))
-                let x2: Double = w * (0.86 + 0.08 * cos(time * 0.19 + 1.3))
-                let y2: Double = h * (0.80 + 0.10 * cos(tr * 0.55) + 0.05 * sin(time * 0.15))
-                ZStack {
-                    LinearGradient(colors: [backdrop.palette.a.color, backdrop.palette.b.color],
-                                   startPoint: .topLeading, endPoint: .bottomTrailing)
-                    glow(size: big).position(x: x1, y: y1)
-                    glow(size: big).position(x: x2, y: y2)
-                }
-            }
-        }
-    }
-
-    private func glow(size: CGFloat) -> some View {
-        Circle()
-            .fill(RadialGradient(colors: [Color.white.opacity(0.15), Color.white.opacity(0.05), .clear],
-                                 center: .center, startRadius: 0, endRadius: size / 2))
-            .frame(width: size, height: size)
-    }
-}
-
-/// One constant grey gradient (light or dark) with slowly rising, heavily blurred bubbles that
-/// also shift with the scroll.
+/// A gradient (the current verse's colours, or constant light or dark grey) with slowly rising,
+/// heavily blurred bubbles that also shift with the scroll.
 private struct BubbleBackground: View {
     @ObservedObject var backdrop: Backdrop
-    let dark: Bool
+    let style: ThemeStyle
+
+    private static let pace = 1.6 // how fast the bubbles rise and sway
 
     private struct Bubble {
         var x: Double, y: Double, r: Double, speed: Double, phase: Double, sway: Double, depth: Double, alpha: Double
     }
 
-    private static func make(dark: Bool) -> [Bubble] {
+    private static func make(light: Bool) -> [Bubble] {
         var rng = SplitMix64(seed: 7)
         func rnd() -> Double { Double(rng.next() >> 11) / Double(1 << 53) }
-        let peak = dark ? 0.10 : 0.85
+        let peak = light ? 0.9775 : 0.115
         return (0..<14).map { _ in
             let depth = 0.25 + rnd() * 0.75
             let core = 0.04 + 0.16 * depth * rnd() + 0.03 * depth
@@ -135,17 +99,19 @@ private struct BubbleBackground: View {
     }
 
     var body: some View {
-        let bubbles = BubbleBackground.make(dark: dark)
-        let base: [Color] = dark
+        let bubbles = BubbleBackground.make(light: style == .blurLight)
+        let grey: [Color] = style == .blurDark
             ? [Color(red: 0.165, green: 0.173, blue: 0.192), Color(red: 0.09, green: 0.094, blue: 0.106), Color(red: 0.039, green: 0.039, blue: 0.047)]
             : [Color(red: 0.988, green: 0.988, blue: 0.992), Color(red: 0.937, green: 0.945, blue: 0.957), Color(red: 0.878, green: 0.89, blue: 0.91)]
         TimelineView(.animation) { ctx in
-            let time = ctx.date.timeIntervalSinceReferenceDate
+            let time = ctx.date.timeIntervalSinceReferenceDate * BubbleBackground.pace
             let travel = backdrop.travel
+            let colorful = style == .colorful
+            let base = colorful ? [backdrop.palette.a.color, backdrop.palette.b.color] : grey
             Canvas { g, size in
                 let rect = CGRect(origin: .zero, size: size)
                 g.fill(Path(rect), with: .linearGradient(Gradient(colors: base), startPoint: .zero,
-                                                        endPoint: CGPoint(x: size.width * 0.35, y: size.height)))
+                                                        endPoint: CGPoint(x: size.width * (colorful ? 1 : 0.35), y: size.height)))
                 let W = Double(size.width), H = Double(size.height)
                 let unit: Double = min(W, H)
                 for b in bubbles {

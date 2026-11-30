@@ -47,6 +47,29 @@ final class AnimationTour: XCTestCase {
         app.windows.firstMatch.swipeUp(velocity: .fast); step("swipe-fast"); pause(1.2)
         app.windows.firstMatch.swipeDown(velocity: .fast); step("swipe-back"); pause(1.2)
 
+        // Likes: the double-tap heart, then un-liking and liking with the pill.
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45)).doubleTap(); step("heart"); pause(2)
+        app.buttons.matching(NSPredicate(format: "label == 'Unlike'")).allElementsBoundByIndex.first { $0.isHittable }?.tap()
+        step("pill-off"); pause(1.5)
+        app.buttons.matching(NSPredicate(format: "label == 'Like'")).allElementsBoundByIndex.first { $0.isHittable }?.tap()
+        step("pill-on"); pause(1.5)
+        app.windows.firstMatch.swipeUp(velocity: .fast); pause(1.2)
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.4, dy: 0.45)).doubleTap(); pause(1.5)
+
+        // The saved list: opens, a row dims and comes back, a verse opens as a feed, Home steps back.
+        tap("Home", "home-before-saved"); pause(2)
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Saved verses'")).firstMatch.tap(); step("saved-open"); pause(2)
+        let rowHeart = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Unlike '")).firstMatch
+        if rowHeart.waitForExistence(timeout: 4) {
+            rowHeart.tap(); step("row-dim"); pause(1.5)
+            app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Like '")).firstMatch.tap(); step("row-back"); pause(1.5)
+        }
+        app.buttons.matching(NSPredicate(format: "label CONTAINS 'Genesis' AND NOT (label BEGINSWITH 'Unlike')")).firstMatch.tap()
+        step("saved-feed"); pause(2)
+        tap("Home", "saved-back"); pause(2)
+        tap("Home", "saved-home"); pause(2)
+        tap("Read", "read-again"); pause(2)
+
         // Read -> Shuffle: the feed pushes sideways, the counter stays put.
         tap("Shuffle", "tab-shuffle"); pause(2)
 

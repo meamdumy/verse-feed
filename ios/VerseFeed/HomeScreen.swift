@@ -7,6 +7,7 @@ private struct BottomEdgeKey: PreferenceKey {
 
 struct HomeScreen: View {
     @EnvironmentObject var app: AppState
+    @ObservedObject var likes: Likes
     let bible: Bible
     @State private var pull: CGFloat = 0
     @State private var opened = false
@@ -52,7 +53,10 @@ struct HomeScreen: View {
                             row("Start reading", "Genesis 1:1, one verse at a time") { app.go(.feed(.read, 0), from: .trailing) }
                         }
                         row("Shuffle", "An endless feed of random verses") { app.selectTab(2) }
-                        row("Browse", "Jump to any book, chapter, or verse") { app.selectTab(3) }
+                        row("Saved verses", likes.count == 0 ? "Double-tap a verse to save it" : Likes.countText(likes.count)) {
+                            app.savedTop = nil
+                            app.go(.saved, from: .trailing)
+                        }
 
                         Spacer(minLength: 28)
 

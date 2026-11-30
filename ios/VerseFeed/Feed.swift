@@ -23,6 +23,7 @@ final class FeedSource {
     static func seq(_ key: Int) -> Int { key >> 8 }
     static func part(_ key: Int) -> Int { key & 0xFF }
 
+    var count: Int { order?.count ?? bible.count }
     func verse(atSeq s: Int) -> Int { order?[s] ?? s }
     func verse(_ key: Int) -> Int { verse(atSeq: FeedSource.seq(key)) }
 
@@ -34,7 +35,7 @@ final class FeedSource {
     func next(_ key: Int) -> Int? {
         let s = FeedSource.seq(key), p = FeedSource.part(key)
         if p + 1 < parts(key) { return key + 1 }
-        return s + 1 < bible.count ? FeedSource.key(s + 1, 0) : nil
+        return s + 1 < count ? FeedSource.key(s + 1, 0) : nil
     }
 
     func prev(_ key: Int) -> Int? {
@@ -53,11 +54,16 @@ final class FeedSession: ObservableObject {
     @Published var counterVerse: Int
 
     init(app: AppState, bible: Bible, mode: FeedMode, start: Int, textWidth: CGFloat) {
-        let order = mode == .shuffle ? app.shuffleOrder(for: bible) : nil
+        let order: [Int]?
+        switch mode {
+        case .shuffle: order = app.shuffleOrder(for: bible)
+        case .saved: order = app.savedOrder.isEmpty ? [0] : app.savedOrder // fixed while you swipe through it
+        default: order = nil
+        }
         let src = FeedSource(bible: bible, mode: mode, order: order, textWidth: textWidth)
         let d = app.defaults
         var seq = start >= 0 ? start : d.integer(forKey: mode.posKey)
-        seq = max(0, min(bible.count - 1, seq))
+        seq = max(0, min(src.count - 1, seq))
         var part = start >= 0 ? 0 : d.integer(forKey: mode.partKey)
         part = max(0, min(src.parts(FeedSource.key(seq, 0)) - 1, part))
         d.set(seq, forKey: mode.posKey)
@@ -80,6 +86,8 @@ final class PageModel: ObservableObject {
     let part: Int
     let parts: Int
     @Published var progress: Double
+    @Published var liked = false
+    @Published var pops: [Int] = [] // double-tap hearts in flight
 
     init(key: Int, source: FeedSource, progress: Double) {
         self.key = key
@@ -109,6 +117,9 @@ struct PageView: View {
     let bottomInset: CGFloat
     let onShare: () -> Void
     let onContext: () -> Void
+    let onLike: () -> Void
+    let onDoubleTap: () -> Void
+    let light: Bool
 
     // Arrival choreography over the whole swipe: the box fades in first, the words follow as it
     // lands, the buttons come last. A leaving page plays it in reverse.
@@ -146,6 +157,12 @@ struct PageView: View {
             .padding(22)
             .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(colors.boxFill))
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(colors.boxStroke, lineWidth: 1))
+            .overlay(alignment: .topTrailing) {
+                ForEach(model.pops, id: \.self) { n in
+                    PopHeart(light: light, lean: 7 + Double(n * 5 % 9)) { model.pops.removeAll { $0 == n } }
+                        .offset(x: 16, y: -32) // centred on the corner
+                }
+            }
             .padding(.horizontal, 18)
             .opacity(box)
             .scaleEffect(0.92 + 0.08 * box)
@@ -153,6 +170,13 @@ struct PageView: View {
 
             HStack(spacing: 8) {
                 if showContext { pill("Read in context", action: onContext) }
+                Button(action: onLike) {
+                    HeartIcon(on: model.liked, size: 21, color: colors.text)
+                        .frame(width: 52, height: 35)
+                        .background(Capsule().fill(colors.pill))
+                }
+                .buttonStyle(BounceStyle())
+                .accessibilityLabel(model.liked ? "Unlike" : "Like")
                 pill("Share", action: onShare)
             }
             .opacity(btn)
@@ -165,6 +189,9 @@ struct PageView: View {
         // screen's edge, so verses and their boxes fade in and out as you scroll.
         .scaleEffect(0.92 + 0.08 * r)
         .opacity(r)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .contentShape(Rectangle())
+        .onTapGesture(count: 2, perform: onDoubleTap)
     }
 
     /// The verse with its words fading in one after another, in reading order.
@@ -197,10 +224,12 @@ final class PageController: UIHostingController<PageView> {
     let model: PageModel
 
     init(model: PageModel, metrics: PageMetrics, colors: FeedColors, showContext: Bool, bottomInset: CGFloat,
-         onShare: @escaping () -> Void, onContext: @escaping () -> Void) {
+         light: Bool, onShare: @escaping () -> Void, onContext: @escaping () -> Void,
+         onLike: @escaping () -> Void, onDoubleTap: @escaping () -> Void) {
         self.model = model
         super.init(rootView: PageView(model: model, metrics: metrics, colors: colors, showContext: showContext,
-                                      bottomInset: bottomInset, onShare: onShare, onContext: onContext))
+                                      bottomInset: bottomInset, onShare: onShare, onContext: onContext,
+                                      onLike: onLike, onDoubleTap: onDoubleTap, light: light))
         safeAreaRegions = []
         view.backgroundColor = .clear
     }
@@ -230,6 +259,10 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     private let onPageChanged: (Int) -> Void
     private let onShare: (Int) -> Void
     private let onContext: (Int) -> Void
+    private let likes: Likes
+    private let light: Bool
+    private let likeHaptic = UIImpactFeedbackGenerator(style: .medium)
+    private var popCount = 0
 
     private var keys: [Int?] = [nil, nil, nil]
     private var pages: [PageController?] = [nil, nil, nil]
@@ -252,8 +285,11 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     private var introStart: CFTimeInterval = 0
 
     init(source: FeedSource, startKey: Int, colors: FeedColors, bottomInset: CGFloat, backdrop: Backdrop,
+         likes: Likes, light: Bool,
          onPageChanged: @escaping (Int) -> Void, onShare: @escaping (Int) -> Void, onContext: @escaping (Int) -> Void) {
         self.source = source
+        self.likes = likes
+        self.light = light
         self.colors = colors
         self.bottomInset = bottomInset
         self.backdrop = backdrop
@@ -315,22 +351,21 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
         layoutEdgeFade()
     }
 
-    /// Verses and their boxes dissolve as they slide toward the top of the screen or down under the
-    /// bottom bar, instead of being cut off by an edge.
+    /// Verses and their boxes dissolve as they slide toward the top of the screen, instead of being
+    /// cut off by its edge.
     private let edgeFade = CAGradientLayer()
 
     private func layoutEdgeFade() {
         let h = view.bounds.height
         guard h > 0 else { return }
         let top = view.safeAreaInsets.top
-        let barTop = h - view.safeAreaInsets.bottom - bottomInset + 8 // where the bottom bar begins
-        // A resting page never reaches these bands (its padding keeps the box below top + 64 and
-        // the buttons above barTop - 8), so only moving content fades.
-        let stops: [CGFloat] = [top - 6, top + 60, barTop - 6, barTop + 34]
+        // A resting page never reaches this band (its padding keeps the box below top + 64), so only
+        // moving content fades. At the bottom it passes under the frosted bar instead.
+        let stops: [CGFloat] = [top - 6, top + 60]
         CATransaction.begin()
         CATransaction.setDisableActions(true)
         edgeFade.frame = view.bounds
-        edgeFade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor, UIColor.black.cgColor, UIColor.clear.cgColor]
+        edgeFade.colors = [UIColor.clear.cgColor, UIColor.black.cgColor]
         edgeFade.locations = stops.map { NSNumber(value: Double(max(0, min(1, $0 / h)))) }
         if view.layer.mask !== edgeFade { view.layer.mask = edgeFade }
         CATransaction.commit()
@@ -341,10 +376,33 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     private func makePage(_ key: Int) -> PageController {
         let model = PageModel(key: key, source: source, progress: 0)
         let v = model.verseIndex
-        return PageController(model: model, metrics: metrics, colors: colors, showContext: source.mode == .shuffle,
-                              bottomInset: bottomInset,
+        model.liked = likes.has(source.bible, v)
+        return PageController(model: model, metrics: metrics, colors: colors,
+                              showContext: source.mode == .shuffle || source.mode == .saved,
+                              bottomInset: bottomInset, light: light,
                               onShare: { [weak self] in self?.onShare(v) },
-                              onContext: { [weak self] in self?.onContext(v) })
+                              onContext: { [weak self] in self?.onContext(v) },
+                              onLike: { [weak self, weak model] in
+                                  guard let self, let model else { return }
+                                  if !model.liked { self.likeHaptic.impactOccurred(intensity: 0.6) }
+                                  self.setLiked(v, !model.liked)
+                              },
+                              onDoubleTap: { [weak self, weak model] in
+                                  guard let self, let model, model.progress > 0.9 else { return }
+                                  self.likeHaptic.impactOccurred()
+                                  if !UIAccessibility.isReduceMotionEnabled {
+                                      self.popCount += 1
+                                      model.pops.append(self.popCount)
+                                  }
+                                  self.setLiked(v, true) // like TikTok: a double tap only ever likes
+                              })
+    }
+
+    /// Likes or un-likes a verse; every page showing it follows (a long verse can fill several).
+    private func setLiked(_ verse: Int, _ on: Bool) {
+        let id = Likes.id(source.bible, verse)
+        if on { likes.add(id, time: Likes.now) } else { likes.remove(id) }
+        for pc in pages.compactMap({ $0 }) where pc.model.verseIndex == verse { pc.model.liked = on }
     }
 
     private func bind(_ k: Int) {
@@ -534,13 +592,15 @@ struct FeedPager: UIViewControllerRepresentable {
     let colors: FeedColors
     let bottomInset: CGFloat
     let backdrop: Backdrop
+    let likes: Likes
+    let light: Bool
     let onPageChanged: (Int) -> Void
     let onShare: (Int) -> Void
     let onContext: (Int) -> Void
 
     func makeUIViewController(context: Context) -> FeedController {
         FeedController(source: session.source, startKey: session.startKey, colors: colors, bottomInset: bottomInset,
-                       backdrop: backdrop, onPageChanged: onPageChanged, onShare: onShare, onContext: onContext)
+                       backdrop: backdrop, likes: likes, light: light, onPageChanged: onPageChanged, onShare: onShare, onContext: onContext)
     }
 
     func updateUIViewController(_ vc: FeedController, context: Context) {}
@@ -567,6 +627,7 @@ struct FeedScreen: View {
     var body: some View {
         let colors = app.feed
         FeedPager(session: session, colors: colors, bottomInset: BottomBar.contentInset + 8, backdrop: app.backdrop,
+                  likes: app.likes, light: app.theme.isLight,
                   onPageChanged: { key in
                       let d = app.defaults
                       d.set(FeedSource.seq(key), forKey: mode.posKey)
@@ -575,12 +636,12 @@ struct FeedScreen: View {
                       app.counterVerse = session.counterVerse
                   },
                   onShare: { app.share($0) },
-                  onContext: { v in app.go(.feed(.read, v), from: .leading) })
+                  onContext: { v in app.go(.feed(.read, v), from: mode == .saved ? .trailing : .leading) })
             .ignoresSafeArea()
             .onAppear {
                 if app.counterVerse == nil {
                     // Arriving from another tab: the counter slides in with the feed.
-                    withAnimation(.snappy(duration: 0.32)) { app.counterVerse = session.counterVerse }
+                    withAnimation(AppState.slide) { app.counterVerse = session.counterVerse }
                 } else {
                     app.counterVerse = session.counterVerse // feed to feed: it stays put
                 }

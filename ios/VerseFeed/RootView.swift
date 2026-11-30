@@ -20,11 +20,14 @@ struct RootView: View {
             BackgroundView(backdrop: app.backdrop, style: app.theme)
 
             if let bible = app.bible {
-                // No clipping here: it would follow the safe area and slice pages off under the
-                // status bar. The window already clips the sliding screens.
-                screen(bible)
-                    .id(app.screenID)
-                    .transition(.push(from: app.pushEdge))
+                // Their own stack, so a screen that is leaving stays in front of the background (SwiftUI
+                // drops leaving views to the back). Not clipped: that would follow the safe area and
+                // slice pages off under the status bar; the window already clips the sliding screens.
+                ZStack {
+                    screen(bible)
+                        .id(app.screenID)
+                        .transition(.strip(from: app.pushEdge))
+                }
 
                 if !app.screen.isFeed { StatusFade(light: app.theme.isLight) }
 
@@ -36,8 +39,9 @@ struct RootView: View {
                             .padding(.top, 6)
                         Spacer()
                     }
-                    .transition(.push(from: app.pushEdge))
+                    .transition(.strip(from: app.pushEdge))
                     .allowsHitTesting(false)
+                    .zIndex(0.5) // also while it slides away
                 }
             } else {
                 ProgressView().tint(app.ui.text)
@@ -48,6 +52,23 @@ struct RootView: View {
                 BottomBar()
             }
             .ignoresSafeArea(.keyboard)
+
+            if let s = app.toast {
+                VStack {
+                    Spacer()
+                    Text(s)
+                        .font(.system(size: 14)).foregroundStyle(app.ui.text)
+                        .multilineTextAlignment(.center)
+                        .padding(.horizontal, 18).padding(.vertical, 11)
+                        .background(Capsule().fill(.regularMaterial))
+                        .overlay(Capsule().stroke(app.ui.stroke, lineWidth: 1))
+                        .padding(.horizontal, 24)
+                        .padding(.bottom, BottomBar.contentInset + 16)
+                }
+                .transition(.opacity)
+                .allowsHitTesting(false)
+                .zIndex(1)
+            }
 
             if app.settingsOpen {
                 SettingsOverlay()
@@ -61,6 +82,14 @@ struct RootView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
                     .padding(.top, 120)
                     .zIndex(3)
+                #if DEBUG
+                if let b = app.bible {
+                    Text("selftest " + Likes.selfTest(b)).font(.system(size: 6)).opacity(0.02)
+                        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
+                        .allowsHitTesting(false)
+                        .zIndex(3)
+                }
+                #endif
                 if app.syncFlash {
                     Color(red: 1, green: 0, blue: 1).ignoresSafeArea().zIndex(4)
                 }
@@ -72,7 +101,7 @@ struct RootView: View {
     @ViewBuilder private func screen(_ bible: Bible) -> some View {
         switch app.screen {
         case .home:
-            HomeScreen(bible: bible)
+            HomeScreen(likes: app.likes, bible: bible)
         case .feed(let mode, let start):
             FeedScreen(app: app, bible: bible, mode: mode, start: start)
         case .books:
@@ -81,7 +110,21 @@ struct RootView: View {
             ChaptersScreen(bible: bible, book: b)
         case .verses(let b, let c):
             VersesScreen(bible: bible, book: b, chapter: c)
+        case .saved:
+            SavedScreen(likes: app.likes, bible: bible)
         }
+    }
+}
+
+extension AnyTransition {
+    /// Like pages on a strip: the new screen slides fully in from `edge` while the old one slides fully
+    /// out the other side, in step. (SwiftUI's own push also fades both, leaving the screen empty
+    /// for a moment halfway.)
+    static func strip(from edge: Edge) -> AnyTransition {
+        let size = UIScreen.main.bounds.size
+        let x: CGFloat = edge == .trailing ? size.width : edge == .leading ? -size.width : 0
+        let y: CGFloat = edge == .bottom ? size.height : edge == .top ? -size.height : 0
+        return .asymmetric(insertion: .offset(x: x, y: y), removal: .offset(x: -x, y: -y))
     }
 }
 
@@ -133,10 +176,10 @@ struct BottomBar: View {
         }
         .animation(.spring(response: 0.32, dampingFraction: 0.62), value: active)
         .background {
-            // Glass, tinted like the Android bar: deep dark glass, or bright frosted white.
+            // Frosted glass: blurs whatever passes behind it, under a light tint.
             Rectangle()
                 .fill(.ultraThinMaterial)
-                .overlay(light ? Color.white.opacity(0.55) : Color.black.opacity(0.5))
+                .overlay(light ? Color.white.opacity(0.3) : Color.black.opacity(0.3))
                 .overlay(alignment: .top) { Rectangle().fill(c.stroke).frame(height: 0.5) }
                 .ignoresSafeArea(edges: .bottom)
         }

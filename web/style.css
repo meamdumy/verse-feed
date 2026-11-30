@@ -23,6 +23,7 @@
   --text: #f2f1f6;
   --sub: #b3b1bd;
   --navbg: rgba(14, 15, 18, .851);
+  --navglass: rgba(14, 15, 18, .502);
   --navline: rgba(255, 255, 255, .1216);
   color-scheme: dark;
 }
@@ -37,6 +38,7 @@
   --text: #1c1b1f;
   --sub: #5f5c68;
   --navbg: rgba(244, 245, 247, .9098);
+  --navglass: rgba(244, 245, 247, .549);
   --navline: rgba(0, 0, 0, .0784);
   color-scheme: light;
 }
@@ -107,12 +109,22 @@ input.search::-webkit-search-cancel-button { display: none; }
   justify-content: center; }
 .vbox { margin: 0 18px; border-radius: 26px; padding: 20px 22px 22px; flex: none; }
 .acts { margin-top: 18px; display: flex; justify-content: center; flex: none; }
+.like { width: 52.19px; height: 37px; border-radius: 20px; flex: none; display: flex; align-items: center; justify-content: center; }
+.hicon .ho { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; }
+.pop { position: absolute; width: 76px; height: 76px; pointer-events: none; will-change: transform, opacity; }
+.pop svg { overflow: visible; }
+.tools { display: flex; gap: 8px; padding: 0 4px; margin: 1.9px 0 8px; }
+.saved { display: flex; align-items: center; border-radius: 16px; padding: 12.19px 6px 12.19px 16px; margin: 4.19px 0; }
+.saved .grow { transition: opacity 200ms; }
+.rowheart { width: 48px; height: 48px; border-radius: 24px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text); }
 .bar { position: absolute; left: 0; right: 0; top: 0; padding-top: calc(10px + var(--it)); pointer-events: none;
   display: flex; justify-content: center; }
 .counter { border-radius: 18px; padding: 8px 16px; text-align: center; font-feature-settings: "tnum"; white-space: nowrap; }
 
-#nav { position: absolute; left: 0; right: 0; bottom: 0; padding-bottom: var(--ib); background: var(--navbg);
-  transition: background-color 220ms; }
+#nav, .navcopy { position: absolute; left: 0; right: 0; bottom: 0; padding-bottom: var(--ib); background: var(--navbg); }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { /* frosted glass */
+  #nav, .navcopy { background: var(--navglass); -webkit-backdrop-filter: blur(13.2px); backdrop-filter: blur(13.2px); }
+}
 .nav-row { display: flex; height: var(--navh); }
 .nav-cell { flex: 1 1 0; display: flex; align-items: center; justify-content: center; border-radius: 20px; }
 .nav-cell .ic { width: 36px; height: 36px; color: var(--sub); }

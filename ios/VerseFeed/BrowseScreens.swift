@@ -9,25 +9,9 @@ private struct BrowseScaffold<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let c = app.ui
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
-                    if showBack {
-                        Button { app.back() } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(c.text)
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Back")
-                    }
-                    Text(title).font(.system(size: 26, weight: .bold)).foregroundStyle(c.text)
-                }
-                if let subtitle {
-                    Text(subtitle).font(.system(size: 14)).foregroundStyle(c.subtext)
-                        .padding(.leading, showBack ? 48 : 0).padding(.bottom, 10)
-                }
+                BrowseHeader(title: title, subtitle: subtitle, showBack: showBack)
                 content()
             }
             .padding(.horizontal, 16)
@@ -39,6 +23,36 @@ private struct BrowseScaffold<Content: View>: View {
     }
 }
 
+/// Back arrow, title and an optional line under it.
+struct BrowseHeader: View {
+    @EnvironmentObject var app: AppState
+    let title: String
+    let subtitle: String?
+    let showBack: Bool
+
+    var body: some View {
+        let c = app.ui
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                if showBack {
+                    Button { app.back() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(c.text)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Back")
+                }
+                Text(title).font(.system(size: 26, weight: .bold)).foregroundStyle(c.text)
+            }
+            if let subtitle {
+                Text(subtitle).font(.system(size: 14)).foregroundStyle(c.subtext)
+                    .padding(.leading, showBack ? 48 : 0).padding(.bottom, 10)
+            }
+        }
+    }
+}
+
 /// A soft fade behind the status bar so scrolled content doesn't run under the clock
 /// (placed at the top of the window by RootView).
 struct StatusFade: View {
@@ -46,11 +60,11 @@ struct StatusFade: View {
     var body: some View {
         let top = light ? Color(red: 0.957, green: 0.961, blue: 0.969).opacity(0.9)
                         : Color(red: 0.043, green: 0.043, blue: 0.055).opacity(0.8)
-        VStack(spacing: 0) {
+        GeometryReader { g in
+            let bar = g.safeAreaInsets.top
             LinearGradient(colors: [top, top.opacity(0)], startPoint: .top, endPoint: .bottom)
-                .frame(height: 14)
-                .ignoresSafeArea(edges: .top) // grows up to cover the status bar
-            Spacer()
+                .frame(height: bar + 14) // covers the status bar, as on Android
+                .offset(y: -bar)
         }
         .allowsHitTesting(false)
     }
