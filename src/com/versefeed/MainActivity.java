@@ -19,12 +19,14 @@ import android.graphics.Insets;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
+import android.graphics.drawable.ColorDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.RippleDrawable;
 import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
+import android.net.Uri;
 import android.os.Looper;
 import android.text.Editable;
 import android.text.InputType;
@@ -39,6 +41,7 @@ import android.text.style.StyleSpan;
 import android.util.TypedValue;
 import android.view.Display;
 import android.view.Gravity;
+import android.view.HapticFeedbackConstants;
 import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
@@ -55,18 +58,27 @@ import android.view.animation.OvershootInterpolator;
 import android.view.animation.PathInterpolator;
 import android.view.inputmethod.EditorInfo;
 import android.view.inputmethod.InputMethodManager;
+import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
 import android.widget.TextView;
+import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
 
+import java.io.ByteArrayOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
+import java.util.HashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Random;
@@ -79,10 +91,15 @@ public final class MainActivity extends Activity {
     private static final int SCREEN_BOOKS = 2;
     private static final int SCREEN_CHAPTERS = 3;
     private static final int SCREEN_VERSES = 4;
+    private static final int SCREEN_SAVED = 5; // the list of liked verses (part of Home)
 
     private static final int MODE_READ = 0;
     private static final int MODE_SHUFFLE = 1;
     private static final int MODE_DAILY = 2; // today's verse in context (part of Home; own position)
+    private static final int MODE_SAVED = 3; // swiping through the liked verses (part of Home)
+
+    private static final int REQUEST_EXPORT = 1;
+    private static final int REQUEST_IMPORT = 2;
 
     private static final int BG_COLORFUL = 0;
     private static final int BG_BLUR_LIGHT = 1;
@@ -110,6 +127,13 @@ public final class MainActivity extends Activity {
     private int browseBook = -1;
     private int browseReturn = SCREEN_HOME;
     private int[] shuffleOrder;
+    private Likes likes;
+    private int[] savedOrder; // the verses being swiped through in MODE_SAVED, fixed when it opens
+    private VersePager pager; // the feed on screen
+    private int pendingSavedRow, pendingSavedTop; // where the saved list was scrolled to
+    private String pendingImport;
+    private ListView savedList;
+    private final HashMap<Integer, Long> savedTimes = new HashMap<>(); // as the list opened, for undo
 
     // Screen transitions
     private static final int SCREEN_LOADING = -1;
@@ -121,11 +145,10 @@ public final class MainActivity extends Activity {
     private boolean navVertical; // Home <-> today's verse: slide up/down instead of sideways
 
     // Bottom bar
-    private FrameLayout navBar;
+    private BlurBar navBar;
     private final ImageView[] navIcons = new ImageView[4];
     private View navHairline, navIndicator;
     private int navActive = -1;
-    private int navBg;
     private int navBottomInset;
     private FrameLayout outgoing;
     private int cascadeIndex;
@@ -156,6 +179,7 @@ public final class MainActivity extends Activity {
     private Paginator paginator;
     private int feedWidth;
     private int fText, fSub, fBoxFill, fBoxStroke, fPill;
+    private int heartTilt; // alternates the lean of the double-tap hearts
     private boolean fLightBars;
 
     private int insetTop, insetBottom;
@@ -177,6 +201,10 @@ public final class MainActivity extends Activity {
 
     private static final class PageHolder {
         TextView ref, verse, dots, context, share;
+        ImageView like;
+        HeartDrawable heart;
+        ValueAnimator likeAnim;
+        int verseId;
         View box, actions;
         WordReveal reveal;
         ValueAnimator intro;
@@ -225,6 +253,7 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         themed = getResources(); // already in the chosen theme (see attachBaseContext)
         prefs = getSharedPreferences("state", MODE_PRIVATE);
+        likes = new Likes(prefs);
         pendingState = saved;
         setupWindow();
 
@@ -278,6 +307,11 @@ public final class MainActivity extends Activity {
                 bible = b;
                 restore(pendingState);
                 pendingState = null;
+                if (pendingImport != null) {
+                    String json = pendingImport;
+                    pendingImport = null;
+                    finishImport(json);
+                }
             });
         }, "bible-loader").start();
     }
@@ -306,7 +340,8 @@ public final class MainActivity extends Activity {
         int sc = s.getInt("screen");
         int verseBook = prefs.getInt("browse_verses_book", -1);
         int verseChapter = prefs.getInt("browse_verses_chapter", -1);
-        if (sc == SCREEN_FEED) showFeed(feedMode, -1);
+        if (sc == SCREEN_SAVED || (sc == SCREEN_FEED && feedMode == MODE_SAVED)) showSaved();
+        else if (sc == SCREEN_FEED) showFeed(feedMode, -1);
         else if (sc == SCREEN_BOOKS) showBooks();
         else if (sc == SCREEN_CHAPTERS && browseBook >= 0) showChapters(browseBook);
         else if (sc == SCREEN_VERSES && verseBook >= 0 && verseChapter > 0) showVerses(verseBook, verseChapter);
@@ -339,7 +374,11 @@ public final class MainActivity extends Activity {
         switch (screen) {
             case SCREEN_FEED:
                 if (feedMode == MODE_DAILY) leaveDaily(true);
+                else if (feedMode == MODE_SAVED) showSaved();
                 else showHome();
+                break;
+            case SCREEN_SAVED:
+                showHome();
                 break;
             case SCREEN_BOOKS:
                 if (browseReturn == SCREEN_FEED) showFeed(feedMode, -1);
@@ -636,10 +675,12 @@ public final class MainActivity extends Activity {
                 v -> showFeed(MODE_READ, started ? readPos : 0)), matchWrap(0, dp(10)));
         col.addView(action("Shuffle", "An endless feed of random verses",
                 v -> showFeed(MODE_SHUFFLE, -1)), matchWrap(0, dp(10)));
-        col.addView(action("Browse", "Jump to any book, chapter, or verse", v -> {
-            browseReturn = SCREEN_HOME;
-            showBooks();
-        }), matchWrap(0, dp(10)));
+        int n = likes.count();
+        col.addView(action("Saved verses", n == 0 ? "Double-tap a verse to save it" : countOf(n),
+                v -> {
+                    pendingSavedRow = 0;
+                    showSaved();
+                }), matchWrap(0, dp(10)));
 
         View spacer = new View(this);
         col.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
@@ -720,16 +761,20 @@ public final class MainActivity extends Activity {
     }
 
     private void showFeed(int mode, int start) {
+        if (mode == MODE_SAVED && (savedOrder == null || savedOrder.length == 0)) {
+            showSaved();
+            return;
+        }
         screen = SCREEN_FEED;
         feedMode = mode;
         clearScreen();
 
-        final int n = bible.count;
+        final int n = mode == MODE_SAVED ? savedOrder.length : bible.count;
         // Each feed keeps its own place; today's-verse reading never touches "Continue reading".
-        final String posKey = mode == MODE_READ ? "read_pos" : mode == MODE_SHUFFLE ? "shuffle_pos" : "daily_pos";
-        final String partKey = mode == MODE_READ ? "read_part" : mode == MODE_SHUFFLE ? "shuffle_part" : "daily_part";
+        final String posKey = new String[]{"read_pos", "shuffle_pos", "daily_pos", "saved_pos"}[mode];
+        final String partKey = new String[]{"read_part", "shuffle_part", "daily_part", "saved_part"}[mode];
         if (mode == MODE_SHUFFLE) ensureShuffle();
-        final int[] order = mode == MODE_SHUFFLE ? shuffleOrder : null;
+        final int[] order = mode == MODE_SHUFFLE ? shuffleOrder : mode == MODE_SAVED ? savedOrder : null;
 
         final int bgStyle = prefs.getInt("bg_style", BG_COLORFUL);
         applyFeedStyle(bgStyle);
@@ -751,7 +796,8 @@ public final class MainActivity extends Activity {
         background.startSegment();
         background.animateTo(gradient(verseAt(order, seq)));
 
-        VersePager pager = new VersePager(this);
+        final VersePager pager = new VersePager(this);
+        this.pager = pager;
         pager.setAdapter(new VersePager.Adapter() {
             @Override
             public View create(ViewGroup parent) {
@@ -801,6 +847,15 @@ public final class MainActivity extends Activity {
                 int[] a = gradient(verseAt(order, seqOf(from)));
                 int[] b = to == VersePager.NONE ? a : gradient(verseAt(order, seqOf(to)));
                 background.update(a, b, t, travel);
+            }
+
+            @Override
+            public void onDoubleTap(float x, float y) {
+                PageHolder h = (PageHolder) pager.currentPage().getTag();
+                pager.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM
+                        : HapticFeedbackConstants.LONG_PRESS);
+                popHeart((FrameLayout) pager.currentPage(), h);
+                setLiked(h, true); // like TikTok: a double tap only ever likes
             }
         });
         root.addView(pager, match());
@@ -873,7 +928,9 @@ public final class MainActivity extends Activity {
      * so it stays put while screens slide underneath it.
      */
     private void buildNavBar(FrameLayout frame) {
-        FrameLayout bar = new FrameLayout(this);
+        BlurBar bar = new BlurBar(this);
+        bar.setBehind(background, root);
+        bar.clip(root);
         LinearLayout row = horizontal();
         for (int i = 0; i < TAB_LABELS.length; i++) {
             final int tab = i;
@@ -936,7 +993,11 @@ public final class MainActivity extends Activity {
         int cur = currentTab();
         if (tab == cur) { // tapping the active tab again
             if (tab == TAB_HOME) {
-                if (screen == SCREEN_FEED) leaveDaily(false);
+                if (screen == SCREEN_FEED && feedMode == MODE_DAILY) leaveDaily(false);
+                else if (screen != SCREEN_HOME) {
+                    navDir = -1;
+                    showHome();
+                }
                 else if (homeScroll != null) homeScroll.smoothScrollTo(0, 0);
             }
             return;
@@ -962,22 +1023,12 @@ public final class MainActivity extends Activity {
     /** Restyles the bottom bar for the current screen and glides its indicator to the active tab. */
     private void updateNavBar() {
         if (navBar == null) return;
-        // Glass over the shared background on every screen, light or dark to match the theme.
+        // Frosted glass on every screen, light or dark to match the theme.
         boolean night = isNight();
-        int bg = night ? 0xD90E0F12 : 0xE8F4F5F7;
+        navBar.setTint(night ? 0x800E0F12 : 0x8CF4F5F7, night ? 0xD90E0F12 : 0xE8F4F5F7);
         int line = night ? 0x1FFFFFFF : 0x14000000;
         int on = color(R.color.text);
         int off = color(R.color.subtext);
-        int fromBg = navBg;
-        navBg = bg;
-        if (fromBg == 0 || !transitionsOn()) {
-            navBar.setBackgroundColor(bg);
-        } else if (fromBg != bg) {
-            ValueAnimator va = ValueAnimator.ofObject(new ArgbEvaluator(), fromBg, bg);
-            va.setDuration(220);
-            va.addUpdateListener(a -> navBar.setBackgroundColor((int) a.getAnimatedValue()));
-            va.start();
-        }
         navHairline.setBackgroundColor(line);
         int active = currentTab();
         for (int i = 0; i < navIcons.length; i++) {
@@ -1168,6 +1219,21 @@ public final class MainActivity extends Activity {
         actions.addView(h.context);
         View gap = new View(this);
         actions.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
+        h.like = new ImageView(this);
+        h.heart = new HeartDrawable(fText);
+        h.like.setImageDrawable(h.heart);
+        h.like.setPadding(dp(15), dp(8), dp(15), dp(8));
+        h.like.setScaleType(ImageView.ScaleType.FIT_XY);
+        h.like.setBackground(ripple(fPill, dp(20), false));
+        h.like.setOnClickListener(v -> {
+            bump(v);
+            boolean on = likes.time(h.verseId) == 0;
+            if (on) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            setLiked(h, on);
+        });
+        actions.addView(h.like, new LinearLayout.LayoutParams(dp(52), dp(37)));
+        View gap2 = new View(this);
+        actions.addView(gap2, new LinearLayout.LayoutParams(dp(8), 1));
         h.share = pill("Share", fPill, fText, null);
         actions.addView(h.share);
         col.addView(actions, matchWrap(dp(18), 0));
@@ -1199,14 +1265,18 @@ public final class MainActivity extends Activity {
         } else {
             h.dots.setVisibility(View.GONE);
         }
-        // Only Shuffle needs "Read in context" (Read already is; today's verse is read in context
-        // already and must not move the Continue reading spot).
-        if (mode != MODE_SHUFFLE) {
+        h.verseId = Likes.idOf(bible, idx);
+        FrameLayout frame = (FrameLayout) page;
+        while (frame.getChildCount() > 1) frame.removeViewAt(1); // a heart from the last verse shown here
+        showLiked(h, likes.time(h.verseId) != 0, false);
+        // Only Shuffle and Saved need "Read in context" (Read already is; today's verse is read in
+        // context already and must not move the Continue reading spot).
+        if (mode != MODE_SHUFFLE && mode != MODE_SAVED) {
             h.context.setVisibility(View.GONE);
         } else {
             h.context.setVisibility(View.VISIBLE);
             h.context.setOnClickListener(v -> {
-                navDir = -1; // Read sits left of Shuffle
+                navDir = mode == MODE_SAVED ? 1 : -1; // Read sits left of Shuffle, right of Home
                 navKeepBar = true;
                 showFeed(MODE_READ, idx);
             });
@@ -1232,6 +1302,390 @@ public final class MainActivity extends Activity {
 
     private static int[] gradient(int verse) {
         return FEED_GRADIENTS[verse % FEED_GRADIENTS.length];
+    }
+
+    // ------------------------------------------------------------------ likes
+
+    /** Likes or un-likes a page's verse; every page showing that verse follows. */
+    private void setLiked(PageHolder h, boolean on) {
+        if (on) likes.add(h.verseId, System.currentTimeMillis());
+        else likes.remove(h.verseId);
+        if (pager == null) return;
+        for (int i = 0; i < pager.getChildCount(); i++) { // a long verse can fill several pages
+            PageHolder p = (PageHolder) pager.getChildAt(i).getTag();
+            if (p != null && p.verseId == h.verseId) showLiked(p, on, true);
+        }
+    }
+
+    /** An outlined heart, or a solid one; liking springs it in, un-liking lets it shrink away. */
+    private void showLiked(PageHolder h, boolean on, boolean animate) {
+        boolean was = h.like.isSelected();
+        h.like.setSelected(on);
+        h.like.setContentDescription(on ? "Unlike" : "Like");
+        if (h.likeAnim != null) h.likeAnim.cancel();
+        h.likeAnim = null;
+        if (!animate || was == on || !transitionsOn()) h.heart.setOn(on ? 1f : 0f);
+        else h.likeAnim = animateHeart(h.heart, on);
+    }
+
+    private static ValueAnimator animateHeart(HeartDrawable heart, boolean on) {
+        ValueAnimator va = ValueAnimator.ofFloat(heart.getOn(), on ? 1f : 0f);
+        va.setDuration(on ? 380 : 200);
+        if (on) va.setInterpolator(new OvershootInterpolator(3f));
+        else va.setInterpolator(new DecelerateInterpolator(1.6f));
+        va.addUpdateListener(a -> heart.setOn((float) a.getAnimatedValue()));
+        va.start();
+        return va;
+    }
+
+    /**
+     * The double-tap heart: a pane of the same glass as the verse box springs up at the box's upper
+     * right corner, leaning a little, then floats up and fades. It belongs to the page, so it swipes
+     * away with it.
+     */
+    private void popHeart(final FrameLayout page, PageHolder h) {
+        if (!transitionsOn()) return; // the pill still shows the like
+        final int size = dp(76);
+        final HeartDrawable glass = fLightBars
+                ? new HeartDrawable(0xF2FFFFFF, 0xCCFFFFFF, 0x33000000, 0x26000000)
+                : new HeartDrawable(0x73FFFFFF, 0x40FFFFFF, 0xCCFFFFFF, 0x66FFFFFF);
+        final View heart = new View(this);
+        heart.setBackground(glass);
+        heart.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
+        lp.gravity = Gravity.TOP | Gravity.LEFT;
+        lp.leftMargin = h.box.getRight() - dp(22) - size / 2;
+        lp.topMargin = h.box.getTop() + dp(6) - size / 2;
+        page.addView(heart, lp);
+        final float lean = 7f + (heartTilt++ * 5) % 9;
+        final OvershootInterpolator spring = new OvershootInterpolator(2.6f);
+        final ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(HEART_MS);
+        va.setInterpolator(new LinearInterpolator());
+        va.addUpdateListener(a -> {
+            float ms = (float) a.getAnimatedValue() * HEART_MS;
+            float in = clamp01(ms / HEART_IN), out = clamp01((ms - HEART_HOLD) / (HEART_MS - HEART_HOLD));
+            float s = spring.getInterpolation(in), away = out * out;
+            float scale = (0.35f + 0.65f * s) * (1f + 0.3f * away);
+            heart.setScaleX(scale);
+            heart.setScaleY(scale);
+            heart.setRotation(lean * (1f - 0.4f * away));
+            heart.setTranslationY(-dp(64) * away);
+            heart.setAlpha(Math.min(clamp01(ms / 60f), 1f - out));
+        });
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator a) {
+                page.removeView(heart);
+            }
+        });
+        heart.setAlpha(0f);
+        va.start();
+    }
+
+    private static final int HEART_IN = 300, HEART_HOLD = 500, HEART_MS = 900;
+
+    /** Saved verses that exist in this translation, newest first, as verse indexes. */
+    private int[] savedIndexes() {
+        List<Integer> ids = likes.newestFirst();
+        int[] out = new int[ids.size()];
+        int n = 0;
+        for (int id : ids) {
+            int i = Likes.indexIn(bible, id);
+            if (i >= 0) out[n++] = i;
+        }
+        return java.util.Arrays.copyOf(out, n);
+    }
+
+    /** The list of liked verses, newest first, with export and import. Rows are reused as it scrolls. */
+    private void showSaved() {
+        screen = SCREEN_SAVED;
+        clearScreen();
+        setLightBars(!isNight());
+        final List<Integer> ids = likes.newestFirst();
+        final int n = ids.size();
+        savedOrder = savedIndexes();
+        savedTimes.clear();
+        for (int id : ids) savedTimes.put(id, likes.time(id));
+
+        LinearLayout head = vertical();
+        addHeader(head, "Saved verses", n == 0 ? "Verses you like are kept here" : countOf(n));
+        LinearLayout tools = horizontal();
+        tools.setPadding(dp(4), 0, dp(4), 0);
+        if (n > 0) {
+            tools.addView(glassPill("Export", v -> exportLikes()));
+            tools.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
+        }
+        tools.addView(glassPill("Import", v -> importLikes()));
+        head.addView(tools, matchWrap(dp(2), dp(8)));
+        popIn(tools, 70);
+        if (n == 0) {
+            LinearLayout empty = vertical();
+            empty.setGravity(Gravity.CENTER_HORIZONTAL);
+            empty.setPadding(dp(24), dp(72), dp(24), 0);
+            ImageView heart = new ImageView(this);
+            heart.setImageDrawable(new HeartDrawable(color(R.color.subtext)));
+            empty.addView(heart, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            TextView t = text("No saved verses yet", 17, color(R.color.text));
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setGravity(Gravity.CENTER);
+            empty.addView(t, matchWrap(dp(16), 0));
+            TextView s = text("Double-tap a verse while you read, or tap its heart.", 14, color(R.color.subtext));
+            s.setGravity(Gravity.CENTER);
+            empty.addView(s, matchWrap(dp(4), 0));
+            head.addView(empty, matchWrap(0, 0));
+            popIn(empty, 110);
+        }
+
+        final ListView list = new ListView(this);
+        list.setPadding(dp(16), dp(8), dp(16), dp(24));
+        list.setClipToPadding(false);
+        list.setDivider(null);
+        list.setSelector(new ColorDrawable(Color.TRANSPARENT));
+        list.setVerticalScrollBarEnabled(false);
+        insets(list, true, true);
+        list.addHeaderView(head, null, false);
+        final int[] entered = {0}; // the first screenful pops in, once
+        final boolean restoring = pendingSavedRow > 0;
+        list.setAdapter(new BaseAdapter() {
+            @Override
+            public int getCount() {
+                return n;
+            }
+
+            @Override
+            public Object getItem(int i) {
+                return ids.get(i);
+            }
+
+            @Override
+            public long getItemId(int i) {
+                return ids.get(i);
+            }
+
+            @Override
+            public boolean isEnabled(int i) {
+                return false; // the rows handle their own taps
+            }
+
+            @Override
+            public View getView(int i, View reuse, ViewGroup parent) {
+                View row = reuse != null ? reuse : savedRow();
+                bindSavedRow((SavedRow) row.getTag(), ids.get(i));
+                if (!restoring && reuse == null && i == entered[0] && i < 12) {
+                    entered[0]++;
+                    popIn(row, 110 + i * 24L);
+                }
+                return row;
+            }
+        });
+        savedList = list;
+        root.addView(list, match());
+        if (restoring) {
+            // Once it has been laid out (only then does it know its own padding), before it is drawn.
+            final int at = pendingSavedRow, top = pendingSavedTop;
+            list.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    list.getViewTreeObserver().removeOnPreDrawListener(this);
+                    list.setSelectionFromTop(at, top);
+                    return false;
+                }
+            });
+        }
+        pendingSavedRow = 0;
+        addStatusScrim();
+        runTransition();
+    }
+
+    private static String countOf(int n) {
+        return n == 1 ? "1 verse" : String.format(Locale.getDefault(), "%,d verses", n);
+    }
+
+    private static final class SavedRow {
+        View row, words;
+        TextView ref, verse;
+        ImageView heart;
+        HeartDrawable icon;
+        ValueAnimator anim;
+        int id, index;
+    }
+
+    private View savedRow() {
+        final SavedRow r = new SavedRow();
+        FrameLayout cell = new FrameLayout(this);
+        cell.setPadding(0, dp(4), 0, dp(4));
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(16), dp(12), dp(6), dp(12));
+        row.setBackground(ripple(color(R.color.surface), dp(16), true));
+        LinearLayout words = vertical();
+        r.ref = text("", 16, color(R.color.text));
+        r.ref.setTypeface(Typeface.DEFAULT_BOLD);
+        words.addView(r.ref);
+        r.verse = text("", 14, color(R.color.subtext));
+        r.verse.setMaxLines(3);
+        r.verse.setEllipsize(TextUtils.TruncateAt.END);
+        words.addView(r.verse, matchWrap(dp(2), 0));
+        row.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        r.icon = new HeartDrawable(color(R.color.text));
+        r.heart = new ImageView(this);
+        r.heart.setScaleType(ImageView.ScaleType.FIT_XY);
+        r.heart.setPadding(dp(13), dp(13), dp(13), dp(13));
+        r.heart.setImageDrawable(r.icon);
+        r.heart.setBackground(ripple(Color.TRANSPARENT, dp(24), false));
+        row.addView(r.heart, new LinearLayout.LayoutParams(dp(48), dp(48)));
+        cell.addView(row, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        r.row = row;
+        r.words = words;
+        cell.setTag(r);
+
+        // Un-liking here keeps the row in place (dimmed) until you leave, so a slip is one tap to undo.
+        r.heart.setOnClickListener(v -> {
+            bump(v);
+            boolean on = likes.time(r.id) == 0;
+            if (on) likes.add(r.id, savedTimes.get(r.id));
+            else likes.remove(r.id);
+            savedOrder = savedIndexes();
+            r.heart.setContentDescription((on ? "Unlike " : "Like ") + Likes.ref(r.id));
+            if (r.anim != null) r.anim.cancel();
+            float alpha = on ? 1f : 0.45f;
+            if (transitionsOn()) {
+                r.anim = animateHeart(r.icon, on);
+                r.words.animate().alpha(alpha).setDuration(200).start();
+            } else {
+                r.icon.setOn(on ? 1f : 0f);
+                r.words.setAlpha(alpha);
+            }
+        });
+        row.setOnClickListener(v -> {
+            for (int k = 0; r.index >= 0 && k < savedOrder.length; k++) {
+                if (savedOrder[k] != r.index) continue;
+                View top = savedList.getChildAt(0);
+                pendingSavedRow = savedList.getFirstVisiblePosition();
+                pendingSavedTop = top == null ? 0 : top.getTop() - savedList.getPaddingTop();
+                showFeed(MODE_SAVED, k);
+                return;
+            }
+        });
+        return cell;
+    }
+
+    private void bindSavedRow(SavedRow r, int id) {
+        if (r.anim != null) r.anim.cancel();
+        r.words.animate().cancel();
+        r.id = id;
+        r.index = Likes.indexIn(bible, id);
+        boolean on = likes.time(id) != 0;
+        r.ref.setText(Likes.ref(id));
+        r.verse.setText(r.index >= 0 ? bible.text[r.index] : "Not in the " + bible.title);
+        r.icon.setOn(on ? 1f : 0f);
+        r.words.setAlpha(on ? 1f : 0.45f);
+        r.heart.setContentDescription((on ? "Unlike " : "Like ") + Likes.ref(id));
+    }
+
+    private TextView glassPill(String label, View.OnClickListener click) {
+        TextView p = text(label, 14, color(R.color.text));
+        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setGravity(Gravity.CENTER);
+        p.setPadding(dp(16), dp(9), dp(16), dp(9));
+        p.setBackground(ripple(color(R.color.surface), dp(20), true));
+        p.setOnClickListener(v -> {
+            bump(v);
+            click.onClick(v);
+        });
+        return p;
+    }
+
+    private void exportLikes() {
+        startFilePicker(new Intent(Intent.ACTION_CREATE_DOCUMENT).setType("application/json")
+                .putExtra(Intent.EXTRA_TITLE, "verse-feed-saved-" + LocalDate.now() + ".json"), REQUEST_EXPORT);
+    }
+
+    private void importLikes() {
+        // Some file apps don't know .json files as JSON, so any file can be picked; it's checked when read.
+        startFilePicker(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"), REQUEST_IMPORT);
+    }
+
+    @SuppressWarnings("deprecation")
+    private void startFilePicker(Intent i, int request) {
+        try {
+            startActivityForResult(i.addCategory(Intent.CATEGORY_OPENABLE), request);
+        } catch (android.content.ActivityNotFoundException e) {
+            say("No file app found on this phone");
+        }
+    }
+
+    @Override
+    @SuppressWarnings("deprecation")
+    protected void onActivityResult(int request, int result, Intent data) {
+        super.onActivityResult(request, result, data);
+        final Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
+        if (uri == null) return;
+        if (request == REQUEST_EXPORT) {
+            final byte[] out = likes.export().getBytes(StandardCharsets.UTF_8);
+            final int n = likes.count();
+            new Thread(() -> {
+                boolean ok;
+                try (OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                    o.write(out);
+                    ok = true;
+                } catch (IOException | RuntimeException e) {
+                    ok = false;
+                }
+                final String msg = ok ? "Exported " + verses(n) : "Couldn\u2019t save the file";
+                runOnUiThread(() -> say(msg));
+            }, "likes-export").start();
+        } else if (request == REQUEST_IMPORT) {
+            new Thread(() -> {
+                final String json = readFile(uri);
+                runOnUiThread(() -> finishImport(json));
+            }, "likes-import").start();
+        }
+    }
+
+    private String readFile(Uri uri) {
+        try (InputStream in = getContentResolver().openInputStream(uri)) {
+            ByteArrayOutputStream all = new ByteArrayOutputStream();
+            byte[] buf = new byte[1 << 14];
+            for (int k; (k = in.read(buf)) > 0; ) {
+                all.write(buf, 0, k);
+                if (all.size() > Likes.MAX_FILE_BYTES) return null;
+            }
+            String s = all.toString("UTF-8");
+            return s.startsWith("\uFEFF") ? s.substring(1) : s;
+        } catch (IOException | RuntimeException e) {
+            return null;
+        }
+    }
+
+    private void finishImport(String json) {
+        if (isFinishing() || isDestroyed()) return;
+        if (bible == null) { // the app was restarted behind the file picker: finish once it has loaded
+            pendingImport = json == null ? "" : json;
+            return;
+        }
+        int[] r = json == null ? null : likes.importFrom(json, bible, System.currentTimeMillis());
+        if (r == null) {
+            say("That isn\u2019t a Verse Feed saved-verses file");
+            return;
+        }
+        say(r[0] == 0 ? (r[1] == 0 ? "No verses in that file" : "Already saved: " + verses(r[1]))
+                : "Added " + verses(r[0]) + (r[1] > 0 ? ", " + r[1] + " already saved" : ""));
+        if (r[0] > 0 && screen == SCREEN_SAVED) {
+            navDir = 0; // crossfade to the longer list
+            pendingSavedRow = 0;
+            showSaved();
+        }
+    }
+
+    private static String verses(int n) {
+        return n == 1 ? "1 verse" : n + " verses";
+    }
+
+    private void say(String s) {
+        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
     }
 
     private void showBooks() {
@@ -1433,7 +1887,15 @@ public final class MainActivity extends Activity {
         col.setPadding(dp(16), dp(8), dp(16), dp(24));
         scroll.addView(col);
         insets(col, true, true);
+        addHeader(col, title, subtitle);
+        root.addView(scroll, match());
+        addStatusScrim();
+        runTransition();
+        return col;
+    }
 
+    /** Back arrow, title and an optional line under it. */
+    private void addHeader(LinearLayout col, String title, String subtitle) {
         LinearLayout header = horizontal();
         header.setGravity(Gravity.CENTER_VERTICAL);
         TextView back = text("‹", 30, color(R.color.text));
@@ -1451,10 +1913,6 @@ public final class MainActivity extends Activity {
             s.setPadding(dp(48), 0, 0, 0);
             col.addView(s, matchWrap(0, dp(12)));
         }
-        root.addView(scroll, match());
-        addStatusScrim();
-        runTransition();
-        return col;
     }
 
     private void sectionLabel(LinearLayout col, String s) {
@@ -1807,6 +2265,7 @@ public final class MainActivity extends Activity {
                 bible = nb;
                 paginator = null;
                 shuffleOrder = null;
+                savedOrder = savedIndexes();
                 if (translationStatus != null) {
                     translationStatus.setText(nb.title + "  ✓");
                     translationStatus.animate().alpha(1f).setDuration(200).start();
@@ -1832,6 +2291,9 @@ public final class MainActivity extends Activity {
                 break;
             case SCREEN_VERSES:
                 showBooks();
+                break;
+            case SCREEN_SAVED:
+                showSaved();
                 break;
             default:
                 int y = homeScroll != null ? homeScroll.getScrollY() : 0;
@@ -1864,6 +2326,7 @@ public final class MainActivity extends Activity {
         appFrame.removeView(background);
         appFrame.addView(fresh, 0, match());
         background = fresh;
+        navBar.setBehind(background, root);
         requestFastestDisplay();
         boolean settingsOpen = settingsPanel != null;
         if (settingsOpen) { // rebuild the card in the new colours, already open
