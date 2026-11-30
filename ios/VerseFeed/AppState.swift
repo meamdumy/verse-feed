@@ -5,9 +5,10 @@ enum FeedMode: Int {
     case read = 0
     case shuffle = 1
     case daily = 2 // today's verse in context: part of Home, keeps its own place
+    case saved = 3 // swiping through the liked verses: part of Home
 
-    var posKey: String { ["read_pos", "shuffle_pos", "daily_pos"][rawValue] }
-    var partKey: String { ["read_part", "shuffle_part", "daily_part"][rawValue] }
+    var posKey: String { ["read_pos", "shuffle_pos", "daily_pos", "saved_pos"][rawValue] }
+    var partKey: String { ["read_part", "shuffle_part", "daily_part", "saved_part"][rawValue] }
 }
 
 enum Screen: Equatable {
@@ -16,6 +17,7 @@ enum Screen: Equatable {
     case books
     case chapters(Int)
     case verses(Int, Int)
+    case saved // the list of liked verses (part of Home)
 
     var isFeed: Bool {
         if case .feed = self { return true }
@@ -25,7 +27,7 @@ enum Screen: Equatable {
     /// Which bottom-bar tab this screen belongs to.
     var tab: Int {
         switch self {
-        case .home: return 0
+        case .home, .saved: return 0
         case .feed(let m, _): return m == .read ? 1 : m == .shuffle ? 2 : 0
         case .books, .chapters, .verses: return 3
         }
@@ -45,7 +47,24 @@ final class AppState: ObservableObject {
     @Published var homeScrollToBottom = false
     @Published var homeScrollToTop = 0 // bumped when Home is tapped while already on Home
     @Published var counterVerse: Int? // the feed's "verse x/N"; lives outside the sliding screens
+    @Published var toast: String? // a short message above the bottom bar
     private var browseReturn: Screen = .home // where Books' back arrow goes
+
+    let likes = Likes(defaults: .standard)
+    var savedOrder: [Int] = [] // the liked verses as indexes into this translation, newest first
+    var savedTop: Int? // where the saved list was scrolled to
+    private var toastGen = 0
+
+    func savedIndexes(_ b: Bible) -> [Int] { likes.newestFirst.compactMap { Likes.index(b, $0) } }
+
+    func say(_ s: String) {
+        toastGen += 1
+        let gen = toastGen
+        withAnimation(.easeOut(duration: 0.2)) { toast = s }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) {
+            if gen == self.toastGen { withAnimation(.easeIn(duration: 0.2)) { self.toast = nil } }
+        }
+    }
 
     /// UI-test runs only (launched with `-uitest YES`): a hidden button flashes the screen magenta
     /// so the recorded video can be lined up with the test's steps. Never shown normally.
@@ -88,6 +107,10 @@ final class AppState: ObservableObject {
         case "books": screen = .books
         case "chapters": screen = .chapters(Bible.psalms)
         case "settings": settingsOpen = true
+        case "saved":
+            if let b = bible, likes.count == 0 { for i in [0, 1, 8, 26136, 14236] { likes.add(Likes.id(b, i), time: Int64(1_700_000_000_000 + i)) } }
+            screen = .saved
+        case "saved-empty": screen = .saved
         default: break
         }
         screenID = UUID()
@@ -118,7 +141,10 @@ final class AppState: ObservableObject {
         let cur = screen.tab
         if tab == cur {
             if tab == 0 {
-                if case .feed = screen { leaveDaily(toBottom: false) } else { homeScrollToTop += 1 }
+                if case .feed(.daily, _) = screen { leaveDaily(toBottom: false) }
+                else if case .feed = screen { go(.saved, from: .leading) } // the saved feed steps back to its list
+                else if screen != .home { go(.home, from: .leading) }
+                else { homeScrollToTop += 1 }
             }
             return
         }
@@ -137,7 +163,9 @@ final class AppState: ObservableObject {
         if settingsOpen { closeSettings(); return }
         switch screen {
         case .feed(let m, _):
-            if m == .daily { leaveDaily(toBottom: true) } else { go(.home, from: .leading) }
+            if m == .daily { leaveDaily(toBottom: true) }
+            else { go(m == .saved ? .saved : .home, from: .leading) }
+        case .saved: go(.home, from: .leading)
         case .books: go(browseReturn, from: .leading)
         case .chapters: go(.books, from: .leading)
         case .verses(let b, _):
@@ -261,6 +289,7 @@ final class AppState: ObservableObject {
                 self.defaults.set(0, forKey: "shuffle_part")
                 self.defaults.set(min(self.defaults.integer(forKey: "shuffle_pos"), nb.count - 1), forKey: "shuffle_pos")
                 self.shuffleOrder = nil
+                self.savedOrder = self.savedIndexes(nb)
                 let cover = self.coverScreen()
                 var tx = Transaction()
                 tx.disablesAnimations = true

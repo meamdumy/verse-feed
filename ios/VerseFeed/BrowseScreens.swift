@@ -9,25 +9,9 @@ private struct BrowseScaffold<Content: View>: View {
     @ViewBuilder let content: () -> Content
 
     var body: some View {
-        let c = app.ui
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                HStack(spacing: 4) {
-                    if showBack {
-                        Button { app.back() } label: {
-                            Image(systemName: "chevron.left")
-                                .font(.system(size: 20, weight: .semibold))
-                                .foregroundStyle(c.text)
-                                .frame(width: 44, height: 44)
-                        }
-                        .accessibilityLabel("Back")
-                    }
-                    Text(title).font(.system(size: 26, weight: .bold)).foregroundStyle(c.text)
-                }
-                if let subtitle {
-                    Text(subtitle).font(.system(size: 14)).foregroundStyle(c.subtext)
-                        .padding(.leading, showBack ? 48 : 0).padding(.bottom, 10)
-                }
+                BrowseHeader(title: title, subtitle: subtitle, showBack: showBack)
                 content()
             }
             .padding(.horizontal, 16)
@@ -36,6 +20,36 @@ private struct BrowseScaffold<Content: View>: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
+    }
+}
+
+/// Back arrow, title and an optional line under it.
+struct BrowseHeader: View {
+    @EnvironmentObject var app: AppState
+    let title: String
+    let subtitle: String?
+    let showBack: Bool
+
+    var body: some View {
+        let c = app.ui
+        VStack(alignment: .leading, spacing: 0) {
+            HStack(spacing: 4) {
+                if showBack {
+                    Button { app.back() } label: {
+                        Image(systemName: "chevron.left")
+                            .font(.system(size: 20, weight: .semibold))
+                            .foregroundStyle(c.text)
+                            .frame(width: 44, height: 44)
+                    }
+                    .accessibilityLabel("Back")
+                }
+                Text(title).font(.system(size: 26, weight: .bold)).foregroundStyle(c.text)
+            }
+            if let subtitle {
+                Text(subtitle).font(.system(size: 14)).foregroundStyle(c.subtext)
+                    .padding(.leading, showBack ? 48 : 0).padding(.bottom, 10)
+            }
+        }
     }
 }
 
