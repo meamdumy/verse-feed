@@ -599,7 +599,7 @@ function heartIcon(size) {
 
 const app = $('app'), root = $('root'), navEl = $('nav'), panels = $('panels'), covers = $('covers');
 let bible = null, screen = LOADING, shownScreen = LOADING, feedMode = READ, browseBook = -1, browseReturn = HOME;
-let savedOrder = null, savedTop = 0, savedScroll = null, heartTilt = 0;
+let savedOrder = null, savedTop = -1, savedScroll = null, heartTilt = 0;
 let shuffleOrder = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
 let outgoing = null, current = null, cascadeIndex = 0, homeScroll = null, pendingHomeScroll = 0, gear = null;
 let settings = null, translationStatus = null, translationGen = 0, searchGen = 0, cover = null;
@@ -748,7 +748,7 @@ function showHome() {
     started ? bible.ref(pos) : 'Genesis 1:1, one verse at a time', () => showFeed(READ, started ? pos : 0)));
   col.appendChild(action('Shuffle', 'An endless feed of random verses', () => showFeed(SHUFFLE, -1)));
   const n = likes.count();
-  col.appendChild(action('Saved verses', n ? countOf(n) : 'Double-tap a verse to save it', () => { savedTop = 0; showSaved(); }));
+  col.appendChild(action('Saved verses', n ? countOf(n) : 'Double-tap a verse to save it', () => { savedTop = -1; showSaved(); }));
   col.appendChild(el('grow'));
 
   const IDLE = 'Swipe up to read today’s verse in context';
@@ -1577,12 +1577,12 @@ function showSaved() {
   };
   const fill = () => { while (shown < n && scroll.scrollTop + 2.5 * scroll.clientHeight > scroll.scrollHeight) more(shown + 30); };
   current.view.appendChild(scroll);
-  more(16, savedTop === 0);
+  more(16, savedTop < 0);
   if (savedTop > 0) {
     while (shown < n && scroll.scrollHeight < savedTop + 2 * scroll.clientHeight) more(shown + 60);
     scroll.scrollTop = savedTop;
   }
-  savedTop = 0;
+  savedTop = -1;
   scroll.addEventListener('scroll', fill, { passive: true });
   requestAnimationFrame(fill);
   savedScroll = scroll;
@@ -1663,7 +1663,7 @@ function finishImport(json) {
     : 'Added ' + verses(r[0]) + (r[1] ? ', ' + r[1] + ' already saved' : ''));
   if (r[0] && screen === SAVED) {
     navDir = 0; // crossfade to the longer list
-    savedTop = 0;
+    savedTop = -1;
     showSaved();
   }
 }

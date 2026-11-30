@@ -130,7 +130,7 @@ public final class MainActivity extends Activity {
     private Likes likes;
     private int[] savedOrder; // the verses being swiped through in MODE_SAVED, fixed when it opens
     private VersePager pager; // the feed on screen
-    private int pendingSavedRow, pendingSavedTop; // where the saved list was scrolled to
+    private int pendingSavedRow = -1, pendingSavedTop; // where to put the saved list when coming back to it
     private String pendingImport;
     private ListView savedList;
     private final HashMap<Integer, Long> savedTimes = new HashMap<>(); // as the list opened, for undo
@@ -678,7 +678,7 @@ public final class MainActivity extends Activity {
         int n = likes.count();
         col.addView(action("Saved verses", n == 0 ? "Double-tap a verse to save it" : countOf(n),
                 v -> {
-                    pendingSavedRow = 0;
+                    pendingSavedRow = -1;
                     showSaved();
                 }), matchWrap(0, dp(10)));
 
@@ -1446,7 +1446,7 @@ public final class MainActivity extends Activity {
         insets(list, true, true);
         list.addHeaderView(head, null, false);
         final int[] entered = {0}; // the first screenful pops in, once
-        final boolean restoring = pendingSavedRow > 0;
+        final boolean restoring = pendingSavedRow >= 0;
         list.setAdapter(new BaseAdapter() {
             @Override
             public int getCount() {
@@ -1493,7 +1493,7 @@ public final class MainActivity extends Activity {
                 }
             });
         }
-        pendingSavedRow = 0;
+        pendingSavedRow = -1;
         addStatusScrim();
         runTransition();
     }
@@ -1675,7 +1675,7 @@ public final class MainActivity extends Activity {
                 : "Added " + verses(r[0]) + (r[1] > 0 ? ", " + r[1] + " already saved" : ""));
         if (r[0] > 0 && screen == SCREEN_SAVED) {
             navDir = 0; // crossfade to the longer list
-            pendingSavedRow = 0;
+            pendingSavedRow = -1;
             showSaved();
         }
     }
