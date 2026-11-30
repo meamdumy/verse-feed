@@ -73,16 +73,16 @@ for a year. [AltStore](https://altstore.io) works too, and can renew the app ove
 Shuffle learns from the verses you like. It all happens on your device: no account, nothing sent
 anywhere, and no AI running in the app.
 
-**Tags.** Every verse has 3 to 5 tags: one or two for what it's about, one or two for who is
-speaking, and Old or New Testament. John 3:16, for example, is *God's Love and Mercy*,
-*Resurrection and Eternal Life*, *Jesus* and *New Testament*. Both translations share the same tags,
+**Tags.** Every verse has at least 3 tags (usually 3 to 6): what it's about, who is speaking, and Old
+or New Testament. John 3:16, for example, is *God's Love*, *Eternal Life*, *Jesus* and
+*New Testament*. Both translations share the same tags,
 and the full list is in [`tags/verse-tags.csv`](tags/verse-tags.csv). It's a fixed list, made ahead
 of time from an outline of every chapter (written by Claude) and the words of each verse, so some
 tags won't be perfect. [`tags/README.md`](tags/README.md) says how.
 
 **Points.** Liking a verse gives one point to each of its tags. Un-liking it takes them back.
 
-- **Under 20 points** (about 5 to 7 likes), Shuffle is completely random.
+- **Under 20 points** (about 4 to 6 likes), Shuffle is completely random.
 - **From 20 points on**, it leans towards the tags you have the most points in.
 - **At most 150 points count.** When a new like would go over that, the likes you made longest ago
   drop out, so your feed keeps changing with you.

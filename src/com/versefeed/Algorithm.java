@@ -27,7 +27,7 @@ final class Algorithm {
     /** How many verses back the balance between tags is kept. */
     private static final int RECENT = 100;
     /** Some chance for every tag and like, whatever the balance says. */
-    private static final double LEAD = 0.4, AIM = 0.6, SLACK = 1;
+    private static final double LEAD = 0.2, AIM = 0.3, SLACK = 0.3;
     /** How much less likely a verse gets each time it was shown, and when it's saved already. */
     private static final double SHOWN = 0.1, SAVED = 0.1;
     /** The same for verses from a book that was on screen within the last few verses. */
@@ -156,9 +156,10 @@ final class Algorithm {
         }
         for (int t = 0; t < balance.length; t++) {
             double due = points[t] * n * (1 - 1.0 / RANDOM_EVERY) / counted.length;
-            behind[t] = Math.max(0, due - balance[t]) * common(t);
-            double b = Math.min(2, (due + SLACK) / (balance[t] + SLACK));
-            balance[t] = b * b * b;
+            double lag = Math.max(0, due - balance[t]);
+            behind[t] = lag * lag * common(t); // the further behind, the more it matters
+            double b = Math.min(3, (due + SLACK) / (balance[t] + SLACK));
+            balance[t] = b * b * b * b;
         }
     }
 

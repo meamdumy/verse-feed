@@ -6,14 +6,14 @@ import java.util.ArrayList;
 import java.util.Arrays;
 
 /**
- * What each verse is about: one or two messages, one or two speakers, and Old or New Testament.
+ * What each verse is about: its messages, its speakers, and Old or New Testament.
  * Read from assets/tags.txt, which is made from tags/verse-tags.csv. The tags belong to the verse,
  * so both translations share them.
  */
 final class Tags {
 
-    /** Most tags a verse can have: two messages, two speakers, one testament. */
-    static final int PER_VERSE = 5;
+    /** Room for the most tags a verse can have (messages, speakers and one testament). */
+    static final int PER_VERSE = 9;
 
     /** Tag names: the messages, then the speakers, then the two testaments. */
     final String[] names;
