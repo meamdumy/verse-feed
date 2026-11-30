@@ -20,11 +20,14 @@ struct RootView: View {
             BackgroundView(backdrop: app.backdrop, style: app.theme)
 
             if let bible = app.bible {
-                // No clipping here: it would follow the safe area and slice pages off under the
-                // status bar. The window already clips the sliding screens.
-                screen(bible)
-                    .id(app.screenID)
-                    .transition(.strip(from: app.pushEdge))
+                // Their own stack, so a screen that is leaving stays in front of the background (SwiftUI
+                // drops leaving views to the back). Not clipped: that would follow the safe area and
+                // slice pages off under the status bar; the window already clips the sliding screens.
+                ZStack {
+                    screen(bible)
+                        .id(app.screenID)
+                        .transition(.strip(from: app.pushEdge))
+                }
 
                 if !app.screen.isFeed { StatusFade(light: app.theme.isLight) }
 
@@ -38,6 +41,7 @@ struct RootView: View {
                     }
                     .transition(.strip(from: app.pushEdge))
                     .allowsHitTesting(false)
+                    .zIndex(0.5) // also while it slides away
                 }
             } else {
                 ProgressView().tint(app.ui.text)
