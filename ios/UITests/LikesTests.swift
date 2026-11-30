@@ -227,7 +227,7 @@ final class LikesTests: XCTestCase {
             return hits
         }
         app.buttons["Settings"].firstMatch.tap(); pause(1.5); shot("algorithm-on")
-        XCTAssertTrue(text("Following your likes: "))
+        XCTAssertTrue(text("Shuffle follows your likes"))
         app.buttons["Off"].firstMatch.tap(); pause(1); shot("algorithm-off")
         XCTAssertTrue(text("Shuffle is completely random"))
         point(0.5, 0.9).tap(); pause(1.5)
@@ -235,26 +235,34 @@ final class LikesTests: XCTestCase {
         XCTAssertLessThan(gospels(10), 7, "random")
         app.buttons["Settings"].firstMatch.tap(); pause(1.5)
         app.buttons["On"].firstMatch.tap(); pause(1)
-        XCTAssertTrue(text("Following your likes: "))
+        XCTAssertTrue(text("Shuffle follows your likes"))
         point(0.5, 0.9).tap(); pause(1.5)
         XCTAssertGreaterThan(gospels(10), 5, "on again")
         app.buttons["Settings"].firstMatch.tap(); pause(1.5)
         app.buttons["Clear algorithm"].firstMatch.tap(); pause(1)
         XCTAssertTrue(app.buttons["Tap again to clear"].exists, "asks"); shot("algorithm-ask")
-        XCTAssertTrue(text("Following your likes: "))
+        XCTAssertTrue(text("Shuffle follows your likes"))
         pause(3.5)
         XCTAssertTrue(app.buttons["Clear algorithm"].exists, "forgets the question")
         app.buttons["Clear algorithm"].firstMatch.tap(); pause(0.6)
         app.buttons["Tap again to clear"].firstMatch.tap(); pause(1); shot("algorithm-cleared")
-        XCTAssertTrue(text("Still learning: 0 of 20 points"))
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cleared'")).firstMatch.exists)
         point(0.5, 0.9).tap(); pause(1.5)
         XCTAssertTrue(button(containing: "8 verses").exists, "saved verses stay")
         XCTAssertLessThan(gospels(10), 7, "random again")
-        app.buttons["Read"].firstMatch.tap(); pause(2)
-        point(0.4, 0.45).doubleTap(); pause(1.2)
-        app.buttons["Home"].firstMatch.tap(); pause(1.5)
-        app.buttons["Settings"].firstMatch.tap(); pause(1.5)
-        XCTAssertFalse(text("Still learning: 0 of"), "a new like counts again"); shot("algorithm-again")
+        // New likes teach it again: one chapter of Psalms (119, by a psalmist, about God's Word).
+        app.terminate()
+        let now = Int64(Date().timeIntervalSince1970 * 1000) + 1000
+        let psalm = (1...8).map { "\((18 << 16) | (119 << 8) | ($0 * 11))=\(now + Int64($0))" }.joined(separator: ";")
+        app.launchArguments = ["-bg_style", "0", "-uitest", "YES", "-translation", "0", "-likes", psalm]
+        app.launch(); pause(5)
+        app.buttons["Shuffle"].firstMatch.tap(); pause(2)
+        var psalms = 0
+        for _ in 0..<10 {
+            app.windows.firstMatch.swipeUp(velocity: .fast); pause(0.9)
+            if verseRef.hasPrefix("PSALM") { psalms += 1 }
+        }
+        XCTAssertGreaterThan(psalms, 2, "learns again from new likes"); shot("algorithm-again")
     }
 
     func test6BarBlur() {

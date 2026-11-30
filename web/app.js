@@ -1781,14 +1781,8 @@ function learnedFrom() {
   return likes.newestFirst().filter((k) => likes.time(k) > cleared).map((k) => likes.indexIn(bible, k)).filter((i) => i >= 0);
 }
 
-/** What the algorithm is doing, under its switch in settings. */
-function algorithmState() {
-  if (!algorithmOn()) return 'Shuffle is completely random';
-  const a = Algorithm(bible.tags, Math.random);
-  a.setLikes(learnedFrom());
-  return a.total() >= ALGORITHM.MIN_POINTS ? 'Following your likes: ' + a.total() + ' of ' + ALGORITHM.MAX_POINTS + ' points'
-    : 'Still learning: ' + a.total() + ' of ' + ALGORITHM.MIN_POINTS + ' points';
-}
+/** What Shuffle does, under the algorithm's switch in settings. */
+const algorithmState = () => (algorithmOn() ? 'Shuffle follows your likes' : 'Shuffle is completely random');
 
 function algorithmChanged() {
   if (homeShuffle) homeShuffle.set(shuffleSubtitle());
@@ -1803,7 +1797,7 @@ function clearButton() {
   const b = tap(el('clear', [t]), 'Clear algorithm', () => {
     bump(b);
     clearTimeout(timer);
-    if (sure) { prefs.put({ algorithm_cleared: Date.now() }); algorithmChanged(); say('Cleared  ✓'); }
+    if (sure) { prefs.put({ algorithm_cleared: Date.now() }); say('Cleared  ✓'); }
     else say('Tap again to clear');
     sure = !sure;
     timer = setTimeout(() => { sure = false; say('Clear algorithm'); }, 3000);

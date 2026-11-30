@@ -2197,13 +2197,9 @@ public final class MainActivity extends Activity {
         return algorithmOn() ? "An endless feed that learns what you like" : "An endless feed of random verses";
     }
 
-    /** What the algorithm is doing, under its switch in settings. */
+    /** What Shuffle does, under the algorithm's switch in settings. */
     private String algorithmState() {
-        if (!algorithmOn()) return "Shuffle is completely random";
-        Algorithm a = new Algorithm(bible.tags, bible.count);
-        a.setLikes(likeIndexes());
-        return a.active() ? "Following your likes: " + a.total() + " of " + Algorithm.MAX_POINTS + " points"
-                : "Still learning: " + a.total() + " of " + Algorithm.MIN_POINTS + " points";
+        return algorithmOn() ? "Shuffle follows your likes" : "Shuffle is completely random";
     }
 
     private void algorithmChanged() {
@@ -2228,7 +2224,6 @@ public final class MainActivity extends Activity {
             v.removeCallbacks(reset);
             if (sure[0]) {
                 prefs.edit().putLong("algorithm_cleared", System.currentTimeMillis()).apply();
-                algorithmChanged();
                 v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 sure[0] = false;
                 b.setText("Cleared  ✓");

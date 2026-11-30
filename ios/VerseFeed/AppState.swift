@@ -81,7 +81,7 @@ final class AppState: ObservableObject {
     private var shuffle: (feed: ShuffleFeed, bible: Bible)?
     @Published var algorithmTest = "" // UI tests only
     @Published var algorithmOn = UserDefaults.standard.object(forKey: "algorithm") == nil || UserDefaults.standard.integer(forKey: "algorithm") != 0
-    @Published private var algorithmCleared = Int64(UserDefaults.standard.integer(forKey: "algorithm_cleared"))
+    private var algorithmCleared = Int64(UserDefaults.standard.integer(forKey: "algorithm_cleared"))
     private var translationGen = 0
 
     init() {
@@ -224,15 +224,8 @@ final class AppState: ObservableObject {
         return likes.newestFirst.filter { (likes.saved[$0] ?? 0) > algorithmCleared }.compactMap { Likes.index(b, $0) }
     }
 
-    /// What the algorithm is doing, under its switch in settings.
-    var algorithmState: String {
-        guard algorithmOn else { return "Shuffle is completely random" }
-        guard let bible else { return "" }
-        let a = Algorithm(bible.tags)
-        a.setLikes(learnedFrom(bible))
-        return a.total >= Algorithm.minPoints ? "Following your likes: \(a.total) of \(Algorithm.maxPoints) points"
-            : "Still learning: \(a.total) of \(Algorithm.minPoints) points"
-    }
+    /// What Shuffle does, under the algorithm's switch in settings.
+    var algorithmState: String { algorithmOn ? "Shuffle follows your likes" : "Shuffle is completely random" }
 
     func setAlgorithm(_ on: Bool) {
         defaults.set(on ? 1 : 0, forKey: "algorithm")
