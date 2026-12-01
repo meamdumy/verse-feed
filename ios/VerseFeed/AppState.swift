@@ -66,6 +66,8 @@ final class AppState: ObservableObject {
     var savedOrder: [Int] = [] // the liked verses as indexes into this translation, newest first
     var savedTop: Int? // where the saved list was scrolled to
     private var toastGen = 0
+    private weak var themeBlur: UIView?
+    private weak var themeCover: UIView?
 
     func savedIndexes(_ b: Bible) -> [Int] { likes.newestFirst.compactMap { Likes.index(b, $0) } }
 
@@ -339,19 +341,49 @@ final class AppState: ObservableObject {
                        animations: { cover.alpha = 0 }) { _ in cover.removeFromSuperview() }
     }
 
-    /// Applies the theme at once under a picture of the old look, which then dissolves away.
-    /// The live screen is never blurred: SwiftUI's blur over the whole app rendered the animated
-    /// background and the glass bar black for a moment.
+    /// Applies the theme at once under a picture of the old look. A blur comes over it, the picture fades
+    /// away beneath, and the blur clears: no moment when both looks show, or when the text washes out.
+    /// (The blur is the system's, over the screen: SwiftUI's own, around the whole app, rendered the
+    /// glass bar black for a moment.)
     func setTheme(_ t: ThemeStyle) {
         guard t != theme else { return }
         finishSwipe()
         defaults.set(t.rawValue, forKey: "bg_style")
+        themeBlur?.removeFromSuperview()
+        themeCover?.removeFromSuperview()
+        let before = theme
         let cover = coverScreen()
         var tx = Transaction()
         tx.disablesAnimations = true // the tap's spring must not animate the colours underneath
         withTransaction(tx) { theme = t }
-        if let cover { dissolve(cover, duration: 0.45, delay: 0.03) }
+        guard let cover, let window = cover.superview else { return }
+        let blur = UIVisualEffectView(effect: nil)
+        blur.frame = window.bounds
+        blur.isUserInteractionEnabled = false
+        cover.isUserInteractionEnabled = false
+        window.addSubview(blur)
+        themeBlur = blur
+        themeCover = cover
+        func glass(_ s: ThemeStyle) -> UIBlurEffect {
+            UIBlurEffect(style: s.isLight ? .systemUltraThinMaterialLight : .systemUltraThinMaterialDark)
+        }
+        UIView.animate(withDuration: 0.17, delay: 0, options: [.curveEaseOut]) {
+            blur.effect = glass(before)
+        } completion: { _ in
+            UIView.animate(withDuration: 0.15, delay: 0, options: [.curveEaseInOut]) {
+                blur.effect = glass(t)
+                cover.alpha = 0
+            } completion: { _ in
+                cover.removeFromSuperview()
+                UIView.animate(withDuration: 0.24, delay: 0, options: [.curveEaseOut]) {
+                    blur.effect = nil
+                } completion: { _ in
+                    blur.removeFromSuperview()
+                }
+            }
+        }
     }
+
 
     /// Loads the new translation in the background; the reading spot is kept by book/chapter/verse.
     /// The screen then swaps to the new text in one step under a picture of the old one, which

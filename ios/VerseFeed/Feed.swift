@@ -446,7 +446,10 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
             let y = CGFloat(k - 1) * h + drag
             pc.view.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY + y)
             let o = Double(y / h)
-            if !(k == 1 && (introLink != nil || arriving)) { pc.model.progress = 1 - min(1, abs(o)) }
+            if !(k == 1 && (introLink != nil || arriving)) {
+                let p = 1 - min(1, abs(o))
+                if pc.model.progress != p { pc.model.progress = p } // pages that don't change aren't redrawn
+            }
         }
         guard active, let cur = keys[1] else { return }
         let off = Double(-drag / h)
