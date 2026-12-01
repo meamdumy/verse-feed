@@ -406,7 +406,7 @@ const background = (() => {
   const PACE = 1.6; // how fast the bubbles rise and sway
   const SCALE = .5; // everything here is soft, so half resolution looks the same and saves battery
   let style = COLORFUL, w = 0, h = 0, a = GRADIENTS[0][0], b = GRADIENTS[0][1], travel = 0, base = 0, last = 0;
-  let blend = null, bubbles = null, t0 = performance.now(), loop = 0;
+  let blend = null, blendTo = GRADIENTS[0], held = null, bubbles = null, t0 = performance.now(), loop = 0;
   const mix = (p, q, t) => p.map((v, i) => Math.round(v + (q[i] - v) * t));
   const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
   const white = (v) => `rgba(255,255,255,${Math.round(clamp01(v) * 255) / 255})`;
@@ -484,7 +484,7 @@ const background = (() => {
   return {
     setStyle(s) {
       if (blend) blend.cancel();
-      blend = null;
+      blend = held = null;
       style = s; travel = base = last = 0; a = GRADIENTS[0][0]; b = GRADIENTS[0][1]; t0 = performance.now();
       size();
       browserColor();
@@ -493,7 +493,29 @@ const background = (() => {
     },
     resize: size,
     startSegment() { base += last; last = 0; },
+    // A sideways swipe between screens: the colours follow the finger to the next screen's palette.
+    hold() {
+      const blending = blend && blend.running;
+      if (blending) blend.cancel();
+      held = { a, b, base, last, back: blending ? blendTo : [a, b], to: null };
+    },
+    drag(t) {
+      if (!held || !held.to || style !== COLORFUL) return;
+      a = mix(held.a, held.to[0], t);
+      b = mix(held.b, held.to[1], t);
+      if (!transitionsOn()) draw();
+    },
+    /** The swipe is over: on to the new screen's colours, or back to what there was. */
+    release(there) {
+      const g = held;
+      held = null;
+      if (!g) return;
+      if (!there) { base = g.base; last = g.last; travel = base + last; }
+      const to = there ? g.to : g.back;
+      if (to) this.animateTo(to);
+    },
     update(from, to, t, tr) {
+      if (held) return; // a sideways swipe has the colours
       last = tr;
       travel = base + tr;
       const blending = blend && blend.running;
@@ -506,6 +528,8 @@ const background = (() => {
       if (!transitionsOn()) draw();
     },
     animateTo(p) {
+      if (held) { held.to = p; return; }
+      blendTo = p;
       if (style !== COLORFUL || (same(a, p[0]) && same(b, p[1]))) return;
       if (blend) blend.cancel();
       if (!transitionsOn()) { a = p[0]; b = p[1]; browserColor(); draw(); return; }
@@ -605,6 +629,11 @@ let shuffle = null, homeShuffle = null, algorithmStatus = null, navDir = 1, navK
 let outgoing = null, current = null, cascadeIndex = 0, homeScroll = null, pendingHomeScroll = 0, gear = null;
 let settings = null, translationStatus = null, translationGen = 0, searchGen = 0, cover = null;
 let feedWidth = 0, feed = null;
+/**
+ * A sideways swipe under way. The next screen is built when it starts, beside the one on screen, and
+ * both follow the finger like pages on a strip; letting go early puts everything back.
+ */
+let swipe = null;
 
 const bgStyle = () => prefs.get('bg_style', COLORFUL);
 const isNight = () => bgStyle() !== BLUR_LIGHT;
@@ -672,6 +701,13 @@ function toast(s) {
 
 /** Starts a new screen. The old one is kept in its layer for runTransition to slide away. */
 function clearScreen() {
+  if (swipe) { // the old screen stays where it is and slides with the finger
+    shownScreen = screen;
+    feed = null;
+    current = { view: el('layer'), bar: null };
+    root.appendChild(current.view);
+    return;
+  }
   if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
   const anim = transitionsOn() && navDir !== NAV_NONE && shownScreen !== LOADING && screen !== LOADING && current;
   shownScreen = screen;
@@ -700,6 +736,7 @@ function stay(v) {
 
 /** Call once a screen's views are in place: slides the new screen in as the old one slides out. */
 function runTransition() {
+  if (swipe) { placeSwipe(); return; }
   updateNavBar();
   const old = outgoing, dir = navDir, keepBar = navKeepBar, vertical = navVertical;
   navDir = 1; navKeepBar = false; navVertical = false;
@@ -729,6 +766,7 @@ function showLoading() {
 function addStatusScrim() { current.view.appendChild(el('scrim')); }
 
 function showHome() {
+  finishSwipe();
   screen = HOME;
   clearScreen();
   const scroll = el('scroll'), col = el('col home');
@@ -801,6 +839,7 @@ function pullPastBottom(scroll, child, onProgress, onPull) {
   const bottom = () => scroll.scrollTop + scroll.clientHeight >= scroll.scrollHeight - 1;
   const down = (y) => { if (spring) spring.cancel(); downY = lastY = y; pulling = false; lift = 0; };
   const move = (y) => {
+    if (swipe) return false;
     if (!pulling && y < lastY && downY - y > 8 && bottom()) { pulling = true; startY = y; }
     lastY = y;
     if (!pulling) return false;
@@ -944,6 +983,7 @@ function Paginator(texts, width) {
 const key = (seq, part) => seq * 256 + part, seqOf = (k) => Math.floor(k / 256), partOf = (k) => k % 256;
 
 function showFeed(mode, start) {
+  finishSwipe();
   if (mode === MY_SAVED && !(savedOrder && savedOrder.length)) { showSaved(); return; }
   screen = FEED;
   feedMode = mode;
@@ -1001,6 +1041,7 @@ function showFeed(mode, start) {
       return s > firstPlace ? key(s - 1, pag.parts(verseAt(s - 1)) - 1) : NONE;
     },
     onOffset: (pg, off) => {
+      if (swipe && swipe.arriving === pg) return; // it appears as it's swiped in
       if (pg.intro) {
         if (Math.abs(off) < .001) return; // let the opening animation run unless you start swiping
         pg.intro.cancel();
@@ -1026,9 +1067,10 @@ function showFeed(mode, start) {
   current.view.appendChild(pager.el);
   current.bar = bar;
   root.appendChild(bar);
-  feed = { destroy: () => pager.destroy(), pages: () => pager.pages(), refreshNext: () => pager.refreshNext() };
+  feed = { destroy: () => pager.destroy(), drop: () => pager.drop(), pages: () => pager.pages(), refreshNext: () => pager.refreshNext() };
   pager.start(key(seq, part));
-  playIntro(pager.currentPage());
+  if (!swipe) playIntro(pager.currentPage());
+  else if (transitionsOn()) { swipe.arriving = pager.currentPage(); applyReveal(swipe.arriving, 0); }
   setCounter(verseAt(seq));
   runTransition();
 }
@@ -1322,6 +1364,14 @@ function VersePager(ad) {
       bindSlot(2);
       layout();
     },
+    /** Lets go of a touch that turned out to be a sideways swipe. */
+    drop() {
+      pid = null;
+      tapAt = 0;
+      if (!dragging) return;
+      dragging = false;
+      release(0);
+    },
     currentPage: () => pages[1],
     pages: () => pages,
     destroy() { dead = true; if (anim) anim.cancel(); ro.disconnect(); removeEventListener('keydown', onKey); },
@@ -1355,6 +1405,7 @@ function currentTab() {
 }
 
 function onTab(tab) {
+  finishSwipe();
   if (!bible) return;
   if (settings) closeSettings();
   const cur = currentTab();
@@ -1366,12 +1417,197 @@ function onTab(tab) {
     }
     return;
   }
-  navDir = tab > cur ? 1 : -1;
+  openTab(tab, tab > cur ? 1 : -1);
+}
+
+function openTab(tab, dir) {
+  navDir = dir;
   navKeepBar = screen === FEED && (tab === 1 || tab === 2);
   if (tab === 0) showHome();
   else if (tab === 1) showFeed(READ, -1);
   else if (tab === 2) showFeed(SHUFFLE, -1);
   else { browseReturn = screen === FEED ? FEED : HOME; showBooks(); }
+}
+
+// ---------------------------------------------------------------- swiping between tabs
+
+const SWIPE_DISTANCE = .3; // of the width, when let go without a flick
+const SWIPE_FLING = 250; // dp per second
+
+function startSwipe(dir) {
+  finishSwipe();
+  if (outgoing) { outgoing.remove(); outgoing = null; } // a screen was still sliding: straight to where it was going
+  for (const v of [current.view, current.bar]) if (v) for (const a of v.getAnimations()) a.cancel();
+  const from = currentTab(), back = dir < 0 && (screen === SAVED || (screen === FEED && feedMode === MY_SAVED));
+  const s = {
+    dir, from, back, // from Saved verses and its feed there's no tab to the left: a step back
+    real: back || (from + dir >= 0 && from + dir < 4), // false at the ends, where there is nothing to swipe to
+    old: current, oldFeed: feed, fresh: null, keepBar: false, arriving: null, committed: false, x: 0, settle: null,
+    // How everything was, for putting it back
+    vars: [screen, shownScreen, feedMode, browseBook, browseReturn, savedOrder, savedTop, savedScroll, homeScroll, homeShuffle, gear, feedWidth],
+    started: prefs.get('read_pos', -1) >= 0,
+  };
+  if (s.oldFeed) s.oldFeed.drop();
+  swipe = s;
+  if (!s.real) return;
+  background.hold();
+  if (!back) openTab(from + dir, dir);
+  else {
+    navDir = dir;
+    if (screen === FEED) showSaved(); else showHome();
+  }
+}
+
+/** The next screen's views are in place (called by runTransition while swiping). */
+function placeSwipe() {
+  swipe.keepBar = navKeepBar;
+  navDir = 1; navKeepBar = false; navVertical = false;
+  swipe.fresh = current;
+  layoutSwipe();
+}
+
+function moveSwipe(dx) {
+  const s = swipe, w = root.clientWidth;
+  if (!s || s.settle) return;
+  if (s.real) s.x = s.dir > 0 ? Math.max(-w, Math.min(0, dx)) : Math.max(0, Math.min(w, dx));
+  else { // rubber band: pulls less and less
+    const d = s.dir > 0 ? Math.min(0, dx) : Math.max(0, dx);
+    s.x = Math.sign(d) * w * .22 * (1 - 1 / (1 + Math.abs(d) / w * 1.6));
+  }
+  layoutSwipe();
+}
+
+const scrimOf = (c) => c && c.view.querySelector(':scope > .scrim');
+
+function layoutSwipe() {
+  const s = swipe, w = root.clientWidth, p = w > 0 ? Math.min(1, Math.abs(s.x) / w) : 0;
+  const stays = s.keepBar && s.old.bar && s.fresh.bar; // between two feeds the counter stays put and changes halfway
+  const shift = (v, x) => { v.style.transform = x ? 'translateX(' + x + 'px)' : ''; };
+  const put = (c, x, shown, alpha) => {
+    if (!c) return;
+    shift(c.view, x);
+    const fade = scrimOf(c); // the status bar's fade doesn't slide: its edge would show
+    if (fade) { shift(fade, -x); fade.style.opacity = alpha; }
+    if (!c.bar) return;
+    shift(c.bar, stays ? 0 : x);
+    c.bar.style.visibility = !stays || shown ? '' : 'hidden';
+  };
+  const both = scrimOf(s.old) && scrimOf(s.fresh);
+  put(s.old, s.x, p <= .5, both || !s.real ? 1 : 1 - p);
+  put(s.fresh, s.x + s.dir * w, p > .5, both ? 0 : p);
+  if (!s.real) return;
+  if (s.arriving) applyReveal(s.arriving, p);
+  background.drag(p);
+  if (s.back || s.settle) return;
+  const cell = navEl.clientWidth / 4;
+  for (const a of nav.ind.getAnimations()) a.cancel();
+  shift(nav.ind, cell * (s.from + s.dir * p) + (cell - 32) / 2);
+}
+
+function endSwipe(vx, canceled) {
+  const s = swipe;
+  if (!s || s.settle) return;
+  const w = root.clientWidth, p = w > 0 ? Math.abs(s.x) / w : 0;
+  let go = p > SWIPE_DISTANCE, speed = 0;
+  if (Math.abs(vx) > SWIPE_FLING) { // a flick onward, or back again
+    go = (vx < 0) === (s.dir > 0) && p > 0;
+    speed = Math.abs(vx);
+  }
+  s.committed = go && s.real && !canceled;
+  const from = s.x, to = s.committed ? -s.dir * w : 0, dist = Math.abs(to - from);
+  if (s.committed) {
+    if (navigator.vibrate) { try { navigator.vibrate(8); } catch (e) { /* not allowed here */ } }
+    updateNavBar();
+  } else if (s.real) placeIndicator(true);
+  const ms = speed && s.committed ? 3 * dist / speed * 1000 : 160 + 120 * (w > 0 ? dist / w : 0);
+  s.settle = tween(transitionsOn() ? Math.max(130, Math.min(280, ms)) : 1, decel(1.5),
+    (t) => { s.x = from + (to - from) * t; layoutSwipe(); }, () => swipeDone(s));
+}
+
+function swipeDone(s) {
+  if (swipe !== s) return;
+  if (s.settle) s.settle.cancel();
+  s.x = s.committed ? -s.dir * root.clientWidth : 0;
+  layoutSwipe();
+  swipe = null;
+  const stays = s.committed ? s.fresh : s.old, goes = s.committed ? s.old : s.fresh;
+  if (goes) { goes.view.remove(); if (goes.bar) goes.bar.remove(); }
+  for (const v of [stays.view, stays.bar, scrimOf(stays)]) if (v) { v.style.transform = v.style.visibility = v.style.opacity = ''; }
+  if (!s.real) return;
+  if (s.committed) {
+    if (s.oldFeed) s.oldFeed.destroy();
+    if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    saveScreen();
+  } else {
+    if (feed) feed.destroy();
+    feed = s.oldFeed;
+    current = s.old;
+    [screen, shownScreen, feedMode, browseBook, browseReturn, savedOrder, savedTop, savedScroll, homeScroll, homeShuffle, gear, feedWidth] = s.vars;
+    // Looking at Read without going there isn't starting to read.
+    if (!s.started) prefs.put({ read_pos: undefined, read_part: undefined });
+  }
+  background.release(s.committed);
+}
+
+/** Ends a swipe at once: to where it was going, or back if the finger was still down. */
+function finishSwipe() {
+  const s = swipe;
+  if (!s || (s.real && !s.fresh)) return; // none, or it's being built right now
+  if (s.settle) s.settle.end();
+  else {
+    swipeDone(s);
+    placeIndicator(true);
+  }
+}
+
+/** Spots sideways drags across the screens; ones that start out up or down are left to what's underneath. */
+function watchSwipes() {
+  let id = null, downX = 0, downY = 0, startX = 0, dragging = false, samples = [];
+  const typing = (t) => t.tagName === 'INPUT' && t === document.activeElement; // dragging there moves its cursor
+  root.addEventListener('pointerdown', (e) => {
+    if (id !== null && !e.isPrimary) { // two fingers are something else
+      if (dragging) e.stopPropagation(); else id = null;
+      return;
+    }
+    id = null;
+    dragging = false;
+    finishSwipe();
+    if (e.button || !e.isPrimary || !bible || screen === LOADING || settings || cover || typing(e.target)) return;
+    id = e.pointerId;
+    downX = e.clientX; downY = e.clientY;
+    samples = [{ t: e.timeStamp, x: e.clientX }];
+  }, true);
+  root.addEventListener('pointermove', (e) => {
+    if (e.pointerId !== id) return;
+    const dx = e.clientX - downX, dy = e.clientY - downY, list = e.getCoalescedEvents ? e.getCoalescedEvents() : [];
+    for (const c of list.length ? list : [e]) samples.push({ t: c.timeStamp, x: c.clientX });
+    if (samples.length > 60) samples.splice(0, samples.length - 40);
+    if (!dragging) {
+      if (Math.abs(dx) <= 8 || Math.abs(dx) <= 1.3 * Math.abs(dy)) {
+        if (Math.abs(dy) > 8) id = null;
+        return;
+      }
+      dragging = true;
+      busyUntil = Infinity; // no taps from this touch
+      startX = downX + Math.sign(dx) * 8; // from here, so the screen doesn't jump
+      try { root.setPointerCapture(id); } catch (x) { /* pointer already gone */ }
+      startSwipe(dx < 0 ? 1 : -1);
+    }
+    moveSwipe(e.clientX - startX);
+  }, true);
+  const end = (e) => {
+    if (e.pointerId !== id) return;
+    id = null;
+    if (!dragging) return;
+    dragging = false;
+    suppressClick();
+    const last = samples[samples.length - 1], s = samples.filter((q) => last.t - q.t <= 100), dt = last.t - s[0].t;
+    endSwipe(dt > 0 && e.timeStamp - last.t <= 60 ? (last.x - s[0].x) / dt * 1000 : 0, e.type !== 'pointerup');
+  };
+  root.addEventListener('pointerup', end, true);
+  root.addEventListener('pointercancel', end, true);
+  // Keeps the browser from turning a swipe that drifts up or down into a scroll.
+  root.addEventListener('touchmove', (e) => { if (dragging && e.cancelable) e.preventDefault(); }, { passive: false });
 }
 
 function updateNavBar() {
@@ -1438,6 +1674,7 @@ function grid(labels, cols, fn) {
 }
 
 function showBooks() {
+  finishSwipe();
   screen = BOOKS;
   const col = browseScaffold('Books', null);
   const input = document.createElement('input');
@@ -1556,6 +1793,7 @@ function openBook(b) {
 }
 
 function showChapters(b) {
+  finishSwipe();
   screen = CHAPTERS;
   browseBook = b;
   const col = browseScaffold(NAMES[b], 'Choose a chapter');
@@ -1563,6 +1801,7 @@ function showChapters(b) {
 }
 
 function showVerses(b, ch) {
+  finishSwipe();
   screen = VERSES;
   browseBook = b;
   prefs.put({ browse_verses_book: b, browse_verses_chapter: ch });
@@ -1582,6 +1821,7 @@ const savedIndexes = () => likes.newestFirst().map((k) => likes.indexIn(bible, k
 
 /** The list of liked verses, newest first, with export and import. Rows are added as you scroll. */
 function showSaved() {
+  finishSwipe();
   screen = SAVED;
   clearScreen();
   const ids = likes.newestFirst(), n = ids.length, times = new Map(ids.map((k) => [k, likes.time(k)]));
@@ -1697,6 +1937,7 @@ function finishImport(json) {
   if (!r) { toast('That isn\u2019t a Verse Feed saved-verses file'); return; }
   toast(!r[0] ? (r[1] ? 'Already saved: ' + verses(r[1]) : 'No verses in that file')
     : 'Added ' + verses(r[0]) + (r[1] ? ', ' + r[1] + ' already saved' : ''));
+  finishSwipe();
   if (r[0] && screen === SAVED) {
     navDir = 0; // crossfade to the longer list
     savedTop = -1;
@@ -1894,6 +2135,7 @@ async function switchTranslation(target) {
 }
 
 function refreshScreen() {
+  finishSwipe();
   if (screen === FEED) showFeed(feedMode, -1);
   else if (screen === BOOKS || screen === VERSES) showBooks();
   else if (screen === SAVED) showSaved();
@@ -1973,6 +2215,7 @@ function applyTheme() {
 // ---------------------------------------------------------------- back button
 
 function handleBack() {
+  finishSwipe();
   if (!bible) return;
   if (settings) { closeSettings(); return; }
   navDir = -1;
@@ -2043,6 +2286,7 @@ function watchKeyboard() {
 function watchSize() {
   new ResizeObserver(() => {
     background.resize();
+    finishSwipe();
     if (screen === FEED && bible && root.clientWidth > 0 && Math.abs(root.getBoundingClientRect().width - feedWidth) > .01) {
       navDir = NAV_NONE;
       showFeed(feedMode, -1);
@@ -2079,6 +2323,7 @@ function boot() {
   applyTheme();
   watchKeyboard();
   watchSize();
+  watchSwipes();
   document.addEventListener('contextmenu', (e) => { if (e.target.tagName !== 'INPUT') e.preventDefault(); });
   document.addEventListener('gesturestart', (e) => e.preventDefault());
   load();
