@@ -17,6 +17,7 @@ final class Backdrop: NSObject, ObservableObject {
 
     /// Called while swiping the feed: blend from one verse's palette toward the next by `t`.
     func update(from: PalettePair, to: PalettePair, t: Double, travel: Double) {
+        if held { return } // a sideways swipe has the colours
         lastTravel = travel
         self.travel = travelBase + travel
         if link != nil {
@@ -34,6 +35,10 @@ final class Backdrop: NSObject, ObservableObject {
 
     /// Smoothly shifts the Colorful gradient to another palette (e.g. moving between screens).
     func animate(to p: PalettePair) {
+        if held {
+            heldTo = p
+            return
+        }
         guard p != palette else { return }
         stopBlend()
         if UIAccessibility.isReduceMotionEnabled {
@@ -47,6 +52,43 @@ final class Backdrop: NSObject, ObservableObject {
         l.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
         l.add(to: .main, forMode: .common)
         link = l
+    }
+
+    // A sideways swipe between screens: the colours follow the finger to the next screen's palette.
+    private var held = false
+    private var heldFrom = Palettes.all[0]
+    private var heldBack = Palettes.all[0]
+    private var heldTo: PalettePair?
+    private var heldBase: Double = 0
+    private var heldTravel: Double = 0
+
+    func hold() {
+        heldBack = link != nil ? blendTo : palette
+        stopBlend()
+        heldFrom = palette
+        heldTo = nil
+        heldBase = travelBase
+        heldTravel = lastTravel
+        held = true
+    }
+
+    /// `t` = how far the swipe has got, 0 to 1.
+    func drag(_ t: Double) {
+        if held, let to = heldTo { palette = heldFrom.mix(to, t) }
+    }
+
+    /// The swipe is over: on to the new screen's colours, or back to what there was.
+    func release(_ there: Bool) {
+        guard held else { return }
+        held = false
+        if !there {
+            travelBase = heldBase
+            lastTravel = heldTravel
+            travel = travelBase + lastTravel
+            animate(to: heldBack)
+        } else if let to = heldTo {
+            animate(to: to)
+        }
     }
 
     @objc private func step() {

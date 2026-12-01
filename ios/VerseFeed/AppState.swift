@@ -48,7 +48,19 @@ final class AppState: ObservableObject {
     @Published var homeScrollToTop = 0 // bumped when Home is tapped while already on Home
     @Published var counterVerse: Int? // the feed's "verse x/N"; lives outside the sliding screens
     @Published var toast: String? // a short message above the bottom bar
-    private var browseReturn: Screen = .home // where Books' back arrow goes
+    var browseReturn: Screen = .home // where Books' back arrow goes
+
+    // A sideways swipe under way (see Swipe.swift)
+    let drag = SwipeDrag()
+    @Published var beside: ScreenLayer? // the screen being swiped in, or out
+    @Published var side: CGFloat = 1 // which side it's on: 1 = right
+    @Published var besideCounter: Int?
+    weak var besideFeed: FeedController? // the feed being swiped in
+    var swipe: SwipeInfo?
+    var swipeLink: CADisplayLink?
+    var swipeFrom: CGFloat = 0
+    var swipeStart: CFTimeInterval = 0
+    var swipeSeconds: Double = 0
 
     let likes = Likes(defaults: .standard)
     var savedOrder: [Int] = [] // the liked verses as indexes into this translation, newest first
@@ -138,6 +150,7 @@ final class AppState: ObservableObject {
     /// Changes screen with a push: the new screen slides fully in from `edge` while the old one
     /// slides fully out the other side, so the see-through screens never overlap.
     func go(_ s: Screen, from edge: Edge) {
+        finishSwipe()
         pushEdge = edge
         DispatchQueue.main.async {
             withAnimation(AppState.slide) {
@@ -151,6 +164,7 @@ final class AppState: ObservableObject {
 
     func selectTab(_ tab: Int) {
         guard bible != nil else { return }
+        finishSwipe()
         if settingsOpen { closeSettings() }
         let cur = screen.tab
         if tab == cur {
@@ -163,17 +177,27 @@ final class AppState: ObservableObject {
             return
         }
         let edge: Edge = tab > cur ? .trailing : .leading
-        switch tab {
-        case 0: go(.home, from: edge)
-        case 1: go(.feed(.read, -1), from: edge)
-        case 2: go(.feed(.shuffle, -1), from: edge)
-        default:
-            if case .feed(let m, _) = screen { browseReturn = .feed(m, -1) } else { browseReturn = .home }
-            go(.books, from: edge)
-        }
+        if tab == 3 { browseReturn = booksReturn }
+        go(tabScreen(tab), from: edge)
+    }
+
+    func tabScreen(_ tab: Int) -> Screen {
+        [.home, .feed(.read, -1), .feed(.shuffle, -1), .books][tab]
+    }
+
+    /// Where Books' back arrow goes if it's opened from here.
+    var booksReturn: Screen {
+        if case .feed(let m, _) = screen { return .feed(m, -1) }
+        return .home
+    }
+
+    /// The verse a feed shows, for the counter at the top.
+    func feedShows(_ verse: Int, layer: UUID) {
+        if layer == screenID { counterVerse = verse } else if layer == beside?.id { besideCounter = verse }
     }
 
     func back() {
+        finishSwipe()
         if settingsOpen { closeSettings(); return }
         switch screen {
         case .feed(let m, _):
@@ -320,6 +344,7 @@ final class AppState: ObservableObject {
     /// background and the glass bar black for a moment.
     func setTheme(_ t: ThemeStyle) {
         guard t != theme else { return }
+        finishSwipe()
         defaults.set(t.rawValue, forKey: "bg_style")
         let cover = coverScreen()
         var tx = Transaction()
@@ -346,6 +371,7 @@ final class AppState: ObservableObject {
             let wait = max(0, 0.32 - (CACurrentMediaTime() - tapped))
             DispatchQueue.main.asyncAfter(deadline: .now() + wait) {
                 guard gen == self.translationGen else { return }
+                self.finishSwipe()
                 if let p = readPos {
                     self.defaults.set(nb.indexAtOrAfter(old.book[p], old.chapter[p], old.verse[p]), forKey: "read_pos")
                 }

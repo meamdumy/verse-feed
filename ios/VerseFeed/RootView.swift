@@ -24,25 +24,19 @@ struct RootView: View {
                 // drops leaving views to the back). Not clipped: that would follow the safe area and
                 // slice pages off under the status bar; the window already clips the sliding screens.
                 ZStack {
-                    screen(bible)
-                        .id(app.screenID)
-                        .transition(.strip(from: app.pushEdge))
+                    ForEach(layers) { l in
+                        screen(bible, l)
+                            .modifier(Slide(drag: app.drag, at: l.id == app.screenID ? 0 : app.side))
+                            .transition(.strip(from: app.pushEdge))
+                    }
                 }
 
-                if !app.screen.isFeed { StatusFade(light: app.theme.isLight) }
+                StatusFadeLayer(drag: app.drag)
 
                 // The feed's verse counter sits outside the sliding screens, so it stays put when
                 // you switch between Read, Shuffle and today's verse.
-                if let v = app.counterVerse, app.screen.isFeed {
-                    VStack {
-                        VerseCounter(bible: bible, verseIndex: v, colors: app.feed, light: app.theme.isLight)
-                            .padding(.top, 6)
-                        Spacer()
-                    }
-                    .transition(.strip(from: app.pushEdge))
-                    .allowsHitTesting(false)
+                CounterLayer(drag: app.drag, bible: bible)
                     .zIndex(0.5) // also while it slides away
-                }
             } else {
                 ProgressView().tint(app.ui.text)
             }
@@ -95,15 +89,21 @@ struct RootView: View {
                 }
             }
         }
+        .background(SwipeCatcher(app: app))
         .preferredColorScheme(app.theme.isLight ? .light : .dark)
     }
 
-    @ViewBuilder private func screen(_ bible: Bible) -> some View {
-        switch app.screen {
+    /// The current screen and, during a sideways swipe, the one beside it.
+    private var layers: [ScreenLayer] {
+        [ScreenLayer(id: app.screenID, screen: app.screen)] + (app.beside.map { [$0] } ?? [])
+    }
+
+    @ViewBuilder private func screen(_ bible: Bible, _ layer: ScreenLayer) -> some View {
+        switch layer.screen {
         case .home:
             HomeScreen(likes: app.likes, bible: bible)
         case .feed(let mode, let start):
-            FeedScreen(app: app, bible: bible, mode: mode, start: start)
+            FeedScreen(app: app, bible: bible, mode: mode, start: start, layer: layer.id)
         case .books:
             BooksScreen(bible: bible)
         case .chapters(let b):
@@ -132,7 +132,6 @@ extension AnyTransition {
 /// to the active tab and its icon pops.
 struct BottomBar: View {
     @EnvironmentObject var app: AppState
-    @Namespace private var ns
 
     /// Height the bar takes above the home indicator; screens keep their content clear of it.
     static let contentInset: CGFloat = 70
@@ -148,17 +147,8 @@ struct BottomBar: View {
             ForEach(0..<4, id: \.self) { i in
                 Button { app.selectTab(i) } label: {
                     VStack(spacing: 0) {
-                        ZStack {
-                            if i == active {
-                                Capsule()
-                                    .fill(Accent.gradient)
-                                    .frame(width: 32, height: 4)
-                                    .matchedGeometryEffect(id: "indicator", in: ns)
-                            } else {
-                                Color.clear.frame(width: 32, height: 4)
-                            }
-                        }
-                        .padding(.bottom, 9)
+                        Color.clear.frame(width: 32, height: 4)
+                            .padding(.bottom, 9)
                         Image(systemName: icons[i])
                             .font(.system(size: 30, weight: .semibold))
                             .foregroundStyle(i == active ? c.text : c.subtext)
@@ -172,8 +162,10 @@ struct BottomBar: View {
                 }
                 .buttonStyle(BounceStyle())
                 .accessibilityLabel(names[i])
+                .accessibilityAddTraits(i == active ? .isSelected : [])
             }
         }
+        .overlay(alignment: .top) { TabIndicator(drag: app.drag).padding(.top, 4) }
         .animation(.spring(response: 0.32, dampingFraction: 0.62), value: active)
         .background {
             // Frosted glass: blurs whatever passes behind it, under a light tint.
@@ -193,7 +185,7 @@ struct SettingsOverlay: View {
 
     var body: some View {
         let c = app.ui
-        ZStack(alignment: .topTrailing) {
+        ZStack(alignment: .top) {
             Color.black.opacity(0.4)
                 .ignoresSafeArea()
                 .onTapGesture { app.closeSettings() }
@@ -235,13 +227,14 @@ struct SettingsOverlay: View {
             }
             .onAppear { shown = true }
             .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
-            .frame(width: min(360, UIScreen.main.bounds.width - 24))
+            .frame(width: min(360, UIScreen.main.bounds.width - 32))
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(c.stroke, lineWidth: 1))
             .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
-            .padding(.top, 62)
-            .padding(.trailing, 12)
-            .transition(.scale(scale: 0.55, anchor: .topTrailing).combined(with: .opacity))
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("SettingsCard")
+            .padding(.top, 90) // below the title and the gear
+            .transition(.scale(scale: 0.55, anchor: UnitPoint(x: 0.92, y: 0)).combined(with: .opacity))
         }
     }
 
