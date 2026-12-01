@@ -55,6 +55,7 @@ final class SwipeTests: XCTestCase {
             on.append(t)
         }
         if verseRef != "?" { on.append("feed") }
+        if on.first == "Verse Feed" { on.removeAll { $0 == "Saved verses" } } // Home has a row by that name
         if on == ["Verse Feed"] || on == ["Books"] { return tab + (on[0] == "Books" ? ": Books" : "") }
         return tab + ": " + on.joined(separator: "+")
     }
@@ -93,12 +94,12 @@ final class SwipeTests: XCTestCase {
         flick(1, y: y); XCTAssertEqual(place, "Read: feed", "a swipe starting on a row"); flick(-1)
         row.tap(); pause(1.5); XCTAssertEqual(place, "Home: Saved verses", "a tap opens it"); app.buttons["Home"].firstMatch.tap(); pause(1.5)
         app.buttons["Go to"].firstMatch.tap(); pause(1.5)
-        app.windows.firstMatch.swipeUp(velocity: .slow); pause(1.5)
+        point(0.5, 0.7).press(forDuration: 0.02, thenDragTo: point(0.5, 0.55), withVelocity: 300, thenHoldForDuration: 0.4); pause(1.5)
         let job = app.buttons["Job"].firstMatch, at = job.frame.minY
         drag(0.2, 0.36, y: 0.4); XCTAssertEqual(job.frame.minY, at, accuracy: 2, "the list keeps its place"); shot("books-kept")
         flick(-1, y: 0.5); XCTAssertEqual(place, "Shuffle: feed", "a swipe starting on a tile"); flick(1)
         XCTAssertEqual(place, "Go to: Books")
-        app.buttons["Exodus"].firstMatch.tap(); pause(1.5); XCTAssertEqual(place, "Go to: Choose a chapter")
+        app.buttons["Exodus"].firstMatch.tap(); pause(1.5); XCTAssertEqual(place, "Go to: Choose a chapter"); shot("chapters")
         drag(0.01, 0.6); XCTAssertEqual(place, "Go to: Books", "from the edge: back")
         app.buttons["Exodus"].firstMatch.tap(); pause(1.5)
         app.buttons["3"].firstMatch.tap(); pause(1.5); XCTAssertEqual(place, "Go to: Choose a verse to start scrolling from")
@@ -126,7 +127,7 @@ final class SwipeTests: XCTestCase {
         button("Saved verses").tap(); pause(1.5)
         button("Genesis 1:9").tap(); pause(2); XCTAssertEqual(place, "Home: feed"); XCTAssertEqual(verseRef, "GENESIS 1:9")
         drag(0.01, 0.2); XCTAssertEqual(verseRef, "GENESIS 1:9", "a short drag stays"); shot("saved-feed-short")
-        app.windows.firstMatch.swipeUp(velocity: .fast); pause(1); XCTAssertNotEqual(verseRef, "GENESIS 1:9", "and it still swipes")
+        app.windows.firstMatch.swipeUp(velocity: .fast); pause(1); XCTAssertNotEqual(verseRef, "GENESIS 1:9", "and it still swipes"); XCTAssertNotEqual(verseRef, "?")
         drag(0.01, 0.6); XCTAssertEqual(place, "Home: Saved verses", "from the edge: the list"); shot("saved-list")
         XCTAssertTrue(app.staticTexts["5 verses"].exists)
         button("Genesis 1:9").tap(); pause(2); XCTAssertEqual(verseRef, "GENESIS 1:9", "rows open the right verse"); drag(0.01, 0.6)

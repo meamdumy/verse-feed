@@ -249,6 +249,7 @@ struct SwipeCatcher: UIViewRepresentable {
         private let pan = UIPanGestureRecognizer()
         private var start = CGPoint.zero // where the finger came down
         private var origin: CGFloat = 0 // the drag's distance when it was recognized
+        private var movedAt: CFTimeInterval = 0
         private static let edge: CGFloat = 28
 
         init(app: AppState) {
@@ -273,12 +274,16 @@ struct SwipeCatcher: UIViewRepresentable {
             switch g.state {
             case .began:
                 origin = x
+                movedAt = CACurrentMediaTime()
                 app.beginSwipe(dir: g.velocity(in: window).x < 0 ? 1 : -1, edge: start.x < CatcherView.edge)
             case .changed:
+                movedAt = CACurrentMediaTime()
                 app.moveSwipe(x - origin)
             case .ended:
                 app.moveSwipe(x - origin)
-                app.endSwipe(velocity: g.velocity(in: window).x, canceled: false)
+                // A finger that has come to rest isn't flicking (UIKit still reports its last speed).
+                let resting = CACurrentMediaTime() - movedAt > 0.1
+                app.endSwipe(velocity: resting ? 0 : g.velocity(in: window).x, canceled: false)
             case .cancelled, .failed:
                 app.endSwipe(velocity: 0, canceled: true)
             default:
