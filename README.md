@@ -69,6 +69,15 @@ Sideloadly again with the same `.ipa` to renew it; your place and settings are k
 Apple ID can have up to 3 sideloaded apps at a time. A paid Apple Developer account signs it
 for a year. [AltStore](https://altstore.io) works too, and can renew the app over Wi-Fi.
 
+## Gestures
+- **Swipe up or down** in a feed for the next or last verse.
+- **Swipe left or right** to move between Home, Read, Shuffle and Go to. The screens follow your
+  finger, and letting go early puts you back.
+- **Double-tap** a verse to save it.
+- **Saved verses:** swipe right to go back (to the list, then Home).
+- **iPhone:** swiping in from the left edge also goes back from chapters and verses. On Android, the
+  phone's own back gesture does that.
+
 ## How the algorithm works
 Shuffle learns from the verses you like. It all happens on your device: no account, nothing sent
 anywhere, and no AI running in the app.
@@ -133,6 +142,7 @@ The iOS app is a native SwiftUI version in `ios/`, with its Xcode project descri
 - `src/com/versefeed/Bible.java`: loads a translation and handles lookups and verse-text search.
 - `src/com/versefeed/RefSearch.java`: turns typed references ("jn 3:16") into results.
 - `src/com/versefeed/VersePager.java`: the full-screen vertical swipe pager.
+- `src/com/versefeed/SwipeFrame.java`: spots sideways swipes between the tabs.
 - `src/com/versefeed/PullScroll.java`: the home page's swipe-past-the-bottom gesture.
 - `src/com/versefeed/Paginator.java`: splits long verses into 6-line pages.
 - `src/com/versefeed/WordReveal.java`: the word-by-word fade-in.
@@ -143,7 +153,7 @@ The iOS app is a native SwiftUI version in `ios/`, with its Xcode project descri
   and every fifth verse stays random.
 - `src/com/versefeed/HeartDrawable.java`, `BlurBar.java`: the heart, and the frosted bottom bar.
 - `src/com/versefeed/MainActivity.java`: home, feed, browse and search screens, transitions.
-- `ios/VerseFeed/`: the iPhone app (SwiftUI). `Feed.swift` is the swipe pager (a port of
+- `ios/VerseFeed/`: the iPhone app (SwiftUI). `Swipe.swift` is swiping between tabs, `Feed.swift` is the swipe pager (a port of
   `VersePager`), `AppState.swift` holds navigation and settings, `Background.swift` the
   backdrops, and `Bible.swift`, `RefSearch.swift`, `Paginator.swift` and `Likes.swift` match their
   Java counterparts.
