@@ -162,7 +162,7 @@ final class LikesTests: XCTestCase {
         XCTAssertFalse(button(containing: "Read in context").exists)
         app.buttons["Shuffle"].firstMatch.tap(); pause(2)
         XCTAssertEqual(verseRef, here, "Shuffle is where it was")
-        app.windows.firstMatch.swipeDown(velocity: .fast); pause(1.2)
+        for _ in 0..<4 where verseRef == here { app.windows.firstMatch.swipeDown(velocity: .fast); pause(1.2) } // a long verse has more than one page
         XCTAssertNotEqual(verseRef, here, "swiping back works")
         point(0.4, 0.45).doubleTap(); pause(1.2)
         XCTAssertGreaterThan(liked, 0, "double tap likes in Shuffle"); shot("shuffle-like")

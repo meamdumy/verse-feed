@@ -446,7 +446,10 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
             let y = CGFloat(k - 1) * h + drag
             pc.view.center = CGPoint(x: view.bounds.midX, y: view.bounds.midY + y)
             let o = Double(y / h)
-            if !(k == 1 && introLink != nil) { pc.model.progress = 1 - min(1, abs(o)) }
+            if !(k == 1 && (introLink != nil || arriving)) {
+                let p = 1 - min(1, abs(o))
+                if pc.model.progress != p { pc.model.progress = p } // pages that don't change aren't redrawn
+            }
         }
         guard active, let cur = keys[1] else { return }
         let off = Double(-drag / h)
@@ -579,9 +582,22 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
 
     // MARK: intro
 
+    /// Being swiped in from the side: the first page appears as it comes.
+    private(set) var arriving = false
+
+    func startArriving() {
+        arriving = !UIAccessibility.isReduceMotionEnabled
+    }
+
+    func arrive(_ t: Double) {
+        guard arriving else { return }
+        pages[1]?.model.progress = t
+        if t >= 1 { arriving = false }
+    }
+
     /// When the feed opens, the first page arrives: box, then words, then buttons (0.55 s).
     private func playIntro() {
-        guard introLink == nil, !UIAccessibility.isReduceMotionEnabled,
+        guard introLink == nil, !arriving, !UIAccessibility.isReduceMotionEnabled,
               let pc = pages[1], pc.model.progress < 1 else { return }
         introStart = CACurrentMediaTime()
         let link = CADisplayLink(target: self, selector: #selector(introStep))
@@ -613,10 +629,13 @@ struct FeedPager: UIViewControllerRepresentable {
     let onPageChanged: (Int) -> Void
     let onShare: (Int) -> Void
     let onContext: (Int) -> Void
+    let onMake: (FeedController) -> Void
 
     func makeUIViewController(context: Context) -> FeedController {
-        FeedController(source: session.source, startKey: session.startKey, colors: colors, bottomInset: bottomInset,
+        let vc = FeedController(source: session.source, startKey: session.startKey, colors: colors, bottomInset: bottomInset,
                        backdrop: backdrop, likes: likes, light: light, onLikes: onLikes, onPageChanged: onPageChanged, onShare: onShare, onContext: onContext)
+        onMake(vc)
+        return vc
     }
 
     func updateUIViewController(_ vc: FeedController, context: Context) {}
@@ -632,9 +651,11 @@ struct FeedScreen: View {
     @EnvironmentObject var app: AppState
     @StateObject private var session: FeedSession
     private let mode: FeedMode
+    private let layer: UUID
 
-    init(app: AppState, bible: Bible, mode: FeedMode, start: Int) {
+    init(app: AppState, bible: Bible, mode: FeedMode, start: Int, layer: UUID) {
         self.mode = mode
+        self.layer = layer
         // Text width inside the verse box: screen minus the box's margins (18) and padding (22).
         let width = UIScreen.main.bounds.width - 2 * 18 - 2 * 22
         _session = StateObject(wrappedValue: FeedSession(app: app, bible: bible, mode: mode, start: start, textWidth: width))
@@ -654,17 +675,22 @@ struct FeedScreen: View {
                           app.saveShuffle(session.source.bible, FeedSource.seq(key))
                       }
                       session.counterVerse = session.source.verse(key)
-                      app.counterVerse = session.counterVerse
+                      app.feedShows(session.counterVerse, layer: layer)
                   },
                   onShare: { app.share($0) },
-                  onContext: { v in app.go(.feed(.read, v), from: mode == .saved ? .trailing : .leading) })
+                  onContext: { v in app.go(.feed(.read, v), from: mode == .saved ? .trailing : .leading) },
+                  onMake: { vc in
+                      guard layer == app.beside?.id else { return }
+                      vc.startArriving()
+                      app.besideFeed = vc
+                  })
             .ignoresSafeArea()
             .onAppear {
-                if app.counterVerse == nil {
+                if layer == app.screenID, app.counterVerse == nil {
                     // Arriving from another tab: the counter slides in with the feed.
                     withAnimation(AppState.slide) { app.counterVerse = session.counterVerse }
                 } else {
-                    app.counterVerse = session.counterVerse // feed to feed: it stays put
+                    app.feedShows(session.counterVerse, layer: layer) // feed to feed: it stays put
                 }
             }
     }

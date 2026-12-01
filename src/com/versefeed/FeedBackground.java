@@ -66,6 +66,7 @@ final class FeedBackground extends View {
      * measured from the start of the current feed (see {@link #startSegment}).
      */
     void update(int[] from, int[] to, float t, float travel) {
+        if (held) return; // a sideways swipe has the colours
         lastTravel = travel;
         this.travel = travelBase + travel;
         boolean blending = blend != null && blend.isRunning();
@@ -91,7 +92,12 @@ final class FeedBackground extends View {
     /** Smoothly shifts the Colorful gradient to another palette (e.g. moving between screens). */
     void animateTo(int[] palette) {
         if (style != STYLE_COLOR) return;
+        if (held) {
+            heldTo = palette;
+            return;
+        }
         final int a0 = colorA, b0 = colorB, a1 = palette[0], b1 = palette[1];
+        blendTo = palette;
         if (a0 == a1 && b0 == b1) return;
         if (blend != null) blend.cancel();
         if (!ValueAnimator.areAnimatorsEnabled()) {
@@ -111,6 +117,44 @@ final class FeedBackground extends View {
             invalidate();
         });
         blend.start();
+    }
+
+    // A sideways swipe between screens: the colours follow the finger to the next screen's palette.
+    private boolean held;
+    private int[] heldFrom, heldTo, blendTo;
+    private float heldBase, heldTravel;
+
+    void hold() {
+        boolean blending = blend != null && blend.isRunning();
+        heldBase = travelBase;
+        heldTravel = lastTravel;
+        if (blending) blend.cancel();
+        heldFrom = new int[]{colorA, colorB};
+        if (!blending) blendTo = heldFrom;
+        heldTo = null;
+        held = true;
+    }
+
+    /** {@code t} = how far the swipe has got, 0..1. */
+    void drag(float t) {
+        if (!held || heldTo == null || style != STYLE_COLOR) return;
+        colorA = lerp(heldFrom[0], heldTo[0], t);
+        colorB = lerp(heldFrom[1], heldTo[1], t);
+        buildFill();
+        invalidate();
+    }
+
+    /** The swipe is over: on to the new screen's colours, or back to what there was. */
+    void release(boolean there) {
+        if (!held) return;
+        held = false;
+        if (!there) {
+            travelBase = heldBase;
+            lastTravel = heldTravel;
+            travel = travelBase + lastTravel;
+        }
+        int[] to = there ? heldTo : blendTo;
+        if (to != null) animateTo(to);
     }
 
     @Override

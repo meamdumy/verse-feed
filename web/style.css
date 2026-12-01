@@ -63,7 +63,7 @@ body { font-family: var(--sans); color: var(--text); -webkit-text-size-adjust: 1
 .line { white-space: pre; }
 .cut { white-space: pre; overflow: hidden; text-overflow: ellipsis; }
 
-.scroll { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: none;
+.scroll { position: absolute; inset: 0; overflow-x: hidden; overflow-y: auto; overscroll-behavior: none; touch-action: pan-y pinch-zoom;
   scrollbar-width: none; -webkit-overflow-scrolling: touch; }
 .scroll::-webkit-scrollbar { display: none; }
 .col { display: flex; flex-direction: column; min-height: 100%; }

@@ -27,6 +27,14 @@ final class AnimationTour: XCTestCase {
         step(name) // logged as the finger lifts
     }
 
+    private func sideways(_ name: String, _ from: CGFloat, _ to: CGFloat, velocity: XCUIGestureVelocity, hold: TimeInterval) {
+        let w = app.windows.firstMatch
+        w.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.45))
+            .press(forDuration: 0.05, thenDragTo: w.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.45)),
+                   withVelocity: velocity, thenHoldForDuration: hold)
+        step(name)
+    }
+
     func testTour() {
         continueAfterFailure = true
         app = XCUIApplication()
@@ -72,6 +80,11 @@ final class AnimationTour: XCTestCase {
 
         // Read -> Shuffle: the feed pushes sideways, the counter stays put.
         tap("Shuffle", "tab-shuffle"); pause(2)
+
+        // Sideways swipes: a slow drag to Go to, a flick back, a short drag that goes back.
+        sideways("tab-swipe-slow", 0.9, 0.2, velocity: .slow, hold: 0.1); pause(1.5)
+        sideways("tab-swipe-flick", 0.3, 0.75, velocity: .fast, hold: 0); pause(1.5)
+        sideways("tab-swipe-short", 0.3, 0.5, velocity: .slow, hold: 0.3); pause(1.5)
 
         // Shuffle -> Home.
         tap("Home", "tab-home"); pause(2)
