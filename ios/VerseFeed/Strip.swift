@@ -321,7 +321,7 @@ final class IndicatorView: UIView {
         place(position)
     }
 
-    /// \`tab\` = 0 to 3, or in between.
+    /// `tab` = 0 to 3, or in between.
     func place(_ tab: CGFloat) {
         position = tab
         bar.center = CGPoint(x: bounds.width / 4 * (tab + 0.5), y: 2)

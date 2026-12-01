@@ -4,7 +4,7 @@ name: iOS build
 
 on:
   push:
-    branches: [main, ios-app, swipe-tabs]
+    branches: [main, ios-app]
     paths:
       - "ios/**"
       - "assets/**"
