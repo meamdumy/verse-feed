@@ -4,7 +4,7 @@ name: iOS build
 
 on:
   push:
-    branches: [main, ios-app, algorithm]
+    branches: [main, ios-app, swipe-tabs]
     paths:
       - "ios/**"
       - "assets/**"
@@ -121,10 +121,10 @@ jobs:
           name: VerseFeed-screenshots
           path: ios/shots
 
-  # Likes, the saved list, export and import, tested in the simulator.
+  # Likes, the saved list, export and import, and swiping between tabs, tested in the simulator.
   likes:
     runs-on: macos-15
-    timeout-minutes: 30
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -147,7 +147,7 @@ jobs:
         working-directory: ios
         run: |
           xcodebuild test -project VerseFeed.xcodeproj -scheme VerseFeed -resultBundlePath likes.xcresult \
-            -only-testing:VerseFeedUITests/LikesTests \
+            -only-testing:VerseFeedUITests/LikesTests -only-testing:VerseFeedUITests/SwipeTests \
             -destination "id=$DEVICE" -derivedDataPath simlikes CODE_SIGNING_ALLOWED=NO 2>&1 \
             | tee likes.log | grep -E "Test Case|error:|failed|\*\* TEST" || true
           grep -q "TEST SUCCEEDED" likes.log
