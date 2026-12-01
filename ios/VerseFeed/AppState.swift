@@ -1,5 +1,6 @@
 import SwiftUI
 import UIKit
+import Accelerate
 
 enum FeedMode: Int {
     case read = 0
@@ -51,10 +52,11 @@ final class AppState: ObservableObject {
     var browseReturn: Screen = .home // where Books' back arrow goes
 
     // A sideways swipe under way (see Swipe.swift)
-    let drag = SwipeDrag()
+    let strip = Strip()
     @Published var beside: ScreenLayer? // the screen being swiped in, or out
     @Published var side: CGFloat = 1 // which side it's on: 1 = right
     @Published var besideCounter: Int?
+    @Published var counterStays = false // the last change of screen was from one feed to another
     weak var besideFeed: FeedController? // the feed being swiped in
     var swipe: SwipeInfo?
     var swipeLink: CADisplayLink?
@@ -66,8 +68,7 @@ final class AppState: ObservableObject {
     var savedOrder: [Int] = [] // the liked verses as indexes into this translation, newest first
     var savedTop: Int? // where the saved list was scrolled to
     private var toastGen = 0
-    private weak var themeBlur: UIView?
-    private weak var themeCover: UIView?
+    private var themeCovers: [UIView] = []
 
     func savedIndexes(_ b: Bible) -> [Int] { likes.newestFirst.compactMap { Likes.index(b, $0) } }
 
@@ -154,6 +155,7 @@ final class AppState: ObservableObject {
     func go(_ s: Screen, from edge: Edge) {
         finishSwipe()
         pushEdge = edge
+        counterStays = screen.isFeed && s.isFeed
         DispatchQueue.main.async {
             withAnimation(AppState.slide) {
                 self.screen = s
@@ -341,49 +343,96 @@ final class AppState: ObservableObject {
                        animations: { cover.alpha = 0 }) { _ in cover.removeFromSuperview() }
     }
 
-    /// Applies the theme at once under a picture of the old look. A blur comes over it, the picture fades
-    /// away beneath, and the blur clears: no moment when both looks show, or when the text washes out.
-    /// (The blur is the system's, over the screen: SwiftUI's own, around the whole app, rendered the
-    /// glass bar black for a moment.)
+    /// Applies the theme at once under pictures of the old look, which go out of focus into the new one:
+    /// sharp old, blurred old, blurred new, and then the live screen, each melting into the next without
+    /// a stop. The pictures are only faded, so it never misses a frame, and the blur has no tint.
     func setTheme(_ t: ThemeStyle) {
         guard t != theme else { return }
         finishSwipe()
         defaults.set(t.rawValue, forKey: "bg_style")
-        themeBlur?.removeFromSuperview()
-        themeCover?.removeFromSuperview()
-        let before = theme
-        let cover = coverScreen()
+        themeCovers.forEach { $0.removeFromSuperview() }
+        themeCovers = []
         var tx = Transaction()
         tx.disablesAnimations = true // the tap's spring must not animate the colours underneath
-        withTransaction(tx) { theme = t }
-        guard let cover, let window = cover.superview else { return }
-        let blur = UIVisualEffectView(effect: nil)
-        blur.frame = window.bounds
-        blur.isUserInteractionEnabled = false
-        cover.isUserInteractionEnabled = false
-        window.addSubview(blur)
-        themeBlur = blur
-        themeCover = cover
-        func glass(_ s: ThemeStyle) -> UIBlurEffect {
-            UIBlurEffect(style: s.isLight ? .systemUltraThinMaterialLight : .systemUltraThinMaterialDark)
+        guard !UIAccessibility.isReduceMotionEnabled,
+              let window = UIApplication.shared.connectedScenes.compactMap({ $0 as? UIWindowScene }).first?.keyWindow,
+              let root = window.rootViewController?.view else {
+            withTransaction(tx) { theme = t }
+            return
         }
-        UIView.animate(withDuration: 0.17, delay: 0, options: [.curveEaseOut]) {
-            blur.effect = glass(before)
-        } completion: { _ in
-            UIView.animate(withDuration: 0.15, delay: 0, options: [.curveEaseInOut]) {
-                blur.effect = glass(t)
-                cover.alpha = 0
-            } completion: { _ in
-                cover.removeFromSuperview()
-                UIView.animate(withDuration: 0.24, delay: 0, options: [.curveEaseOut]) {
-                    blur.effect = nil
-                } completion: { _ in
-                    blur.removeFromSuperview()
-                }
+        // The bottom bar is glass and can't be drawn into a picture; its own part just crossfades.
+        let full = window.bounds, barTop = full.height - window.safeAreaInsets.bottom - BottomBar.height
+        let above = CGRect(x: 0, y: 0, width: full.width, height: barTop)
+        let bar = CGRect(x: 0, y: barTop, width: full.width, height: full.height - barTop)
+        guard let sharp = window.resizableSnapshotView(from: above, afterScreenUpdates: false, withCapInsets: .zero),
+              let oldBar = window.resizableSnapshotView(from: bar, afterScreenUpdates: false, withCapInsets: .zero) else {
+            withTransaction(tx) { theme = t }
+            return
+        }
+        let oldSoft = AppState.softPicture(root, above, fresh: false)
+        func put(_ v: UIView, _ r: CGRect) {
+            v.frame = r
+            v.isUserInteractionEnabled = false
+            window.addSubview(v)
+            themeCovers.append(v)
+        }
+        put(oldSoft, above)
+        put(sharp, above)
+        put(oldBar, bar)
+        let mine = themeCovers
+        withTransaction(tx) { theme = t }
+        DispatchQueue.main.async { // the new look is there by now, under the pictures
+            guard self.themeCovers == mine else { return }
+            let newSoft = AppState.softPicture(root, above, fresh: true)
+            newSoft.frame = above
+            newSoft.isUserInteractionEnabled = false
+            window.insertSubview(newSoft, belowSubview: oldSoft)
+            self.themeCovers.append(newSoft)
+            func fade(_ v: UIView, _ from: Double, _ to: Double) {
+                UIView.animate(withDuration: to - from, delay: from, options: [.curveEaseInOut, .allowUserInteraction], animations: { v.alpha = 0 })
+            }
+            fade(sharp, 0, 0.19)
+            fade(oldSoft, 0.1, 0.34)
+            fade(newSoft, 0.25, 0.5)
+            fade(oldBar, 0.06, 0.4)
+            let all = self.themeCovers
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.55) {
+                all.forEach { $0.removeFromSuperview() }
+                if self.themeCovers == all { self.themeCovers = [] }
             }
         }
     }
 
+    /// A small, heavily blurred picture of part of a view, to be shown enlarged.
+    private static func softPicture(_ v: UIView, _ part: CGRect, fresh: Bool) -> UIImageView {
+        let scale: CGFloat = 0.25
+        let format = UIGraphicsImageRendererFormat()
+        format.scale = 1
+        format.opaque = true
+        format.preferredRange = .standard
+        let size = CGSize(width: ceil(part.width * scale), height: ceil(part.height * scale))
+        let whole = CGRect(x: -part.minX * scale, y: -part.minY * scale, width: v.bounds.width * scale, height: v.bounds.height * scale)
+        let image = UIGraphicsImageRenderer(size: size, format: format).image { _ in
+            v.drawHierarchy(in: whole, afterScreenUpdates: fresh)
+        }
+        let out = UIImageView(image: image.cgImage.flatMap(soften).map { UIImage(cgImage: $0) } ?? image)
+        out.contentMode = .scaleToFill
+        return out
+    }
+
+    private static func soften(_ image: CGImage) -> CGImage? {
+        guard let format = vImage_CGImageFormat(bitsPerComponent: 8, bitsPerPixel: 32, colorSpace: CGColorSpaceCreateDeviceRGB(),
+                                                bitmapInfo: CGBitmapInfo(rawValue: CGImageAlphaInfo.noneSkipFirst.rawValue)),
+              var a = try? vImage_Buffer(cgImage: image, format: format) else { return nil }
+        defer { a.free() }
+        guard var b = try? vImage_Buffer(width: Int(a.width), height: Int(a.height), bitsPerPixel: 32) else { return nil }
+        defer { b.free() }
+        for _ in 0..<2 { // there and back, so the result ends up where it began
+            vImageTentConvolve_ARGB8888(&a, &b, nil, 0, 0, 9, 9, nil, vImage_Flags(kvImageEdgeExtend))
+            vImageTentConvolve_ARGB8888(&b, &a, nil, 0, 0, 9, 9, nil, vImage_Flags(kvImageEdgeExtend))
+        }
+        return try? a.createCGImage(format: format)
+    }
 
     /// Loads the new translation in the background; the reading spot is kept by book/chapter/verse.
     /// The screen then swaps to the new text in one step under a picture of the old one, which

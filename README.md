@@ -153,7 +153,7 @@ The iOS app is a native SwiftUI version in `ios/`, with its Xcode project descri
   and every fifth verse stays random.
 - `src/com/versefeed/HeartDrawable.java`, `BlurBar.java`: the heart, and the frosted bottom bar.
 - `src/com/versefeed/MainActivity.java`: home, feed, browse and search screens, transitions.
-- `ios/VerseFeed/`: the iPhone app (SwiftUI). `Swipe.swift` is swiping between tabs, `Feed.swift` is the swipe pager (a port of
+- `ios/VerseFeed/`: the iPhone app (SwiftUI). `Swipe.swift` and `Strip.swift` are swiping between tabs, `Feed.swift` is the swipe pager (a port of
   `VersePager`), `AppState.swift` holds navigation and settings, `Background.swift` the
   backdrops, and `Bible.swift`, `RefSearch.swift`, `Paginator.swift` and `Likes.swift` match their
   Java counterparts.

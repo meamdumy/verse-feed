@@ -20,22 +20,16 @@ struct RootView: View {
             BackgroundView(backdrop: app.backdrop, style: app.theme)
 
             if let bible = app.bible {
-                // Their own stack, so a screen that is leaving stays in front of the background (SwiftUI
-                // drops leaving views to the back). Not clipped: that would follow the safe area and
-                // slice pages off under the status bar; the window already clips the sliding screens.
-                ZStack {
-                    ForEach(layers) { l in
-                        screen(bible, l)
-                            .modifier(Slide(drag: app.drag, at: l.id == app.screenID ? 0 : app.side))
-                            .transition(.strip(from: app.pushEdge))
-                    }
-                }
+                ScreensView(app: app, bible: bible, current: app.screenID, beside: app.beside?.id)
+                    .ignoresSafeArea()
 
-                StatusFadeLayer(drag: app.drag)
+                StatusFade(app: app, light: app.theme.isLight, shown: !app.screen.isFeed)
+                    .ignoresSafeArea()
+                    .allowsHitTesting(false)
 
                 // The feed's verse counter sits outside the sliding screens, so it stays put when
                 // you switch between Read, Shuffle and today's verse.
-                CounterLayer(drag: app.drag, bible: bible)
+                CounterLayer(bible: bible)
                     .zIndex(0.5) // also while it slides away
             } else {
                 ProgressView().tint(app.ui.text)
@@ -92,28 +86,6 @@ struct RootView: View {
         .background(SwipeCatcher(app: app))
         .preferredColorScheme(app.theme.isLight ? .light : .dark)
     }
-
-    /// The current screen and, during a sideways swipe, the one beside it.
-    private var layers: [ScreenLayer] {
-        [ScreenLayer(id: app.screenID, screen: app.screen)] + (app.beside.map { [$0] } ?? [])
-    }
-
-    @ViewBuilder private func screen(_ bible: Bible, _ layer: ScreenLayer) -> some View {
-        switch layer.screen {
-        case .home:
-            HomeScreen(likes: app.likes, bible: bible)
-        case .feed(let mode, let start):
-            FeedScreen(app: app, bible: bible, mode: mode, start: start, layer: layer.id)
-        case .books:
-            BooksScreen(bible: bible)
-        case .chapters(let b):
-            ChaptersScreen(bible: bible, book: b)
-        case .verses(let b, let c):
-            VersesScreen(bible: bible, book: b, chapter: c)
-        case .saved:
-            SavedScreen(likes: app.likes, bible: bible)
-        }
-    }
 }
 
 extension AnyTransition {
@@ -135,6 +107,8 @@ struct BottomBar: View {
 
     /// Height the bar takes above the home indicator; screens keep their content clear of it.
     static let contentInset: CGFloat = 70
+    /// Its own height, from its padding and icons.
+    static let height: CGFloat = 4 + 4 + 9 + 36 + 10
 
     private let icons = ["house.fill", "book.closed.fill", "shuffle", "magnifyingglass"]
     private let names = ["Home", "Read", "Shuffle", "Go to"]
@@ -165,7 +139,13 @@ struct BottomBar: View {
                 .accessibilityAddTraits(i == active ? .isSelected : [])
             }
         }
-        .overlay(alignment: .top) { TabIndicator(drag: app.drag).padding(.top, 4) }
+        .overlay(alignment: .top) {
+            TabIndicator(app: app, active: active)
+                .frame(height: 4)
+                .padding(.top, 4)
+                .allowsHitTesting(false)
+                .accessibilityHidden(true)
+        }
         .animation(.spring(response: 0.32, dampingFraction: 0.62), value: active)
         .background {
             // Frosted glass: blurs whatever passes behind it, under a light tint.

@@ -10,12 +10,6 @@ struct ScreenLayer: Identifiable {
     let screen: Screen
 }
 
-/// How far the current screen is from its place, in points. On its own, so that only what moves is
-/// redrawn while the finger drags.
-final class SwipeDrag: ObservableObject {
-    @Published var x: CGFloat = 0
-}
-
 /// Everything about the swipe under way that nothing draws from.
 struct SwipeInfo {
     let dir: CGFloat // 1 = toward the next tab
@@ -53,6 +47,7 @@ extension AppState {
     func beginSwipe(dir: Int, edge: Bool) {
         finishSwipe()
         guard bible != nil else { return }
+        strip.screens?.finish()
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         let to = target(dir: dir, edge: edge)
         var info = SwipeInfo(dir: CGFloat(dir), real: to != nil, savedTop: savedTop, savedOrder: savedOrder,
@@ -78,7 +73,8 @@ extension AppState {
     }
 
     private func placeSwipe(_ x: CGFloat) {
-        drag.x = x
+        strip.x = x
+        placeStrip()
         guard let s = swipe, s.real else { return }
         let p = Double(min(1, abs(x) / width)), there = s.committed ? 1 - p : p
         besideFeed?.arrive(there)
@@ -87,7 +83,7 @@ extension AppState {
 
     func endSwipe(velocity vx: CGFloat, canceled: Bool) {
         guard let s = swipe, swipeLink == nil else { return }
-        let w = width, p = abs(drag.x) / w
+        let w = width, p = abs(strip.x) / w
         var go = p > AppState.swipeDistance
         var speed: CGFloat = 0
         if abs(vx) > AppState.swipeFling { // a flick onward, or back again
@@ -107,19 +103,20 @@ extension AppState {
             beside = old
             besideCounter = counter
             side = -s.dir
-            drag.x += s.dir * w
+            strip.x += s.dir * w
+            placeStrip()
         }
-        let dist = abs(drag.x), committed = swipe?.committed == true
+        let dist = abs(strip.x), committed = swipe?.committed == true
         let t = speed > 0 && committed ? 3 * Double(dist / speed) : 0.16 + 0.12 * Double(dist / w)
         settleSwipe(max(0.13, min(0.28, t)))
     }
 
     private func settleSwipe(_ seconds: Double) {
-        swipeFrom = drag.x
+        swipeFrom = strip.x
         swipeStart = CACurrentMediaTime()
         swipeSeconds = UIAccessibility.isReduceMotionEnabled ? 0.01 : seconds
         let link = CADisplayLink(target: self, selector: #selector(swipeStep))
-        link.preferredFrameRateRange = CAFrameRateRange(minimum: 60, maximum: 120, preferred: 120)
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 120, maximum: 120, preferred: 120)
         link.add(to: .main, forMode: .common)
         swipeLink = link
     }
@@ -154,85 +151,6 @@ extension AppState {
     /// Ends a swipe at once: to where it was going, or back if the finger was still down.
     func finishSwipe() {
         if swipe != nil { swipeDone() }
-    }
-}
-
-/// Keeps a screen at its place in the strip.
-struct Slide: ViewModifier {
-    @ObservedObject var drag: SwipeDrag
-    let at: CGFloat // 0 = the current screen, -1 or 1 = the one beside it
-
-    func body(content: Content) -> some View {
-        content.offset(x: drag.x + at * UIScreen.main.bounds.width)
-    }
-}
-
-/// The soft fade behind the status bar stays where it is and fades away toward a feed (feeds fade by
-/// themselves): sliding along, its edge would show.
-struct StatusFadeLayer: View {
-    @EnvironmentObject var app: AppState
-    @ObservedObject var drag: SwipeDrag
-
-    var body: some View {
-        let here: Double = app.screen.isFeed ? 0 : 1
-        let p = Double(min(1, abs(drag.x) / UIScreen.main.bounds.width))
-        let there: Double = app.beside.map { $0.screen.isFeed ? 0 : 1 } ?? here
-        StatusFade(light: app.theme.isLight).opacity(here * (1 - p) + there * p)
-    }
-}
-
-/// The feed's verse counter sits outside the sliding screens: between two feeds it stays put, and
-/// otherwise it slides along with its feed.
-struct CounterLayer: View {
-    @EnvironmentObject var app: AppState
-    @ObservedObject var drag: SwipeDrag
-    let bible: Bible
-
-    var body: some View {
-        let w = UIScreen.main.bounds.width
-        let other = app.beside?.screen.isFeed == true ? app.besideCounter : nil
-        let between = app.screen.isFeed && app.beside?.screen.isFeed == true
-        ZStack {
-            if let v = app.counterVerse, app.screen.isFeed {
-                counter(between && abs(drag.x) > w / 2 ? other ?? v : v)
-                    .offset(x: between ? 0 : drag.x)
-                    .transition(.strip(from: app.pushEdge))
-            }
-            if let v = other, !between {
-                counter(v).offset(x: drag.x + app.side * w)
-            }
-        }
-        .allowsHitTesting(false)
-    }
-
-    private func counter(_ v: Int) -> some View {
-        VStack {
-            VerseCounter(bible: bible, verseIndex: v, colors: app.feed, light: app.theme.isLight)
-                .padding(.top, 6)
-            Spacer()
-        }
-    }
-}
-
-/// The glowing bar over the active tab: it glides there after a tap and follows a swipe.
-struct TabIndicator: View {
-    @EnvironmentObject var app: AppState
-    @ObservedObject var drag: SwipeDrag
-
-    var body: some View {
-        let active = CGFloat(app.screen.tab)
-        let p = min(1, abs(drag.x) / UIScreen.main.bounds.width)
-        let there = app.beside.map { CGFloat($0.screen.tab) } ?? active
-        GeometryReader { g in
-            let cell = g.size.width / 4
-            Capsule()
-                .fill(Accent.gradient)
-                .frame(width: 32, height: 4)
-                .offset(x: cell * (active + (there - active) * p) + (cell - 32) / 2)
-        }
-        .frame(height: 4)
-        .allowsHitTesting(false)
-        .accessibilityHidden(true)
     }
 }
 
