@@ -16,6 +16,7 @@ import android.graphics.Bitmap;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
+import android.graphics.Rect;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -119,7 +120,7 @@ public final class MainActivity extends Activity {
             {0xFF3A1D04, 0xFF95590A},
     };
 
-    private FrameLayout root;
+    private SwipeFrame root;
     private Bible bible;
     private SharedPreferences prefs;
     private Bundle pendingState;
@@ -142,6 +143,7 @@ public final class MainActivity extends Activity {
     private static final int SCREEN_LOADING = -1;
     private static final int NAV_NONE = 2; // navDir value: change screens without animating
     private static final Object BAR_TAG = new Object();
+    private static final Object SCRIM_TAG = new Object();
     private int shownScreen = SCREEN_LOADING;
     private int navDir = 1; // 1 = forward (slide in from the right), -1 = back, 0 = crossfade
     private boolean navKeepBar; // Read/Shuffle switch: the top bar stays put
@@ -260,7 +262,33 @@ public final class MainActivity extends Activity {
         pendingState = saved;
         setupWindow();
 
-        root = new FrameLayout(this); // screens go here, over the shared background
+        root = new SwipeFrame(this); // screens go here, over the shared background
+        root.setListener(new SwipeFrame.Listener() {
+            @Override
+            public void onTouch() {
+                finishSwipe();
+            }
+
+            @Override
+            public boolean canSwipe(float x, float y) {
+                return swipeAllowed(x, y);
+            }
+
+            @Override
+            public void onSwipeStart(int dir) {
+                startSwipe(dir);
+            }
+
+            @Override
+            public void onSwipe(float dx) {
+                moveSwipe(dx);
+            }
+
+            @Override
+            public void onSwipeEnd(float vx, boolean canceled) {
+                endSwipe(vx, canceled);
+            }
+        });
         FrameLayout frame = new FrameLayout(this);
         appFrame = frame;
         background = makeBackground();
@@ -322,6 +350,7 @@ public final class MainActivity extends Activity {
     @Override
     protected void onSaveInstanceState(Bundle out) {
         super.onSaveInstanceState(out);
+        finishSwipe();
         if (bible == null) {
             if (pendingState != null) out.putAll(pendingState);
             return;
@@ -365,6 +394,7 @@ public final class MainActivity extends Activity {
     }
 
     private void handleBack() {
+        finishSwipe();
         if (bible == null) {
             finish();
             return;
@@ -503,6 +533,11 @@ public final class MainActivity extends Activity {
      */
     private void clearScreen() {
         hideKeyboard();
+        if (swipe != null) { // the old screen stays where it is and slides with the finger
+            shownScreen = screen;
+            insetTargets.clear();
+            return;
+        }
         boolean animate = transitionsOn() && navDir != NAV_NONE
                 && shownScreen != SCREEN_LOADING && screen != SCREEN_LOADING && root.getChildCount() > 0;
         shownScreen = screen;
@@ -533,6 +568,10 @@ public final class MainActivity extends Activity {
 
     /** Call once a screen's views are in place: slides the new screen in over the old one. */
     private void runTransition() {
+        if (swipe != null) {
+            placeSwipe();
+            return;
+        }
         updateNavBar();
         final FrameLayout old = outgoing;
         final int dir = navDir;
@@ -601,6 +640,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showHome() {
+        finishSwipe();
         screen = SCREEN_HOME;
         clearScreen();
         setLightBars(!isNight());
@@ -710,6 +750,7 @@ public final class MainActivity extends Activity {
             arrow.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
                 @Override
                 public void onViewAttachedToWindow(View v) {
+                    if (!bob.isStarted()) bob.start();
                 }
 
                 @Override
@@ -756,6 +797,7 @@ public final class MainActivity extends Activity {
     /** A soft fade behind the status bar so scrolled content doesn't run under the clock. */
     private void addStatusScrim() {
         FrameLayout scrim = new FrameLayout(this);
+        scrim.setTag(SCRIM_TAG);
         scrim.setBackground(new GradientDrawable(GradientDrawable.Orientation.TOP_BOTTOM,
                 new int[]{color(R.color.scrim_top), color(R.color.scrim_top) & 0x00FFFFFF}));
         scrim.setPadding(0, 0, 0, dp(14));
@@ -765,6 +807,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showFeed(int mode, int start) {
+        finishSwipe();
         if (mode == MODE_SAVED && (savedOrder == null || savedOrder.length == 0)) {
             showSaved();
             return;
@@ -837,6 +880,7 @@ public final class MainActivity extends Activity {
             @Override
             public void onOffset(View page, float offset) {
                 PageHolder h = (PageHolder) page.getTag();
+                if (swipe != null && swipe.arriving == h) return; // it appears as it's swiped in
                 if (h.intro != null) {
                     // Let the opening animation run unless the user starts swiping.
                     if (Math.abs(offset) < 0.001f) return;
@@ -874,7 +918,12 @@ public final class MainActivity extends Activity {
             }
         });
         root.addView(pager, match());
-        playIntro(pager.currentPage());
+        if (swipe == null) {
+            playIntro(pager.currentPage());
+        } else if (transitionsOn()) {
+            swipe.arriving = (PageHolder) pager.currentPage().getTag();
+            applyReveal(swipe.arriving, 0f);
+        }
 
         // "verse x/N" in a glass pill, fixed at the top while the verses scroll past; it ticks over
         // when the verse changes. Tagged so it also stays put when you switch Read/Shuffle/Home.
@@ -1003,6 +1052,7 @@ public final class MainActivity extends Activity {
     }
 
     private void onTab(int tab) {
+        finishSwipe();
         if (bible == null) return;
         if (settingsPanel != null) closeSettings();
         int cur = currentTab();
@@ -1017,7 +1067,11 @@ public final class MainActivity extends Activity {
             }
             return;
         }
-        navDir = tab > cur ? 1 : -1; // slide the way the tabs are laid out
+        openTab(tab, tab > cur ? 1 : -1); // slide the way the tabs are laid out
+    }
+
+    private void openTab(int tab, int dir) {
+        navDir = dir;
         navKeepBar = screen == SCREEN_FEED && (tab == TAB_READ || tab == TAB_SHUFFLE);
         switch (tab) {
             case TAB_HOME:
@@ -1032,6 +1086,239 @@ public final class MainActivity extends Activity {
             default:
                 browseReturn = screen == SCREEN_FEED ? SCREEN_FEED : SCREEN_HOME;
                 showBooks();
+        }
+    }
+
+    // ------------------------------------------------------------------ swiping between tabs
+
+    private static final float SWIPE_DISTANCE = 0.3f; // of the width, when let go without a flick
+    private static final float SWIPE_FLING_DP = 250f; // per second
+
+    /**
+     * A sideways swipe under way. The next screen is built when it starts, beside the one on screen,
+     * and both follow the finger like pages on a strip; letting go early puts everything back.
+     */
+    private final class Swipe {
+        final int dir; // 1 = toward the next tab
+        final int fromTab = currentTab();
+        final boolean back; // from Saved verses and its feed there's no tab to the left: a step back
+        final boolean real; // false at the ends, where there is nothing to swipe to
+        final List<View> old = new ArrayList<>(), fresh = new ArrayList<>();
+        View oldBar, newBar; // the verse counter, if it stays put (between two feeds)
+        View oldScrim, newScrim; // the status bar's fade doesn't slide: its edge would show
+        PageHolder arriving; // a feed's first verse, which appears as it's swiped in
+        boolean keepBar, committed;
+        float x, rubber;
+        ValueAnimator settle;
+
+        // How everything was, for putting it back
+        final int screen0 = screen, feedMode0 = feedMode, browseBook0 = browseBook, browseReturn0 = browseReturn;
+        final int shown0 = shownScreen, savedRow0 = pendingSavedRow, savedTop0 = pendingSavedTop, width0 = feedWidth;
+        final int[] savedOrder0 = savedOrder;
+        final VersePager pager0 = pager;
+        final ListView savedList0 = savedList;
+        final ScrollView homeScroll0 = homeScroll;
+        final TextView homeShuffle0 = homeShuffle, counter0 = counter;
+        final ImageView gear0 = gearButton;
+        final Paginator paginator0 = paginator;
+        final List<InsetTarget> insets0 = new ArrayList<>(insetTargets);
+        final boolean startedReading = prefs.contains("read_pos");
+
+        Swipe(int dir) {
+            this.dir = dir;
+            back = dir < 0 && (screen == SCREEN_SAVED || screen == SCREEN_FEED && feedMode == MODE_SAVED);
+            int tab = fromTab + dir;
+            real = back || tab >= 0 && tab < TAB_LABELS.length;
+        }
+
+        void restore() {
+            screen = screen0;
+            feedMode = feedMode0;
+            browseBook = browseBook0;
+            browseReturn = browseReturn0;
+            shownScreen = shown0;
+            pendingSavedRow = savedRow0;
+            pendingSavedTop = savedTop0;
+            feedWidth = width0;
+            savedOrder = savedOrder0;
+            pager = pager0;
+            savedList = savedList0;
+            homeScroll = homeScroll0;
+            homeShuffle = homeShuffle0;
+            counter = counter0;
+            gearButton = gear0;
+            paginator = paginator0;
+            insetTargets.clear();
+            insetTargets.addAll(insets0);
+            for (InsetTarget t : insetTargets) applyInset(t);
+            // Looking at Read without going there isn't starting to read.
+            if (!startedReading) prefs.edit().remove("read_pos").remove("read_part").apply();
+        }
+    }
+
+    private Swipe swipe;
+
+    private boolean swipeAllowed(float x, float y) {
+        if (bible == null || screen == SCREEN_LOADING || settingsPanel != null || coverView != null) return false;
+        View typing = getCurrentFocus();
+        if (typing instanceof EditText) { // dragging inside the search box moves its cursor
+            Rect r = new Rect();
+            int[] at = new int[2];
+            root.getLocationInWindow(at);
+            if (typing.getGlobalVisibleRect(r) && r.contains((int) x + at[0], (int) y + at[1])) return false;
+        }
+        return root.getWidth() > 0;
+    }
+
+    private void startSwipe(int dir) {
+        finishSwipe();
+        if (outgoing != null) { // a screen was still sliding: straight to where it was going
+            outgoing.animate().cancel();
+            root.removeView(outgoing);
+            outgoing = null;
+        }
+        Swipe s = new Swipe(dir);
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View v = root.getChildAt(i);
+            v.animate().cancel();
+            v.setTranslationX(0f);
+            v.setTranslationY(0f);
+            v.setAlpha(1f);
+            s.old.add(v);
+            if (v.getTag() == SCRIM_TAG) s.oldScrim = v;
+        }
+        swipe = s;
+        if (!s.real) return;
+        background.hold();
+        if (s.back) {
+            navDir = dir;
+            if (screen == SCREEN_FEED) showSaved();
+            else showHome();
+        } else {
+            openTab(s.fromTab + dir, dir);
+        }
+    }
+
+    /** The next screen's views are in place (called by runTransition while swiping). */
+    private void placeSwipe() {
+        Swipe s = swipe;
+        s.keepBar = navKeepBar;
+        navDir = 1;
+        navKeepBar = false;
+        navVertical = false;
+        for (int i = 0; i < root.getChildCount(); i++) {
+            View v = root.getChildAt(i);
+            if (!s.old.contains(v)) s.fresh.add(v);
+        }
+        for (View v : s.fresh) if (v.getTag() == SCRIM_TAG) s.newScrim = v;
+        if (s.keepBar) {
+            for (View v : s.old) if (v.getTag() == BAR_TAG) s.oldBar = v;
+            for (View v : s.fresh) if (v.getTag() == BAR_TAG) s.newBar = v;
+        }
+        layoutSwipe();
+    }
+
+    private void moveSwipe(float dx) {
+        Swipe s = swipe;
+        if (s == null || s.settle != null) return;
+        float w = root.getWidth();
+        if (s.real) {
+            s.x = s.dir > 0 ? Math.max(-w, Math.min(0, dx)) : Math.max(0, Math.min(w, dx));
+        } else { // rubber band: pulls less and less
+            float d = s.dir > 0 ? Math.min(0, dx) : Math.max(0, dx);
+            s.x = Math.signum(d) * w * 0.22f * (1f - 1f / (1f + Math.abs(d) / w * 1.6f));
+        }
+        layoutSwipe();
+    }
+
+    private void layoutSwipe() {
+        Swipe s = swipe;
+        float w = root.getWidth(), p = w > 0 ? Math.min(1f, Math.abs(s.x) / w) : 0f;
+        boolean swapped = p > 0.5f; // the counter changes halfway
+        for (View v : s.old) {
+            if (v == s.oldBar) v.setVisibility(swapped ? View.INVISIBLE : View.VISIBLE);
+            else if (v == s.oldScrim) v.setAlpha(s.newScrim != null || !s.real ? 1f : 1f - p);
+            else v.setTranslationX(s.x);
+        }
+        for (View v : s.fresh) {
+            if (v == s.newBar) v.setVisibility(swapped ? View.VISIBLE : View.INVISIBLE);
+            else if (v == s.newScrim) v.setAlpha(s.oldScrim != null ? 0f : p);
+            else v.setTranslationX(s.x + s.dir * w);
+        }
+        if (!s.real) return;
+        if (s.arriving != null) applyReveal(s.arriving, p);
+        background.drag(p);
+        if (!s.back && !s.committed && navBar.getWidth() > 0 && s.settle == null) {
+            navIndicator.animate().cancel();
+            float cell = navBar.getWidth() / (float) navIcons.length;
+            navIndicator.setTranslationX(cell * (s.fromTab + s.dir * p) + (cell - dp(32)) / 2f);
+        }
+    }
+
+    private void endSwipe(float vx, boolean canceled) {
+        final Swipe s = swipe;
+        if (s == null || s.settle != null) return;
+        float w = root.getWidth(), p = w > 0 ? Math.abs(s.x) / w : 0f;
+        float fling = SWIPE_FLING_DP * getResources().getDisplayMetrics().density;
+        boolean go = p > SWIPE_DISTANCE;
+        float speed = 0;
+        if (Math.abs(vx) > fling) {
+            go = vx < 0 == s.dir > 0 && p > 0; // a flick onward, or back again
+            speed = Math.abs(vx);
+        }
+        s.committed = go && s.real && !canceled;
+        final float from = s.x, to = s.committed ? -s.dir * w : 0f;
+        if (s.real) {
+            if (s.committed) {
+                root.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK);
+                updateNavBar();
+            } else {
+                placeIndicator(true);
+            }
+        }
+        float dist = Math.abs(to - from);
+        long ms = speed > 0 && s.committed ? (long) (3f * dist / speed * 1000f) : (long) (160 + 120 * (w > 0 ? dist / w : 0));
+        s.settle = ValueAnimator.ofFloat(from, to);
+        s.settle.setDuration(Math.max(130, Math.min(280, ms)));
+        s.settle.setInterpolator(new DecelerateInterpolator(1.5f));
+        s.settle.addUpdateListener(a -> {
+            s.x = (float) a.getAnimatedValue();
+            layoutSwipe();
+        });
+        s.settle.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator a) {
+                swipeDone(s);
+            }
+        });
+        s.settle.start();
+    }
+
+    private void swipeDone(Swipe s) {
+        if (swipe != s) return;
+        s.x = s.committed ? -s.dir * root.getWidth() : 0f;
+        layoutSwipe();
+        swipe = null;
+        for (View v : s.committed ? s.old : s.fresh) root.removeView(v);
+        for (View v : s.committed ? s.fresh : s.old) {
+            v.setTranslationX(0f);
+            v.setAlpha(1f);
+            v.setVisibility(View.VISIBLE);
+        }
+        if (!s.real) return;
+        if (!s.committed) s.restore();
+        background.release(s.committed);
+    }
+
+    /** Ends a swipe at once: to where it was going, or back if the finger was still down. */
+    private void finishSwipe() {
+        final Swipe s = swipe;
+        if (s == null || s.real && s.fresh.isEmpty()) return; // none, or it's being built right now
+        if (s.settle != null) {
+            s.settle.end();
+        } else {
+            swipeDone(s);
+            placeIndicator(true);
         }
     }
 
@@ -1418,6 +1705,7 @@ public final class MainActivity extends Activity {
 
     /** The list of liked verses, newest first, with export and import. Rows are reused as it scrolls. */
     private void showSaved() {
+        finishSwipe();
         screen = SCREEN_SAVED;
         clearScreen();
         setLightBars(!isNight());
@@ -1681,6 +1969,7 @@ public final class MainActivity extends Activity {
 
     private void finishImport(String json) {
         if (isFinishing() || isDestroyed()) return;
+        finishSwipe();
         if (bible == null) { // the app was restarted behind the file picker: finish once it has loaded
             pendingImport = json == null ? "" : json;
             return;
@@ -1708,6 +1997,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showBooks() {
+        finishSwipe();
         screen = SCREEN_BOOKS;
         LinearLayout col = browseScaffold("Books", null);
 
@@ -1874,6 +2164,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showChapters(int b) {
+        finishSwipe();
         screen = SCREEN_CHAPTERS;
         browseBook = b;
         LinearLayout col = browseScaffold(Bible.NAMES[b], "Choose a chapter");
@@ -1883,6 +2174,7 @@ public final class MainActivity extends Activity {
     }
 
     private void showVerses(int b, int ch) {
+        finishSwipe();
         screen = SCREEN_VERSES;
         browseBook = b;
         prefs.edit().putInt("browse_verses_book", b).putInt("browse_verses_chapter", ch).apply();
@@ -2373,6 +2665,7 @@ public final class MainActivity extends Activity {
             Bible nb = loadBible(target);
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed() || gen != translationGen) return;
+                finishSwipe();
                 Bible old = bible;
                 SharedPreferences.Editor e = prefs.edit()
                         .putInt("read_part", 0)
@@ -2399,6 +2692,7 @@ public final class MainActivity extends Activity {
 
     /** Rebuilds whatever screen is showing (after the translation changes). */
     private void refreshScreen() {
+        finishSwipe();
         switch (screen) {
             case SCREEN_FEED:
                 showFeed(feedMode, -1);
