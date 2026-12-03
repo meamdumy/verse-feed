@@ -310,7 +310,7 @@ async function loadBible(translation) {
     book.push(b); chapter.push(c); verse.push(+m[3]); txt.push(t);
   }
   if (b + 1 !== NAMES.length) throw new Error('Expected 66 books, found ' + (b + 1));
-  const B = { translation, abbr: ABBR[translation], title: TITLES[translation], count: txt.length, book, chapter, verse, text: txt, chapterStart };
+  const B = { translation, abbr: ABBR[translation], title: TITLES[translation], count: txt.length, book, chapter, verse, text: txt, chapterStart, codes };
   B.chapterCount = (k) => chapterStart[k].length;
   B.chapterEnd = (k, ch) => (ch < chapterStart[k].length ? chapterStart[k][ch] : k + 1 < NAMES.length ? chapterStart[k + 1][0] : B.count);
   B.lastVerseNumber = (k, ch) => verse[B.chapterEnd(k, ch) - 1];
@@ -753,6 +753,50 @@ function percent(part, whole) {
   return (p < 10 ? Math.max(.1, Math.floor(p * 10) / 10) : Math.min(99, Math.floor(p))) + '%';
 }
 
+// ---------------------------------------------------------------- notes
+
+/**
+ * The notes behind each verse's info button (notes.txt, made by notes/make-notes.mjs): the Tyndale Open
+ * Study Notes, and each translation's own footnotes. Loaded the first time a verse's notes are opened.
+ */
+const notes = (() => {
+  let data = null, loading = null;
+  const at = (c, v) => c * 1000 + v;
+  async function load(codes) {
+    const body = await getText('notes.txt');
+    delete files['notes.txt'];
+    const d = { study: NAMES.map(() => new Map()), passages: NAMES.map(() => []), foot: [NAMES.map(() => new Map()), NAMES.map(() => new Map())] };
+    const breathe = slicer(5), re = /^(\S+) (\d+):(\d+)(?:-(?:(\d+):)?(\d+))?$/;
+    let n = 0;
+    for (const line of body.split('\n')) {
+      if (!(++n & 511)) await breathe();
+      if (!line || line[0] === '#') continue;
+      const [src, ref, s] = line.replace(/\r$/, '').split('\t'), m = re.exec(ref || ''), b = m && codes[m[1]];
+      if (b === undefined || b === null || !s) continue;
+      const c = +m[2], v = +m[3], add = (map) => { const a = map.get(at(c, v)); if (a) a.push(s); else map.set(at(c, v), [s]); };
+      if (src === 'W' || src === 'B') add(d.foot[src === 'W' ? 0 : 1][b]);
+      else if (src === 'T' && m[5] === undefined) add(d.study[b]);
+      else if (src === 'T') d.passages[b].push({ from: at(c, v), to: at(m[4] ? +m[4] : c, +m[5]), s, label: c + ':' + v + '–' + (m[4] ? m[4] + ':' : '') + m[5] });
+    }
+    return d;
+  }
+  return {
+    /** { foot, study }: the translation's footnotes on verse i, and Tyndale's notes on it. A verse without a
+     *  note of its own gets the note on the shortest passage it's in, headed by that passage. */
+    async of(B, i) {
+      if (!data) data = await (loading || (loading = load(B.codes).catch((e) => { loading = null; throw e; })));
+      const b = B.book[i], k = at(B.chapter[i], B.verse[i]);
+      let study = data.study[b].get(k);
+      if (!study) {
+        let best = null;
+        for (const p of data.passages[b]) if (p.from <= k && k <= p.to && (!best || p.to - p.from < best.to - best.from)) best = p;
+        study = best ? ['<b>' + best.label + '</b> ' + best.s] : [];
+      }
+      return { foot: data.foot[B.translation][b].get(k) || [], study };
+    },
+  };
+})();
+
 const HEART = 'M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54z';
 
 /** The heart icon: an outline that fills in solid. on: 0..1, may overshoot. */
@@ -787,7 +831,7 @@ let bible = null, screen = LOADING, shownScreen = LOADING, feedMode = READ, brow
 let savedOrder = null, savedTop = -1, savedScroll = null, heartTilt = 0;
 let shuffle = null, homeShuffle = null, algorithmStatus = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
 let outgoing = null, current = null, cascadeIndex = 0, homeScroll = null, pendingHomeScroll = 0, gear = null;
-let homeStats = null, progressStatus = null, soon = null;
+let homeStats = null, progressStatus = null;
 let settings = null, translationStatus = null, translationGen = 0, searchGen = 0, cover = null;
 let feedWidth = 0, feed = null;
 /**
@@ -1232,7 +1276,7 @@ function showFeed(mode, start) {
   root.appendChild(bar);
   // A verse counts as read once it's on screen; not while the screen is only peeked at in a swipe.
   const seen = () => reading.mark(bible, verseAt(seqOf(pager.currentKey())));
-  feed = { destroy: () => pager.destroy(), drop: () => pager.drop(), pages: () => pager.pages(), refreshNext: () => pager.refreshNext(), seen };
+  feed = { destroy: () => pager.destroy(), drop: () => pager.drop(), pages: () => pager.pages(), current: () => pager.currentPage(), refreshNext: () => pager.refreshNext(), seen };
   pager.start(key(seq, part));
   if (!swipe) seen();
   if (!swipe) playIntro(pager.currentPage());
@@ -1255,10 +1299,14 @@ function createPage(col) {
     bump(page.like);
     setLiked(page, !likes.time(page.id));
   });
-  // About this verse: for now it only says "Coming soon".
+  // Notes on this verse: they open inside the box, below the verse.
+  page.col = col;
+  page.notes = null;
+  page.binds = 0;
   page.info = el('vinfo', null, { background: col.pill, color: col.text });
   page.info.innerHTML = svg('info');
-  tap(page.info, 'About', () => { bump(page.info); showSoon(page.info); });
+  page.info.setAttribute('aria-expanded', 'false');
+  tap(page.info, 'Notes', () => { bump(page.info); toggleNotes(page); });
   const gap = () => el('', null, { width: '8px' });
   page.acts = el('acts', [page.context, gap(), page.like, gap(), page.share, gap(), page.info]);
   page.el = el('page', [el('pcol', [box, page.acts])]);
@@ -1267,6 +1315,8 @@ function createPage(col) {
 
 function bindPage(pg, pag, idx, part, mode) {
   const parts = pag.parts(idx);
+  pg.binds++;
+  if (pg.notes) closeNotes(pg, false);
   pg.idx = idx;
   pg.ref.set(bible.ref(idx).toUpperCase());
   if (pg.intro) { pg.intro.cancel(); pg.intro = null; }
@@ -1355,6 +1405,132 @@ function playIntro(pg) {
   applyReveal(pg, 0);
   const a = tween(550, (t) => t, (t) => { if (pg.intro === a) applyReveal(pg, t); }, () => { if (pg.intro === a) pg.intro = null; });
   pg.intro = a;
+}
+
+// The notes on a verse open inside its box: the box grows, a line is drawn across it, and the notes
+// come up below. Past six lines they scroll, fading out at the bottom while there is more.
+const NOTE_LINE = 21, NOTE_LINES = 6;
+// The Tyndale notes' license asks for credit; it closes their part (the source is named above them).
+const NOTES_CREDIT = 'Adapted from Tyndale Open Study Notes, © 2022 Tyndale House Publishers, CC BY-SA 4.0.';
+let openNotes = null; // the page whose notes are open
+
+/** A note's text: paragraphs (<p>), <b>, <i>, and <a BOOK c:v> links to verses. */
+function noteText(s, linkColor) {
+  const box = el('ntext');
+  for (const para of s.split('<p>')) {
+    const p = el('np'), stack = [];
+    let node = p;
+    for (const tok of para.split(/(<\/?[bi]>|<a [^>]+>|<\/a>)/)) {
+      if (!tok) continue;
+      if (tok === '<b>' || tok === '<i>') { const e = document.createElement(tok[1]); node.appendChild(e); stack.push(node); node = e; }
+      else if (tok[0] === '<' && tok[1] === '/') node = stack.pop() || p;
+      else if (tok.startsWith('<a ')) {
+        const e = document.createElement('span');
+        e.className = 'nlink';
+        e.style.textDecorationColor = linkColor;
+        e.dataset.ref = tok.slice(3, -1);
+        e.setAttribute('role', 'link');
+        e.tabIndex = 0;
+        node.appendChild(e); stack.push(node); node = e;
+      } else node.appendChild(document.createTextNode(tok));
+    }
+    box.appendChild(p);
+  }
+  return box;
+}
+
+/** Opens the Read feed at a verse a note links to ("JOH 3:16"). */
+function openRef(ref) {
+  const m = /^(\S+) (\d+):(\d+)$/.exec(ref), b = m ? bible.codes[m[1]] : undefined;
+  if (b === undefined) return;
+  let i = bible.indexOf(b, +m[2], +m[3]);
+  if (i < 0) i = bible.indexAtOrAfter(b, +m[2], +m[3]);
+  navDir = 1;
+  navKeepBar = true;
+  showFeed(READ, i);
+}
+
+function setInfoOn(pg, on) {
+  const light = bgStyle() === BLUR_LIGHT;
+  pg.info.style.background = on ? pg.col.text : pg.col.pill;
+  pg.info.style.color = on ? (light ? '#fff' : '#1d2025') : pg.col.text;
+  pg.info.setAttribute('aria-expanded', String(on));
+}
+
+async function toggleNotes(pg) {
+  if (pg.notes) { closeNotes(pg, true); return; }
+  const binds = pg.binds;
+  let n;
+  try { n = await notes.of(bible, pg.idx); } catch (e) { toast('Couldn’t load the notes'); return; }
+  if (pg.binds !== binds || pg.notes || !feed || !feed.pages().includes(pg)) return; // moved on meanwhile
+  if (openNotes && openNotes !== pg) closeNotes(openNotes, false);
+  const col = pg.col, label = (s) => text(s.toUpperCase(), 12, { color: col.sub, bold: true, ls: .12, mb: 8, cls: 'nlabel' });
+  const scroll = el('nscroll', null, { color: col.text });
+  if (n.foot.length) { scroll.appendChild(label(bible.abbr + ' footnotes')); for (const s of n.foot) scroll.appendChild(noteText(s, col.sub)); }
+  if (n.study.length) {
+    scroll.appendChild(label('Tyndale Open Study Notes'));
+    for (const s of n.study) scroll.appendChild(noteText(s, col.sub));
+    scroll.appendChild(text(NOTES_CREDIT, 12, { color: col.sub, mt: 12, cls: 'ncredit' }));
+  }
+  if (!n.foot.length && !n.study.length) scroll.appendChild(text('No notes on this verse', 15, { color: col.sub }));
+  scroll.setAttribute('aria-label', 'Notes on ' + bible.ref(pg.idx));
+  const sep = el('nsep', null, { background: col.stroke }), wrap = el('notes', [sep, scroll]);
+  wrap.style.height = '0px';
+  pg.box.appendChild(wrap);
+
+  // Six lines (and the heading above them), or what's left of the screen if that's less.
+  const pcol = pg.el.firstChild, cs = getComputedStyle(pcol);
+  const room = pcol.clientHeight - parseFloat(cs.paddingTop) - parseFloat(cs.paddingBottom) - pg.box.offsetHeight - 18 - pg.acts.offsetHeight;
+  const chrome = 31; // the line and the space around it
+  const most = Math.max(3 * NOTE_LINE, Math.min(NOTE_LINES * NOTE_LINE + 22, room - chrome));
+  scroll.style.maxHeight = most + 'px';
+  const full = chrome + Math.min(most, scroll.scrollHeight);
+  const fade = () => {
+    const more = scroll.scrollTop + scroll.clientHeight < scroll.scrollHeight - 1;
+    scroll.classList.toggle('more', more);
+    scroll.classList.toggle('can', scroll.scrollHeight > scroll.clientHeight + 1);
+  };
+  scroll.addEventListener('scroll', fade, { passive: true });
+  scroll.addEventListener('click', (e) => {
+    const a = e.target.closest('.nlink');
+    if (a && !busy()) openRef(a.dataset.ref);
+  });
+  scroll.addEventListener('keydown', (e) => {
+    const a = e.target.closest && e.target.closest('.nlink');
+    if (a && (e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); openRef(a.dataset.ref); }
+  });
+  pg.notes = { wrap, sep, scroll, full, anim: null };
+  openNotes = pg;
+  setInfoOn(pg, true);
+  fade();
+  if (!transitionsOn()) { wrap.style.height = ''; return; }
+  const ease = glideEase;
+  pg.notes.anim = tween(420, (t) => t, (t) => {
+    wrap.style.height = full * ease(t) + 'px';
+    const line = easeOut(clamp01((t - .08) / .5));
+    sep.style.transform = `scaleX(${line})`;
+    sep.style.opacity = line;
+    const words = easeOut(clamp01((t - .25) / .75));
+    scroll.style.opacity = words;
+    scroll.style.transform = `translateY(${(1 - words) * 10}px)`;
+  }, () => { wrap.style.height = ''; if (pg.notes) pg.notes.anim = null; });
+}
+
+function closeNotes(pg, anim) {
+  const n = pg.notes;
+  if (!n) return;
+  pg.notes = null;
+  if (openNotes === pg) openNotes = null;
+  setInfoOn(pg, false);
+  if (n.anim) n.anim.cancel();
+  if (!anim || !transitionsOn()) { n.wrap.remove(); return; }
+  const from = n.wrap.offsetHeight, s0 = parseFloat(n.scroll.style.opacity || 1);
+  n.wrap.style.pointerEvents = 'none';
+  tween(260, accel(1.2), (t) => {
+    n.wrap.style.height = from * (1 - t) + 'px';
+    n.scroll.style.opacity = s0 * (1 - clamp01(t / .6));
+    n.sep.style.opacity = 1 - clamp01(t / .8);
+  }, () => n.wrap.remove());
 }
 
 /** Full-screen vertical pager: three pages that rotate as you swipe. */
@@ -1448,8 +1624,10 @@ function VersePager(ad) {
     ad.onPageChanged(keys[1]);
   }
 
+  // Notes that scroll take the touches that start on them.
+  const onNotes = (e) => e.target.closest && e.target.closest('.nscroll.can');
   view.addEventListener('pointerdown', (e) => {
-    if (pid !== null || e.button) return;
+    if (pid !== null || e.button || onNotes(e)) return;
     pid = e.pointerId;
     downX = e.clientX; downY = lastY = e.clientY;
     samples = [{ t: e.timeStamp, y: e.clientY }];
@@ -1495,6 +1673,7 @@ function VersePager(ad) {
   view.addEventListener('pointercancel', finish);
   let wheelAt = 0;
   view.addEventListener('wheel', (e) => { // mouse wheel and trackpads
+    if (onNotes(e)) return;
     e.preventDefault();
     if (Math.abs(e.deltaY) < 4 || e.timeStamp - wheelAt < 260) return;
     wheelAt = e.timeStamp;
@@ -2242,41 +2421,6 @@ function showProgress() {
   }
 }
 
-/** The info button's "Coming soon", in a bubble under it. A tap anywhere puts it away. */
-function showSoon(from) {
-  if (soon) { hideSoon(); return; }
-  const panel = el('fill'), catcher = el('fill');
-  const bubble = el('sheet soon', [text('Coming soon', 15, { color: C.text, bold: true, center: true })]);
-  bubble.setAttribute('role', 'status');
-  const o = app.getBoundingClientRect(), r = from.getBoundingClientRect();
-  bubble.style.right = 'auto';
-  panel.append(catcher, bubble);
-  panels.appendChild(panel);
-  const b = bubble.getBoundingClientRect(), cx = r.left - o.left + r.width / 2;
-  const left = Math.max(12, Math.min(o.width - 12 - b.width, cx - b.width / 2));
-  const above = r.top - o.top > o.height / 2; // low on the screen: it opens upward
-  bubble.style.left = left + 'px';
-  bubble.style.top = (above ? r.top - o.top - 8 - b.height : r.bottom - o.top + 8) + 'px';
-  bubble.style.transformOrigin = cx - left + 'px ' + (above ? '100%' : '0');
-  catcher.addEventListener('pointerdown', hideSoon);
-  soon = { panel, bubble, timer: setTimeout(hideSoon, 2200) };
-  syncHistory();
-  if (transitionsOn()) animate(bubble, (t) => ({ opacity: clamp01(t), transform: `scale(${.55 + .45 * t})` }), 300, overshoot(1));
-}
-
-function hideSoon() {
-  const s = soon;
-  if (!s) return;
-  soon = null;
-  clearTimeout(s.timer);
-  // The tap that put it away stays on the catcher, so it doesn't also press what's underneath.
-  s.bubble.style.pointerEvents = 'none';
-  if (!transitionsOn()) { s.panel.remove(); return; }
-  const a = animate(s.bubble, (t) => ({ opacity: 1 - t, transform: `scale(${1 - .3 * t})` }), 160, accel(1.6));
-  a.effect.updateTiming({ fill: 'both' });
-  a.onfinish = () => s.panel.remove();
-}
-
 function glassPill(label, fn) {
   const p = tap(el('pill frost', [text(label, 14, { bold: true, color: C.text })]), null, () => { bump(p); fn(); });
   return p;
@@ -2615,8 +2759,8 @@ function applyTheme() {
 function handleBack() {
   finishSwipe();
   if (!bible) return;
-  if (soon) { hideSoon(); return; }
   if (settings) { closeSettings(); return; }
+  if (openNotes && feed && feed.current() === openNotes) { closeNotes(openNotes, true); return; }
   navDir = -1;
   if (screen === FEED) { if (feedMode === DAILY) leaveDaily(true); else if (feedMode === MY_SAVED) showSaved(); else showHome(); }
   else if (homePage()) showHome();
@@ -2628,7 +2772,7 @@ function handleBack() {
 // The phone's back button/gesture: while there is somewhere to go back to inside the app, one spare
 // history entry catches it.
 let spare = false, popping = false;
-const deep = () => bible && (settings || soon || screen !== HOME);
+const deep = () => bible && (settings || screen !== HOME);
 function syncHistory() {
   if (popping || spare || !deep()) return;
   try { history.pushState({ vf: 1 }, ''); spare = true; } catch (e) { /* not allowed here */ }
