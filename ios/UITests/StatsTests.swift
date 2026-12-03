@@ -18,9 +18,9 @@ final class StatsTests: XCTestCase {
         return Int((utc.date(from: parts)!.timeIntervalSince1970 / 86_400).rounded())
     }
 
-    private func launch(days: [Int] = [], read: String = "", theme: String = "0", extra: [String] = []) {
+    private func launch(days: [Int] = [], read: String = "", theme: String = "0", pos: Int = 0, extra: [String] = []) {
         app.terminate()
-        app.launchArguments = ["-bg_style", theme, "-uitest", "YES", "-likes", "", "-read_pos", "0", "-read_part", "0",
+        app.launchArguments = ["-bg_style", theme, "-uitest", "YES", "-likes", "", "-read_pos", String(pos), "-read_part", "0",
                                "-days_opened", days.map { String(today - $0) }.joined(separator: ","),
                                "-read_verses", read] + extra
         app.launch()
@@ -58,8 +58,8 @@ final class StatsTests: XCTestCase {
         launch(days: [1], extra: ["-translation", "0"]) // the WEB has a footnote on Genesis 1:1
         app.buttons["Read"].firstMatch.tap(); pause(1.5)
         XCTAssertTrue(text("GENESIS 1:1").exists)
-        let verse = text("GENESIS 1:1").frame
         infoButton.tap(); pause(1.5)
+        let verse = text("GENESIS 1:1").frame // the box grows around its middle, so measure it open
         XCTAssertEqual(infoButton.value as? String, "Open")
         XCTAssertTrue(text("WEB FOOTNOTES").exists, "the translation's footnotes")
         XCTAssertTrue(text("TYNDALE OPEN STUDY NOTES").exists, "and Tyndale's notes, headed by their source")
@@ -80,21 +80,26 @@ final class StatsTests: XCTestCase {
         XCTAssertFalse(text("TYNDALE OPEN STUDY NOTES").exists, "tapping info again closes them")
         XCTAssertEqual(infoButton.value as? String, "Closed")
 
-        // A link opens that verse in Read: the first one in Genesis 1:1's note is 1:3-2:3.
+        // A link opens that verse in Read: John 3:16 (BSB, verse 26,126) links to 1 John 4:9 on the
+        // second line of Tyndale's note, in view without scrolling.
+        launch(days: [1], pos: 26_126, extra: ["-translation", "1"])
+        app.buttons["Read"].firstMatch.tap(); pause(1.5)
+        XCTAssertTrue(text("JOHN 3:16").exists)
         infoButton.tap(); pause(1.5)
         let link = app.links.firstMatch
         XCTAssertTrue(link.exists, "verses in the notes are links")
         if link.exists {
             link.tap(); pause(2)
-            XCTAssertTrue(text("GENESIS 1:3").exists, "the link opened Genesis 1:3")
+            XCTAssertTrue(text("1 JOHN 4:9").exists, "the link opened 1 John 4:9")
         }
 
-        // A swipe outside the notes moves on; the next verse starts closed.
+        // A swipe outside the notes (below the buttons) moves on; the next verse starts closed.
         infoButton.tap(); pause(1.5)
-        point(0.5, 0.86).press(forDuration: 0.02, thenDragTo: point(0.5, 0.5), withVelocity: 1400, thenHoldForDuration: 0)
+        let below = (infoButton.frame.maxY + app.buttons["Home"].firstMatch.frame.minY) / 2 / app.windows.firstMatch.frame.height
+        point(0.5, below).press(forDuration: 0.02, thenDragTo: point(0.5, below - 0.35), withVelocity: 1400, thenHoldForDuration: 0)
         pause(1.5)
-        XCTAssertTrue(text("GENESIS 1:4").exists, "next verse")
-        XCTAssertFalse(text("TYNDALE OPEN STUDY NOTES").isHittable, "its notes start closed")
+        XCTAssertTrue(text("1 JOHN 4:10").exists, "next verse")
+        XCTAssertFalse(text("TYNDALE OPEN STUDY NOTES").exists && text("TYNDALE OPEN STUDY NOTES").isHittable, "its notes start closed")
     }
 
     func test1Home() {
