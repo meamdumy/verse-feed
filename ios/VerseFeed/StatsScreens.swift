@@ -89,33 +89,25 @@ struct ProgressTile: View {
     }
 }
 
-/// Beside each verse's heart and Share: the info button. For now it only says "Coming soon".
+/// Beside each verse's heart and Share: the info button, which opens the notes on the verse.
 struct VerseInfoButton: View {
     let colors: FeedColors
-    @State private var soon = false
-    @State private var gen = 0
+    let light: Bool
+    let open: Bool
+    let action: () -> Void
 
     var body: some View {
-        Button {
-            gen += 1
-            let g = gen
-            soon = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { if g == gen { soon = false } }
-        } label: {
+        Button(action: action) {
             Image(systemName: "info.circle")
                 .font(.system(size: 18, weight: .semibold))
-                .foregroundStyle(colors.text)
+                .foregroundStyle(open ? (light ? Color.white : Color(red: 0.114, green: 0.125, blue: 0.145)) : colors.text)
                 .frame(width: 35, height: 35)
-                .background(Circle().fill(colors.pill))
+                .background(Circle().fill(open ? colors.text : colors.pill))
+                .animation(.easeOut(duration: 0.2), value: open)
         }
         .buttonStyle(BounceStyle())
-        .accessibilityLabel("About")
-        .popover(isPresented: $soon, arrowEdge: .top) {
-            Text("Coming soon")
-                .font(.system(size: 15, weight: .bold))
-                .padding(.horizontal, 20).padding(.vertical, 13)
-                .presentationCompactAdaptation(.popover)
-        }
+        .accessibilityLabel("Notes")
+        .accessibilityValue(open ? "Open" : "Closed")
     }
 }
 

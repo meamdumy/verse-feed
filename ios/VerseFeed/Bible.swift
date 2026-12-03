@@ -40,6 +40,8 @@ final class Bible {
     /// Verse indices for the verse of the day, in rotation order.
     let daily: [Int]
     let tags: Tags
+    /// Book index of each code the text uses ("GEN", "JOH", ...).
+    let codes: [String: Int]
 
     var count: Int { text.count }
 
@@ -98,6 +100,7 @@ final class Bible {
             bk.append(b); chs.append(ch); vs.append(v); texts.append(verseText)
         }
         book = bk; chapter = chs; verse = vs; text = texts
+        self.codes = codes
 
         var starts = Array(repeating: [Int](), count: Bible.names.count)
         for idx in 0..<texts.count {

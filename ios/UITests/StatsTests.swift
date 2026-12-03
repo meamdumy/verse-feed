@@ -1,6 +1,6 @@
 import XCTest
 
-/// The streak, reading progress, the info button and Clear progress.
+/// The streak, reading progress, the notes behind the info button and Clear progress.
 final class StatsTests: XCTestCase {
 
     private var app: XCUIApplication!
@@ -48,6 +48,54 @@ final class StatsTests: XCTestCase {
     private func button(_ s: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", s)).firstMatch }
     private func text(_ s: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
     private var onHome: Bool { app.staticTexts["Verse Feed"].exists }
+    private var infoButton: XCUIElement {
+        app.buttons.matching(NSPredicate(format: "label == 'Notes'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["Notes"].firstMatch
+    }
+
+    /// The notes behind the info button: they open inside the verse's box, scroll past six lines,
+    /// link to verses, and close again.
+    func test6Notes() {
+        launch(days: [1])
+        app.buttons["Read"].firstMatch.tap(); pause(1.5)
+        XCTAssertTrue(text("GENESIS 1:1").exists)
+        let verse = text("GENESIS 1:1").frame
+        infoButton.tap(); pause(1.5)
+        XCTAssertEqual(infoButton.value as? String, "Open")
+        XCTAssertTrue(text("WEB FOOTNOTES").exists, "the translation's footnotes")
+        XCTAssertTrue(text("TYNDALE OPEN STUDY NOTES").exists, "and Tyndale's notes, headed by their source")
+        XCTAssertLessThan(text("WEB FOOTNOTES").frame.minY, text("TYNDALE OPEN STUDY NOTES").frame.minY)
+        XCTAssertGreaterThan(text("WEB FOOTNOTES").frame.minY, verse.maxY + 100, "below the verse")
+        let notes = app.descendants(matching: .any)["notes"].firstMatch
+        XCTAssertTrue(notes.exists)
+        XCTAssertEqual(notes.frame.height, 6 * 21 + 22, accuracy: 3, "six lines and a heading, then it scrolls")
+        XCTAssertLessThan(infoButton.frame.maxY, app.buttons["Home"].firstMatch.frame.minY, "all on screen")
+        shot("notes-open")
+        let label = text("TYNDALE OPEN STUDY NOTES").frame.minY
+        notes.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: notes.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)), withVelocity: 300, thenHoldForDuration: 0.2)
+        pause(1.5)
+        XCTAssertTrue(text("GENESIS 1:1").exists, "a swipe on the notes leaves the verse")
+        XCTAssertLessThan(text("TYNDALE OPEN STUDY NOTES").frame.minY, label - 40, "and scrolls them")
+        shot("notes-scrolled")
+        infoButton.tap(); pause(1.5)
+        XCTAssertFalse(text("TYNDALE OPEN STUDY NOTES").exists, "tapping info again closes them")
+        XCTAssertEqual(infoButton.value as? String, "Closed")
+
+        // A link opens that verse in Read: the first one in Genesis 1:1's note is 1:3-2:3.
+        infoButton.tap(); pause(1.5)
+        let link = app.links.firstMatch
+        XCTAssertTrue(link.exists, "verses in the notes are links")
+        if link.exists {
+            link.tap(); pause(2)
+            XCTAssertTrue(text("GENESIS 1:3").exists, "the link opened Genesis 1:3")
+        }
+
+        // A swipe outside the notes moves on; the next verse starts closed.
+        infoButton.tap(); pause(1.5)
+        point(0.5, 0.86).press(forDuration: 0.02, thenDragTo: point(0.5, 0.5), withVelocity: 1400, thenHoldForDuration: 0)
+        pause(1.5)
+        XCTAssertTrue(text("GENESIS 1:4").exists, "next verse")
+        XCTAssertFalse(text("TYNDALE OPEN STUDY NOTES").isHittable, "its notes start closed")
+    }
 
     func test1Home() {
         launch(days: [40, 39, 38, 20, 6, 5, 4, 3, 2, 1])
@@ -60,23 +108,16 @@ final class StatsTests: XCTestCase {
         let start = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue reading' OR label BEGINSWITH 'Start reading'")).firstMatch
         XCTAssertEqual(pr.frame.minY - start.frame.maxY, 10, accuracy: 1.5, "progress right under Start reading")
         XCTAssertLessThan(pr.frame.maxY, button("Shuffle").frame.minY)
-        XCTAssertFalse(app.buttons["About"].exists, "no info button on Home")
+        XCTAssertFalse(app.buttons["Notes"].exists, "no info button on Home")
         shot("home")
 
         // The info button: next to each verse, right of Share.
         app.buttons["Read"].firstMatch.tap(); pause(1.5)
-        let info = app.buttons.matching(NSPredicate(format: "label == 'About'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["About"].firstMatch
+        let info = infoButton
         let share = app.buttons.matching(NSPredicate(format: "label == 'Share'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["Share"].firstMatch
         XCTAssertTrue(info.exists)
         XCTAssertEqual(info.frame.midY, share.frame.midY, accuracy: 1.5, "in the verse's row of buttons")
         XCTAssertEqual(info.frame.minX - share.frame.maxX, 8, accuracy: 1.5, "right of Share")
-        info.tap(); pause(1)
-        XCTAssertTrue(text("Coming soon").exists); shot("soon")
-        point(0.5, 0.4).tap(); pause(1)
-        XCTAssertFalse(text("Coming soon").exists, "a tap anywhere puts it away")
-        XCTAssertTrue(text("GENESIS 1:1").exists, "still on the feed")
-        info.tap(); pause(3.5)
-        XCTAssertFalse(text("Coming soon").exists, "it goes away by itself")
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
 
         // The streak's page.

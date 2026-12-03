@@ -11,7 +11,7 @@ fs.mkdirSync(path.join(out, 'fonts'), { recursive: true });
 for (const f of ['index.html', 'style.css', 'algorithm.js', 'app.js', 'icon.svg', 'fonts/NotoSerif-Regular.woff', 'fonts/README.txt']) {
   fs.copyFileSync(path.join(here, f), path.join(out, f));
 }
-const data = ['web.txt', 'bsb.txt', 'daily.txt', 'tags.txt'];
+const data = ['web.txt', 'bsb.txt', 'daily.txt', 'tags.txt', 'notes.txt'];
 for (const f of data) fs.copyFileSync(path.join(here, '..', 'assets', f), path.join(out, f));
 
 const read = (f) => fs.readFileSync(path.join(out, f), 'utf8');

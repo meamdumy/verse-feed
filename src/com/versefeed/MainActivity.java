@@ -139,7 +139,7 @@ public final class MainActivity extends Activity {
     private TextView homeStreak, homePercent, progressStatus;
     private Meter homeMeter;
     private View homeFlame, homeStreakTile, homeProgressTile;
-    private FrameLayout soonPanel; // the info button's "Coming soon"
+    private PageHolder openNotes; // the page whose notes are open
     private int[] savedOrder; // the verses being swiped through in MODE_SAVED, fixed when it opens
     private VersePager pager; // the feed on screen
     private int pendingSavedRow = -1, pendingSavedTop; // where to put the saved list when coming back to it
@@ -222,6 +222,16 @@ public final class MainActivity extends Activity {
         WordReveal reveal;
         ValueAnimator intro;
         float shown = -1f;
+        // The notes on the verse, open inside the box (null when closed).
+        View page;
+        ImageView info;
+        GradientDrawable infoBg;
+        ValueAnimator infoAnim;
+        LinearLayout notes;
+        View notesSep;
+        NotesScroll notesScroll;
+        ValueAnimator notesAnim;
+        int idx, binds;
     }
 
     // Arrival choreography, as fractions of a page's arrival (0 = off screen, 1 = settled):
@@ -410,12 +420,12 @@ public final class MainActivity extends Activity {
             finish();
             return;
         }
-        if (soonPanel != null) {
-            hideSoon();
-            return;
-        }
         if (settingsPanel != null) {
             closeSettings();
+            return;
+        }
+        if (openNotes != null && pager != null && pager.currentPage() == openNotes.page) {
+            closeNotes(openNotes, true);
             return;
         }
         navDir = -1;
@@ -1576,18 +1586,26 @@ public final class MainActivity extends Activity {
         actions.addView(gap2, new LinearLayout.LayoutParams(dp(8), 1));
         h.share = pill("Share", fPill, fText, null);
         actions.addView(h.share);
-        // About this verse: for now it only says "Coming soon".
+        // Notes on this verse: they open inside the box, below the verse.
         actions.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
         ImageView info = new ImageView(this);
         info.setImageResource(R.drawable.ic_info);
         info.setImageTintList(ColorStateList.valueOf(fText));
         info.setPadding(dp(8), dp(8), dp(8), dp(8));
-        info.setBackground(ripple(fPill, dp(20), false));
-        info.setContentDescription("About");
+        h.infoBg = new GradientDrawable();
+        h.infoBg.setColor(fPill);
+        h.infoBg.setCornerRadius(dp(20));
+        GradientDrawable infoMask = new GradientDrawable();
+        infoMask.setColor(Color.WHITE);
+        infoMask.setCornerRadius(dp(20));
+        info.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33808080), h.infoBg, infoMask));
+        info.setContentDescription("Notes");
+        if (Build.VERSION.SDK_INT >= 30) info.setStateDescription("Closed");
         info.setOnClickListener(v -> {
             bump(v);
-            showSoon(v);
+            toggleNotes(h);
         });
+        h.info = info;
         actions.addView(info, new LinearLayout.LayoutParams(dp(37), dp(37)));
         col.addView(actions, matchWrap(dp(18), 0));
 
@@ -1596,12 +1614,16 @@ public final class MainActivity extends Activity {
 
         page.addView(col, match());
         page.setTag(h);
+        h.page = page;
         return page;
     }
 
     private void bindPage(View page, int idx, int part, int mode) {
         PageHolder h = (PageHolder) page.getTag();
         int parts = paginator.parts(idx);
+        h.binds++;
+        if (h.notes != null) closeNotes(h, false);
+        h.idx = idx;
         h.ref.setText(bible.ref(idx));
         if (h.intro != null) {
             h.intro.cancel();
@@ -2485,6 +2507,18 @@ public final class MainActivity extends Activity {
         }), matchWrap(dp(10), 0));
         card.addView(s4, matchWrap(0, 0));
 
+        // Where the notes behind the info button come from (the Tyndale notes' license asks for this credit).
+        LinearLayout s5 = vertical();
+        TextView l5 = text("NOTES", 12, color(R.color.subtext));
+        l5.setTypeface(Typeface.DEFAULT_BOLD);
+        l5.setLetterSpacing(0.1f);
+        l5.setPadding(dp(4), 0, dp(4), 0);
+        s5.addView(l5, matchWrap(dp(18), dp(8)));
+        TextView credit = text(NOTES_CREDIT, 13, color(R.color.subtext));
+        credit.setPadding(dp(4), 0, dp(4), 0);
+        s5.addView(credit, matchWrap(0, 0));
+        card.addView(s5, matchWrap(0, 0));
+
         int sw = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
         int w = Math.min(dp(360), sw - dp(24));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w,
@@ -2534,6 +2568,7 @@ public final class MainActivity extends Activity {
         popIn(s2, 145);
         popIn(s3, 190);
         popIn(s4, 235);
+        popIn(s5, 280);
     }
 
     /** Shrinks the card back into the gear and lifts the dimming. */
@@ -2940,74 +2975,276 @@ public final class MainActivity extends Activity {
         else m.set(share);
     }
 
-    private final Runnable soonTimer = this::hideSoon;
+    // ------------------------------------------------------------------ notes on a verse
 
-    /** The info button's "Coming soon", in a bubble under it. A tap anywhere puts it away. */
-    private void showSoon(View from) {
-        if (soonPanel != null) {
-            hideSoon();
+    // The notes open inside the verse's box: it grows, a line is drawn across it, and the notes come
+    // up below. Past six lines they scroll, fading out at the bottom while there is more.
+    private static final int NOTE_LINE_DP = 21, NOTE_LINES = 6;
+    static final String NOTES_CREDIT = "Study notes adapted from Tyndale Open Study Notes. The original work by Tyndale House Publishers is available for free at http://www.tyndaleopenresources.com, under the CC BY-SA 4.0 license. Footnotes from the World English Bible and the Berean Standard Bible, both in the public domain.";
+
+    private void toggleNotes(PageHolder h) {
+        if (h.notes != null) {
+            closeNotes(h, true);
             return;
         }
-        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-        final FrameLayout panel = new FrameLayout(this);
-        View catcher = new View(this);
-        catcher.setOnTouchListener((v, e) -> { // the tap that puts it away doesn't press what's underneath
-            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) hideSoon();
-            return true;
-        });
-        panel.addView(catcher, match());
-        TextView bubble = text("Coming soon", 15, color(R.color.text));
-        bubble.setTypeface(Typeface.DEFAULT_BOLD);
-        bubble.setGravity(Gravity.CENTER);
-        bubble.setPadding(dp(20), dp(13), dp(20), dp(13));
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color(R.color.sheet));
-        bg.setCornerRadius(dp(20));
-        bg.setStroke(Math.max(1, dp(1) / 2 + 1), color(R.color.stroke));
-        bubble.setBackground(bg);
-        bubble.setElevation(dp(12));
-        bubble.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
-        bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
-        int w = bubble.getMeasuredWidth(), sw = decor.getWidth();
-        int[] at = new int[2];
-        from.getLocationInWindow(at);
-        float cx = at[0] + from.getWidth() / 2f;
-        int left = (int) Math.max(dp(12), Math.min(sw - dp(12) - w, cx - w / 2f));
-        boolean above = at[1] > decor.getHeight() / 2; // low on the screen: it opens upward
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
-        lp.leftMargin = left;
-        lp.topMargin = above ? at[1] - dp(8) - bubble.getMeasuredHeight() : at[1] + from.getHeight() + dp(8);
-        panel.addView(bubble, lp);
-        decor.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        soonPanel = panel;
-        handler.postDelayed(soonTimer, 2200);
-        if (!transitionsOn()) return;
-        bubble.setPivotX(cx - left);
-        bubble.setPivotY(above ? bubble.getMeasuredHeight() : 0f);
-        bubble.setAlpha(0f);
-        bubble.setScaleX(0.55f);
-        bubble.setScaleY(0.55f);
-        bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300)
-                .setInterpolator(new OvershootInterpolator(1.0f)).start();
+        final int binds = h.binds, idx = h.idx;
+        final Bible b = bible;
+        new Thread(() -> {
+            Notes.Result r;
+            try {
+                r = Notes.get(this, b.codes).of(b, idx);
+            } catch (Exception e) {
+                r = null;
+            }
+            final Notes.Result res = r;
+            runOnUiThread(() -> {
+                if (res == null) {
+                    say("Couldn’t load the notes");
+                    return;
+                }
+                if (h.binds != binds || h.notes != null || bible != b || pager == null
+                        || h.page.getParent() != pager) return; // moved on meanwhile
+                openNotes(h, res);
+            });
+        }).start();
     }
 
-    private void hideSoon() {
-        final FrameLayout panel = soonPanel;
-        if (panel == null) return;
-        soonPanel = null;
-        handler.removeCallbacks(soonTimer);
+    private TextView noteLabel(String s) {
+        TextView t = text(s, 12, fSub);
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setLetterSpacing(0.12f);
+        t.setAllCaps(true);
+        return t;
+    }
+
+    /** A note's text: paragraphs, bold, italic, and links to verses. */
+    private TextView noteText(String s) {
+        android.text.SpannableStringBuilder sb = new android.text.SpannableStringBuilder();
+        java.util.ArrayDeque<Object[]> open = new java.util.ArrayDeque<>(); // {tag, start, ref}
+        int i = 0, n = s.length();
+        while (i < n) {
+            int lt = s.indexOf('<', i);
+            if (lt < 0) lt = n;
+            if (lt > i) sb.append(s, i, lt);
+            if (lt >= n) break;
+            int gt = s.indexOf('>', lt);
+            if (gt < 0) {
+                sb.append(s, lt, n);
+                break;
+            }
+            String tag = s.substring(lt + 1, gt);
+            if (tag.equals("p")) {
+                sb.append('\n');
+                int gap = sb.length();
+                sb.append('\n'); // a short blank line between paragraphs
+                sb.setSpan(new android.text.style.RelativeSizeSpan(0.4f), gap, gap + 1, Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            } else if (tag.equals("b") || tag.equals("i") || tag.startsWith("a ")) {
+                open.push(new Object[] {tag.substring(0, 1), sb.length(), tag.startsWith("a ") ? tag.substring(2) : null});
+            } else if (tag.startsWith("/") && !open.isEmpty()) {
+                Object[] o = open.pop();
+                int start = (int) o[1];
+                Object span;
+                if ("b".equals(o[0])) span = new StyleSpan(Typeface.BOLD);
+                else if ("i".equals(o[0])) span = new StyleSpan(Typeface.ITALIC);
+                else span = new RefSpan((String) o[2]);
+                if (sb.length() > start) sb.setSpan(span, start, sb.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+            }
+            i = gt + 1;
+        }
+        TextView t = text("", 15, fText);
+        t.setText(sb);
+        t.setLineSpacing(Math.max(0, dp(NOTE_LINE_DP) - t.getPaint().getFontMetricsInt(null)), 1f);
+        t.setMovementMethod(android.text.method.LinkMovementMethod.getInstance());
+        t.setHighlightColor(Color.TRANSPARENT);
+        return t;
+    }
+
+    /** A link in a note to a verse ("JOH 3:16"): underlined, in the note's own colour. */
+    private final class RefSpan extends android.text.style.ClickableSpan {
+        final String ref;
+
+        RefSpan(String ref) {
+            this.ref = ref;
+        }
+
+        @Override
+        public void onClick(View v) {
+            openRef(ref);
+        }
+
+        @Override
+        public void updateDrawState(TextPaint tp) {
+            tp.setUnderlineText(true);
+        }
+    }
+
+    /** Opens the Read feed at a verse a note links to. */
+    private void openRef(String ref) {
+        int sp = ref.indexOf(' '), colon = ref.indexOf(':');
+        if (bible == null || sp <= 0 || colon < sp) return;
+        Integer b = bible.codes.get(ref.substring(0, sp));
+        if (b == null) return;
+        int c, v;
+        try {
+            c = Integer.parseInt(ref.substring(sp + 1, colon));
+            v = Integer.parseInt(ref.substring(colon + 1));
+        } catch (NumberFormatException e) {
+            return;
+        }
+        int i = bible.indexOf(b, c, v);
+        if (i < 0) i = bible.indexAtOrAfter(b, c, v);
+        navDir = 1;
+        navKeepBar = true;
+        showFeed(MODE_READ, i);
+    }
+
+    /** The info button, filled in while the notes are open. */
+    private void setInfoOn(PageHolder h, boolean on, boolean animate) {
+        int fill = on ? fText : fPill, ink = on ? (fLightBars ? Color.WHITE : 0xFF1D2025) : fText;
+        if (Build.VERSION.SDK_INT >= 30) h.info.setStateDescription(on ? "Open" : "Closed");
+        if (h.infoAnim != null) h.infoAnim.cancel();
+        h.infoAnim = null;
+        if (!animate || !transitionsOn()) {
+            h.infoBg.setColor(fill);
+            h.info.setImageTintList(ColorStateList.valueOf(ink));
+            return;
+        }
+        int fill0 = h.infoBg.getColor() == null ? fPill : h.infoBg.getColor().getDefaultColor();
+        int ink0 = h.info.getImageTintList() == null ? fText : h.info.getImageTintList().getDefaultColor();
+        ArgbEvaluator argb = new ArgbEvaluator();
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(200);
+        va.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            h.infoBg.setColor((int) argb.evaluate(t, fill0, fill));
+            h.info.setImageTintList(ColorStateList.valueOf((int) argb.evaluate(t, ink0, ink)));
+        });
+        h.infoAnim = va;
+        va.start();
+    }
+
+    private void openNotes(PageHolder h, Notes.Result r) {
+        if (openNotes != null && openNotes != h) closeNotes(openNotes, false);
+        LinearLayout list = vertical();
+        boolean first = true;
+        if (!r.foot.isEmpty()) {
+            list.addView(noteLabel(bible.abbr + " footnotes"), matchWrap(0, dp(8)));
+            first = false;
+            for (int k = 0; k < r.foot.size(); k++) list.addView(noteText(r.foot.get(k)), matchWrap(k == 0 ? 0 : dp(8), 0));
+        }
+        if (!r.study.isEmpty()) {
+            list.addView(noteLabel("Tyndale Open Study Notes"), matchWrap(first ? 0 : dp(16), dp(8)));
+            first = false;
+            for (int k = 0; k < r.study.size(); k++) list.addView(noteText(r.study.get(k)), matchWrap(k == 0 ? 0 : dp(8), 0));
+        }
+        if (first) list.addView(text("No notes on this verse", 15, fSub), matchWrap(0, 0));
+
+        NotesScroll scroll = new NotesScroll(this, dp(36));
+        scroll.addView(list, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        scroll.setContentDescription("Notes on " + bible.ref(h.idx));
+        View sep = new View(this);
+        sep.setBackgroundColor(fBoxStroke);
+        LinearLayout wrap = vertical();
+        wrap.addView(sep, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1))));
+        ((LinearLayout.LayoutParams) sep.getLayoutParams()).topMargin = dp(15);
+        ((LinearLayout.LayoutParams) sep.getLayoutParams()).bottomMargin = dp(15);
+        wrap.addView(scroll, matchWrap(0, 0));
+
+        // Six lines (and the heading above them), or what's left of the screen if that's less.
+        View col = (View) h.box.getParent();
+        int room = col.getHeight() - col.getPaddingTop() - col.getPaddingBottom() - h.box.getHeight() - dp(18) - h.actions.getHeight();
+        int chrome = dp(15) * 2 + Math.max(1, dp(1));
+        int most = Math.max(3 * dp(NOTE_LINE_DP), Math.min(NOTE_LINES * dp(NOTE_LINE_DP) + dp(22), room - chrome));
+        scroll.setMaxHeight(most);
+        int inner = h.box.getWidth() - h.box.getPaddingLeft() - h.box.getPaddingRight();
+        wrap.measure(View.MeasureSpec.makeMeasureSpec(inner, View.MeasureSpec.EXACTLY), View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
+        final int full = wrap.getMeasuredHeight();
+
+        LinearLayout.LayoutParams lp = matchWrap(0, 0);
+        ((LinearLayout) h.box).addView(wrap, lp);
+        h.notes = wrap;
+        h.notesSep = sep;
+        h.notesScroll = scroll;
+        openNotes = h;
+        setInfoOn(h, true, true);
+        if (!transitionsOn()) return;
+        lp.height = 0;
+        sep.setScaleX(0f);
+        sep.setAlpha(0f);
+        scroll.setAlpha(0f);
+        PathInterpolator glide = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(420);
+        va.setInterpolator(new LinearInterpolator());
+        va.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            lp.height = Math.round(full * glide.getInterpolation(t));
+            wrap.setLayoutParams(lp);
+            float line = easeOut(clamp01((t - 0.08f) / 0.5f));
+            sep.setScaleX(line);
+            sep.setAlpha(line);
+            float words = easeOut(clamp01((t - 0.25f) / 0.75f));
+            scroll.setAlpha(words);
+            scroll.setTranslationY((1f - words) * dp(10));
+        });
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator a) {
+                lp.height = ViewGroup.LayoutParams.WRAP_CONTENT;
+                wrap.setLayoutParams(lp);
+                if (h.notesAnim == va) h.notesAnim = null;
+            }
+        });
+        h.notesAnim = va;
+        va.start();
+    }
+
+    private void closeNotes(PageHolder h, boolean animate) {
+        final LinearLayout wrap = h.notes;
+        if (wrap == null) return;
+        final View sep = h.notesSep;
+        final NotesScroll scroll = h.notesScroll;
+        h.notes = null;
+        h.notesSep = null;
+        h.notesScroll = null;
+        if (openNotes == h) openNotes = null;
+        if (h.notesAnim != null) {
+            ValueAnimator a = h.notesAnim;
+            h.notesAnim = null;
+            a.removeAllListeners();
+            a.cancel();
+        }
+        setInfoOn(h, false, animate);
         Runnable remove = () -> {
-            ViewGroup parent = (ViewGroup) panel.getParent();
-            if (parent != null) parent.removeView(panel);
+            ViewGroup parent = (ViewGroup) wrap.getParent();
+            if (parent != null) parent.removeView(wrap);
         };
-        if (!transitionsOn()) {
+        if (!animate || !transitionsOn()) {
             remove.run();
             return;
         }
-        panel.getChildAt(1).animate().alpha(0f).scaleX(0.7f).scaleY(0.7f).setDuration(160)
-                .setInterpolator(new AccelerateInterpolator(1.6f)).withEndAction(remove).start();
+        final int from = wrap.getHeight();
+        final float s0 = scroll.getAlpha();
+        final LinearLayout.LayoutParams lp = (LinearLayout.LayoutParams) wrap.getLayoutParams();
+        wrap.setEnabled(false);
+        scroll.setEnabled(false);
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(260);
+        va.setInterpolator(new AccelerateInterpolator(1.2f));
+        va.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            lp.height = Math.round(from * (1f - t));
+            wrap.setLayoutParams(lp);
+            scroll.setAlpha(s0 * (1f - clamp01(t / 0.6f)));
+            sep.setAlpha(1f - clamp01(t / 0.8f));
+        });
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator a) {
+                remove.run();
+            }
+        });
+        va.start();
     }
 
     private void turnGear(boolean open, boolean anim) {

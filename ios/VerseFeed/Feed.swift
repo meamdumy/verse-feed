@@ -89,6 +89,12 @@ final class PageModel: ObservableObject {
     @Published var progress: Double
     @Published var liked = false
     @Published var pops: [Int] = [] // double-tap hearts in flight
+    /// The notes on the verse, while they're open.
+    @Published var notes: Notes.Result?
+    /// Where the open notes are on screen, and whether they scroll (then a swipe on them is theirs).
+    var notesFrame: CGRect = .zero
+    var notesScroll = false
+    let abbr: String
 
     init(key: Int, source: FeedSource, progress: Double) {
         self.key = key
@@ -99,6 +105,7 @@ final class PageModel: ObservableObject {
         parts = source.parts(key)
         chunk = source.paginator.chunk(source.bible.text[v], part: part)
         words = chunk.components(separatedBy: " ")
+        abbr = source.bible.translation.abbr
         self.progress = progress
     }
 }
@@ -120,7 +127,12 @@ struct PageView: View {
     let onContext: () -> Void
     let onLike: () -> Void
     let onDoubleTap: () -> Void
+    let onInfo: () -> Void
+    let onLink: (URL) -> Void
     let light: Bool
+
+    @State private var baseHeight: CGFloat = 0 // the box without its notes
+    @State private var pageHeight: CGFloat = 0
 
     // Arrival choreography over the whole swipe: the box fades in first, the words follow as it
     // lands, the buttons come last. A leaving page plays it in reverse.
@@ -154,8 +166,20 @@ struct PageView: View {
                     }
                     .padding(.top, 4)
                 }
+                if let notes = model.notes {
+                    NotesPanel(result: notes, abbr: model.abbr, ref: model.ref, colors: colors, maxHeight: notesMax,
+                               onFrame: { [weak m = model] f, s in m?.notesFrame = f; m?.notesScroll = s },
+                               onLink: onLink)
+                        .padding(.top, -12) // the stack's spacing; the line has its own
+                        .transition(.opacity)
+                }
             }
             .padding(22)
+            .background(GeometryReader { g in
+                Color.clear.onAppear { if model.notes == nil { baseHeight = g.size.height } }
+                    .onChange(of: g.size.height) { _, h in if model.notes == nil { baseHeight = h } }
+            })
+            .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(colors.boxFill))
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(colors.boxStroke, lineWidth: 1))
             .overlay(alignment: .topTrailing) {
@@ -179,7 +203,7 @@ struct PageView: View {
                 .buttonStyle(BounceStyle())
                 .accessibilityLabel(model.liked ? "Unlike" : "Like")
                 pill("Share", action: onShare)
-                VerseInfoButton(colors: colors)
+                VerseInfoButton(colors: colors, light: light, open: model.notes != nil, action: onInfo)
             }
             .opacity(btn)
             .offset(y: (1 - btn) * 10)
@@ -192,8 +216,19 @@ struct PageView: View {
         .scaleEffect(0.92 + 0.08 * r)
         .opacity(r)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(GeometryReader { g in
+            Color.clear.onAppear { pageHeight = g.size.height }.onChange(of: g.size.height) { _, h in pageHeight = h }
+        })
         .contentShape(Rectangle())
         .onTapGesture(count: 2, perform: onDoubleTap)
+    }
+
+    /// Six lines of notes and the heading above them, or what's left of the screen if that's less.
+    private var notesMax: CGFloat {
+        let most = NotesPanel.lines * NotesPanel.line + 22
+        guard pageHeight > 0, baseHeight > 0 else { return most }
+        let room = pageHeight - (metrics.top + 64) - (metrics.bottom + bottomInset) - baseHeight - 18 - 35 - 31
+        return max(3 * NotesPanel.line, min(most, room))
     }
 
     /// The verse with its words fading in one after another, in reading order.
@@ -227,11 +262,12 @@ final class PageController: UIHostingController<PageView> {
 
     init(model: PageModel, metrics: PageMetrics, colors: FeedColors, showContext: Bool, bottomInset: CGFloat,
          light: Bool, onShare: @escaping () -> Void, onContext: @escaping () -> Void,
-         onLike: @escaping () -> Void, onDoubleTap: @escaping () -> Void) {
+         onLike: @escaping () -> Void, onDoubleTap: @escaping () -> Void, onInfo: @escaping () -> Void,
+         onLink: @escaping (URL) -> Void) {
         self.model = model
         super.init(rootView: PageView(model: model, metrics: metrics, colors: colors, showContext: showContext,
                                       bottomInset: bottomInset, onShare: onShare, onContext: onContext,
-                                      onLike: onLike, onDoubleTap: onDoubleTap, light: light))
+                                      onLike: onLike, onDoubleTap: onDoubleTap, onInfo: onInfo, onLink: onLink, light: light))
         safeAreaRegions = []
         view.backgroundColor = .clear
     }
@@ -261,6 +297,7 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     private let onPageChanged: (Int) -> Void
     private let onShare: (Int) -> Void
     private let onContext: (Int) -> Void
+    private let onOpenVerse: (Int) -> Void
     private let likes: Likes
     private let onLikes: () -> Void
     private let light: Bool
@@ -289,7 +326,8 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
 
     init(source: FeedSource, startKey: Int, colors: FeedColors, bottomInset: CGFloat, backdrop: Backdrop,
          likes: Likes, light: Bool, onLikes: @escaping () -> Void,
-         onPageChanged: @escaping (Int) -> Void, onShare: @escaping (Int) -> Void, onContext: @escaping (Int) -> Void) {
+         onPageChanged: @escaping (Int) -> Void, onShare: @escaping (Int) -> Void, onContext: @escaping (Int) -> Void,
+         onOpenVerse: @escaping (Int) -> Void) {
         self.source = source
         self.likes = likes
         self.light = light
@@ -300,6 +338,7 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
         self.onPageChanged = onPageChanged
         self.onShare = onShare
         self.onContext = onContext
+        self.onOpenVerse = onOpenVerse
         keys[1] = startKey
         super.init(nibName: nil, bundle: nil)
     }
@@ -399,7 +438,34 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
                                       model.pops.append(self.popCount)
                                   }
                                   self.setLiked(v, true) // like TikTok: a double tap only ever likes
+                              },
+                              onInfo: { [weak self, weak model] in
+                                  guard let self, let model else { return }
+                                  self.toggleNotes(model)
+                              },
+                              onLink: { [weak self] url in
+                                  guard let self, let i = Notes.verse(url, in: self.source.bible) else { return }
+                                  self.onOpenVerse(i)
                               })
+    }
+
+    /// Opens a verse's notes (loading them the first time), or closes them.
+    private func toggleNotes(_ model: PageModel) {
+        let quick = UIAccessibility.isReduceMotionEnabled
+        if model.notes != nil {
+            withAnimation(quick ? nil : .easeIn(duration: 0.26)) { model.notes = nil }
+            return
+        }
+        let bible = source.bible, v = model.verseIndex
+        DispatchQueue.global(qos: .userInitiated).async {
+            let r = Notes.load(codes: bible.codes).of(bible, v)
+            DispatchQueue.main.async { [weak self, weak model] in
+                guard let self, let model, model.notes == nil,
+                      self.pages.contains(where: { $0?.model === model }) else { return } // moved on meanwhile
+                for pc in self.pages.compactMap({ $0 }) where pc.model !== model && pc.model.notes != nil { pc.model.notes = nil }
+                withAnimation(quick ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.42)) { model.notes = r }
+            }
+        }
     }
 
     /// Likes or un-likes a verse; every page showing it follows (a long verse can fill several).
@@ -464,6 +530,8 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
 
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard let pan = g as? UIPanGestureRecognizer else { return true }
+        // Notes that scroll take the swipes that start on them.
+        if let m = pages[1]?.model, m.notes != nil, m.notesScroll, m.notesFrame.contains(pan.location(in: nil)) { return false }
         let v = pan.velocity(in: view)
         return abs(v.y) > abs(v.x)
     }
@@ -630,11 +698,13 @@ struct FeedPager: UIViewControllerRepresentable {
     let onPageChanged: (Int) -> Void
     let onShare: (Int) -> Void
     let onContext: (Int) -> Void
+    let onOpenVerse: (Int) -> Void
     let onMake: (FeedController) -> Void
 
     func makeUIViewController(context: Context) -> FeedController {
         let vc = FeedController(source: session.source, startKey: session.startKey, colors: colors, bottomInset: bottomInset,
-                       backdrop: backdrop, likes: likes, light: light, onLikes: onLikes, onPageChanged: onPageChanged, onShare: onShare, onContext: onContext)
+                       backdrop: backdrop, likes: likes, light: light, onLikes: onLikes, onPageChanged: onPageChanged, onShare: onShare,
+                       onContext: onContext, onOpenVerse: onOpenVerse)
         onMake(vc)
         return vc
     }
@@ -681,6 +751,7 @@ struct FeedScreen: View {
                   },
                   onShare: { app.share($0) },
                   onContext: { v in app.go(.feed(.read, v), from: mode == .saved ? .trailing : .leading) },
+                  onOpenVerse: { v in app.go(.feed(.read, v), from: .trailing) },
                   onMake: { vc in
                       guard layer == app.beside?.id else { return }
                       vc.startArriving()

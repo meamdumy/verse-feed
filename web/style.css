@@ -109,7 +109,16 @@ body { font-family: var(--sans); color: var(--text); -webkit-text-size-adjust: 1
 .day.picked .dot { transform: scale(1.14); }
 .daybox { overflow: hidden; }
 .dtile { background: var(--track); border-radius: 16px; }
-.soon { position: absolute; padding: 13px 20px; border-radius: 20px; white-space: nowrap; }
+/* The notes on a verse, inside its box */
+.notes { overflow: hidden; }
+.nsep { height: 1px; margin: 15px 0 15px; transform-origin: 50% 50%; }
+.nscroll { overflow-y: auto; overscroll-behavior: contain; touch-action: pan-y; scrollbar-width: none; font-size: 15px; line-height: 21px; }
+.nscroll::-webkit-scrollbar { display: none; }
+.nscroll.more { -webkit-mask-image: linear-gradient(#000 calc(100% - 36px), transparent); mask-image: linear-gradient(#000 calc(100% - 36px), transparent); }
+.nlabel:not(:first-child) { margin-top: 16px; }
+.ntext + .ntext, .np + .np { margin-top: 8px; }
+.nlink { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 3px; cursor: pointer; }
+.vinfo { transition: background-color .2s, color .2s; }
 .gear { width: 44px; height: 44px; border-radius: 22px; padding: 10px; color: var(--text); flex: none; }
 svg { display: block; width: 100%; height: 100%; fill: currentColor; }
 .card { border-radius: 24px; padding: 20px 22px 18px; color: #fff; }

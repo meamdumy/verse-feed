@@ -78,9 +78,15 @@ final class AnimationTour: XCTestCase {
         tap("Home", "saved-home"); pause(2)
         tap("Read", "read-again"); pause(2)
 
-        // The info button's bubble on the feed.
-        (app.buttons.matching(NSPredicate(format: "label == 'About'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["About"].firstMatch).tap(); step("soon"); pause(1.2)
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap(); step("soon-close"); pause(1.5)
+        // The notes on a verse: open, scroll, close.
+        let info = app.buttons.matching(NSPredicate(format: "label == 'Notes'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["Notes"].firstMatch
+        info.tap(); step("notes-open"); pause(1.5)
+        let notes = app.descendants(matching: .any)["notes"].firstMatch
+        if notes.exists {
+            notes.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.8)).press(forDuration: 0.05, thenDragTo: notes.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.1)), withVelocity: 300, thenHoldForDuration: 0.2)
+            step("notes-scroll"); pause(1.5)
+        }
+        info.tap(); step("notes-close"); pause(1.5)
 
         // Read -> Shuffle: the feed pushes sideways, the counter stays put.
         tap("Shuffle", "tab-shuffle"); pause(2)

@@ -48,6 +48,8 @@ final class Bible implements Tags.Index {
     final int[][] chapterStart;
     /** Verse indices for the verse of the day, in rotation order. */
     final int[] daily;
+    /** Book index of each code the text uses ("GEN", "JOH", ...). */
+    final HashMap<String, Integer> codes;
     final Tags tags;
 
     private static Bible instance;
@@ -138,6 +140,7 @@ final class Bible implements Tags.Index {
             if (cs[chapter[i] - 1] < 0) cs[chapter[i] - 1] = i;
         }
 
+        this.codes = codes;
         daily = loadDaily(ctx, codes);
         try (BufferedReader r = new BufferedReader(new InputStreamReader(
                 ctx.getAssets().open("tags.txt"), StandardCharsets.UTF_8), 1 << 16)) {
