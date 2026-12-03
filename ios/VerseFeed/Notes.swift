@@ -18,8 +18,8 @@ final class Notes {
         let text: String
     }
 
-    /// Where the notes come from, for Settings (the Tyndale notes' license asks for this credit).
-    static let credit = "Study notes adapted from Tyndale Open Study Notes. The original work by Tyndale House Publishers is available for free at http://www.tyndaleopenresources.com, under the CC BY-SA 4.0 license. Footnotes from the World English Bible and the Berean Standard Bible, both in the public domain."
+    /// The Tyndale notes' license asks for credit; it closes their part (the source is named above them).
+    static let credit = "Adapted from Tyndale Open Study Notes, © 2022 Tyndale House Publishers, CC BY-SA 4.0."
 
     private static var shared: Notes?
     private static let lock = NSLock()
@@ -208,6 +208,11 @@ struct NotesPanel: View {
             if !result.study.isEmpty {
                 label("Tyndale Open Study Notes").padding(.top, result.foot.isEmpty ? 0 : 16)
                 notes(result.study)
+                Text(Notes.credit)
+                    .font(.system(size: 12))
+                    .foregroundStyle(colors.sub)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .padding(.top, 12)
             }
             if result.foot.isEmpty && result.study.isEmpty {
                 Text("No notes on this verse").font(.system(size: 15)).foregroundStyle(colors.sub)

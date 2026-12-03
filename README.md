@@ -87,8 +87,19 @@ for a year. [AltStore](https://altstore.io) works too, and can renew the app ove
 - **Progress:** the bar under Continue reading shows how much of the Bible you've read. A verse
   counts once it's on screen in any feed. Tap it to see each book. Both translations share it.
 - **Clear progress** in settings starts the reading count over. The streak, daily times and saved verses stay.
-- **The info button** (next to each verse's heart and Share) says "Coming soon" for now.
 - Everything stays on your device, like the rest of the app.
+
+## Notes on a verse
+- **The info button** (next to each verse's heart and Share) opens notes on the verse inside its box,
+  below a line: the translation's own footnotes (WEB or BSB), then the
+  [Tyndale Open Study Notes](https://tyndaleopenresources.com). Each part is headed by where it comes
+  from. Tap the button again (or Back) to close them.
+- Past six lines the notes scroll like a page, fading out at the bottom while there's more. A swipe on
+  them scrolls them; a swipe anywhere else goes to the next verse.
+- **Verses mentioned in the notes are links**: tap one to read it in Read.
+- A verse without a note of its own shows the note on its passage (John 11:35 shows the one on
+  11:1–57). The notes work offline; they add about 2 MB to the apps.
+- How the notes file is made, and what was changed: [notes/README.md](notes/README.md).
 
 ## How the algorithm works
 Shuffle learns from the verses you like. It all happens on your device: no account, nothing sent
@@ -165,6 +176,8 @@ The iOS app is a native SwiftUI version in `ios/`, with its Xcode project descri
 - `src/com/versefeed/Algorithm.java`, `ShuffleFeed.java`, `Tags.java`: what Shuffle shows. Each like gives its verse's tags
   a point; from 20 points on, Shuffle leans towards the tags with the most (the newest 150 points count),
   and every fifth verse stays random.
+- `src/com/versefeed/Notes.java`, `NotesScroll.java`: the notes behind the info button, and their scrolling
+  area (iPhone: `Notes.swift`).
 - `src/com/versefeed/HeartDrawable.java`, `BlurBar.java`: the heart, and the frosted bottom bar.
 - `src/com/versefeed/MainActivity.java`: home, feed, browse and search screens, transitions.
 - `ios/VerseFeed/`: the iPhone app (SwiftUI). `Swipe.swift` and `Strip.swift` are swiping between tabs, `Feed.swift` is the swipe pager (a port of
@@ -177,10 +190,17 @@ The iOS app is a native SwiftUI version in `ios/`, with its Xcode project descri
 - `assets/bsb.txt`: BSB text from eBible.org (`engbsb_vpl`); see `assets/bsb_about.htm`. Two
   conversion artifacts were tidied: 29 stray spaces left before punctuation where footnote
   markers had been removed, and a missing space in `EPH 3:14`.
+- `assets/notes.txt`: the notes on each verse, made by `notes/make-notes.mjs` (see `notes/README.md`).
 
 ## License
 The app's code is under the [MIT License](LICENSE). The Home, Read, Search and Settings icons are
 Material Icons by Google (Apache License 2.0).
+
+The study notes are adapted from Tyndale Open Study Notes. The original work by Tyndale House
+Publishers is available for free at http://www.tyndaleopenresources.com. They are © 2022 Tyndale
+House Publishers and, as changed here, stay under the
+[CC BY-SA 4.0 license](https://creativecommons.org/licenses/by-sa/4.0/) (the `T` lines of
+`assets/notes.txt`); the changes are listed in [notes/README.md](notes/README.md).
 
 ## Text
 Both translations are in the public domain. "World English Bible" is a trademark of eBible.org;

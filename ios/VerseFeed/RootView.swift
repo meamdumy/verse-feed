@@ -180,26 +180,7 @@ struct SettingsOverlay: View {
                 .onTapGesture { app.closeSettings() }
                 .transition(.opacity)
 
-            ViewThatFits(in: .vertical) { // on a short screen it scrolls
-                card
-                ScrollView(showsIndicators: false) { card }
-            }
-            .onAppear { shown = true }
-            .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
-            .frame(width: min(360, UIScreen.main.bounds.width - 32))
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(c.stroke, lineWidth: 1))
-            .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("SettingsCard")
-            .padding(.top, 90) // below the title and the gear
-            .transition(.scale(scale: 0.55, anchor: UnitPoint(x: 0.92, y: 0)).combined(with: .opacity))
-        }
-    }
-
-    private var card: some View {
-        let c = app.ui
-        return VStack(alignment: .leading, spacing: 0) {
+            VStack(alignment: .leading, spacing: 0) {
                 Text("Settings").font(.system(size: 20, weight: .bold)).foregroundStyle(c.text)
                     .popIn(shown, delay: 0.06)
 
@@ -240,16 +221,18 @@ struct SettingsOverlay: View {
                         .padding(.top, 10)
                 }
                 .popIn(shown, delay: 0.235)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    label("Notes")
-                    Text(Notes.credit)
-                        .font(.system(size: 13)).foregroundStyle(c.subtext)
-                        .padding(.leading, 4)
-                        .fixedSize(horizontal: false, vertical: true)
-                }
-                .popIn(shown, delay: 0.28)
             }
+            .onAppear { shown = true }
+            .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
+            .frame(width: min(360, UIScreen.main.bounds.width - 32))
+            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet))
+            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(c.stroke, lineWidth: 1))
+            .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+            .accessibilityElement(children: .contain)
+            .accessibilityIdentifier("SettingsCard")
+            .padding(.top, 90) // below the title and the gear
+            .transition(.scale(scale: 0.55, anchor: UnitPoint(x: 0.92, y: 0)).combined(with: .opacity))
+        }
     }
 
     private func label(_ s: String) -> some View {

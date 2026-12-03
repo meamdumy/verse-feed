@@ -2507,18 +2507,6 @@ public final class MainActivity extends Activity {
         }), matchWrap(dp(10), 0));
         card.addView(s4, matchWrap(0, 0));
 
-        // Where the notes behind the info button come from (the Tyndale notes' license asks for this credit).
-        LinearLayout s5 = vertical();
-        TextView l5 = text("NOTES", 12, color(R.color.subtext));
-        l5.setTypeface(Typeface.DEFAULT_BOLD);
-        l5.setLetterSpacing(0.1f);
-        l5.setPadding(dp(4), 0, dp(4), 0);
-        s5.addView(l5, matchWrap(dp(18), dp(8)));
-        TextView credit = text(NOTES_CREDIT, 13, color(R.color.subtext));
-        credit.setPadding(dp(4), 0, dp(4), 0);
-        s5.addView(credit, matchWrap(0, 0));
-        card.addView(s5, matchWrap(0, 0));
-
         int sw = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
         int w = Math.min(dp(360), sw - dp(24));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w,
@@ -2568,7 +2556,6 @@ public final class MainActivity extends Activity {
         popIn(s2, 145);
         popIn(s3, 190);
         popIn(s4, 235);
-        popIn(s5, 280);
     }
 
     /** Shrinks the card back into the gear and lifts the dimming. */
@@ -2980,7 +2967,8 @@ public final class MainActivity extends Activity {
     // The notes open inside the verse's box: it grows, a line is drawn across it, and the notes come
     // up below. Past six lines they scroll, fading out at the bottom while there is more.
     private static final int NOTE_LINE_DP = 21, NOTE_LINES = 6;
-    static final String NOTES_CREDIT = "Study notes adapted from Tyndale Open Study Notes. The original work by Tyndale House Publishers is available for free at http://www.tyndaleopenresources.com, under the CC BY-SA 4.0 license. Footnotes from the World English Bible and the Berean Standard Bible, both in the public domain.";
+    // The Tyndale notes' license asks for credit; it closes their part (the source is named above them).
+    private static final String NOTES_CREDIT = "Adapted from Tyndale Open Study Notes, © 2022 Tyndale House Publishers, CC BY-SA 4.0.";
 
     private void toggleNotes(PageHolder h) {
         if (h.notes != null) {
@@ -3136,6 +3124,7 @@ public final class MainActivity extends Activity {
             list.addView(noteLabel("Tyndale Open Study Notes"), matchWrap(first ? 0 : dp(16), dp(8)));
             first = false;
             for (int k = 0; k < r.study.size(); k++) list.addView(noteText(r.study.get(k)), matchWrap(k == 0 ? 0 : dp(8), 0));
+            list.addView(text(NOTES_CREDIT, 12, fSub), matchWrap(dp(12), 0));
         }
         if (first) list.addView(text("No notes on this verse", 15, fSub), matchWrap(0, 0));
 

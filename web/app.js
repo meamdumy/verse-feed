@@ -1410,7 +1410,8 @@ function playIntro(pg) {
 // The notes on a verse open inside its box: the box grows, a line is drawn across it, and the notes
 // come up below. Past six lines they scroll, fading out at the bottom while there is more.
 const NOTE_LINE = 21, NOTE_LINES = 6;
-const NOTES_CREDIT = 'Study notes adapted from Tyndale Open Study Notes. The original work by Tyndale House Publishers is available for free at http://www.tyndaleopenresources.com, under the CC BY-SA 4.0 license. Footnotes from the World English Bible and the Berean Standard Bible, both in the public domain.';
+// The Tyndale notes' license asks for credit; it closes their part (the source is named above them).
+const NOTES_CREDIT = 'Adapted from Tyndale Open Study Notes, © 2022 Tyndale House Publishers, CC BY-SA 4.0.';
 let openNotes = null; // the page whose notes are open
 
 /** A note's text: paragraphs (<p>), <b>, <i>, and <a BOOK c:v> links to verses. */
@@ -1466,7 +1467,11 @@ async function toggleNotes(pg) {
   const col = pg.col, label = (s) => text(s.toUpperCase(), 12, { color: col.sub, bold: true, ls: .12, mb: 8, cls: 'nlabel' });
   const scroll = el('nscroll', null, { color: col.text });
   if (n.foot.length) { scroll.appendChild(label(bible.abbr + ' footnotes')); for (const s of n.foot) scroll.appendChild(noteText(s, col.sub)); }
-  if (n.study.length) { scroll.appendChild(label('Tyndale Open Study Notes')); for (const s of n.study) scroll.appendChild(noteText(s, col.sub)); }
+  if (n.study.length) {
+    scroll.appendChild(label('Tyndale Open Study Notes'));
+    for (const s of n.study) scroll.appendChild(noteText(s, col.sub));
+    scroll.appendChild(text(NOTES_CREDIT, 12, { color: col.sub, mt: 12, cls: 'ncredit' }));
+  }
   if (!n.foot.length && !n.study.length) scroll.appendChild(text('No notes on this verse', 15, { color: col.sub }));
   scroll.setAttribute('aria-label', 'Notes on ' + bible.ref(pg.idx));
   const sep = el('nsep', null, { background: col.stroke }), wrap = el('notes', [sep, scroll]);
@@ -2499,9 +2504,7 @@ function openSettings(anim) {
     progressStatus.set(progressState());
     refreshStats();
   }));
-  // Where the notes behind the info button come from (the Tyndale notes' license asks for this credit).
-  const s5 = el('', [text('NOTES', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 }), text(NOTES_CREDIT, 13, { color: C.sub, pad: '0 4px' })], { paddingTop: '18px' });
-  card.append(s1, s2, s3, s4, s5);
+  card.append(s1, s2, s3, s4);
   const sw = root.clientWidth, w = Math.min(360, sw - 24), o = app.getBoundingClientRect(), g = gear.getBoundingClientRect();
   card.style.width = w + 'px';
   card.style.left = (sw - w) / 2 + 'px'; // centred, grown from the gear
@@ -2523,7 +2526,6 @@ function openSettings(anim) {
   popIn(s2, 145);
   popIn(s3, 190);
   popIn(s4, 235);
-  popIn(s5, 280);
 }
 
 function closeSettings() {
