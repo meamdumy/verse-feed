@@ -883,12 +883,8 @@ function showHome() {
   gear.spin = spin;
   spin.style.transform = settings ? 'rotate(90deg)' : '';
   tap(gear, 'Settings', () => { bump(gear); openSettings(true); });
-  const info = el('gear frost');
-  info.innerHTML = svg('info');
-  tap(info, 'About', () => { bump(info); showSoon(info); });
-  const row = el('row', [title, info, el('', null, { width: '10px', flex: 'none' }), gear], { margin: '2px 0 18px', height: '44.19px', flex: 'none' });
+  const row = el('row', [title, streakPill(), el('', null, { width: '10px', flex: 'none' }), gear], { margin: '2px 0 18px', height: '44.19px', flex: 'none' });
   col.appendChild(row);
-  col.appendChild(statsRow());
 
   const daily = dailyIndex(), words = bible.text[daily];
   const votd = text(joinLines(words, breakLines(words, 21, root.getBoundingClientRect().width - 2 * 20.19 - 2 * 22.1, { best: true })), 21, { serif: true, line: 81, mb: 12 });
@@ -905,6 +901,7 @@ function showHome() {
   const pos = prefs.get('read_pos', -1), started = pos >= 0 && pos < bible.count;
   col.appendChild(action(started ? 'Continue reading' : 'Start reading',
     started ? bible.ref(pos) : 'Genesis 1:1, one verse at a time', () => showFeed(READ, started ? pos : 0)));
+  col.appendChild(progressTile());
   const shuffleRow = action('Shuffle', shuffleSubtitle(), () => showFeed(SHUFFLE, -1));
   homeShuffle = shuffleRow.children[1];
   col.appendChild(shuffleRow);
@@ -1168,6 +1165,11 @@ function showFeed(mode, start) {
     },
   });
   current.view.appendChild(pager.el);
+  // Bottom left, above the bar: the info button (for now it only says "Coming soon").
+  const info = el('feedinfo', null, { background: col.pill, boxShadow: `inset 0 0 0 .76px ${col.glass}`, color: col.text });
+  info.innerHTML = svg('info');
+  tap(info, 'About', () => { bump(info); showSoon(info); });
+  current.view.appendChild(info);
   current.bar = bar;
   root.appendChild(bar);
   // A verse counts as read once it's on screen; not while the screen is only peeked at in a swipe.
@@ -2011,25 +2013,29 @@ function savedRow(id, times, scroll) {
 const homePage = () => screen === SAVED || screen === STREAK || screen === PROGRESS;
 const days = (n) => (n === 1 ? '1 day' : n.toLocaleString() + ' days');
 
-/** The two tiles above the verse of the day: the streak, and how much of the Bible you've read. */
-function statsRow() {
+/** The streak, beside the gear: a flame and the days in a row. */
+function streakPill() {
   const n = streak.current();
   const flame = el('flame');
   flame.innerHTML = svg('flame');
-  const num = text(String(n), 22, { color: C.text, bold: true });
-  const st = tap(el('stat frost', [flame, el('grow', [num, text('day streak', 12, { color: C.sub, bold: true })])]),
-    'Streak: ' + days(n), () => { bump(st); showStreak(); });
-  st.style.flex = '0 0 38%';
+  const num = text(String(n), 17, { color: C.text, bold: true });
+  const st = tap(el('streak frost', [flame, num]), 'Streak: ' + days(n), () => { bump(st); showStreak(); });
+  homeStats = Object.assign(homeStats || {}, { num, st, flame });
+  return st;
+}
+
+/** Above the verse of the day: how much of the Bible you've read. */
+function progressTile() {
   const read = reading.total(bible);
   const pct = text(percent(read, bible.count), 22, { color: C.text, bold: true });
   const fill = el('meter-fill');
   fill.style.transform = `scaleX(${read / bible.count})`;
   const pr = tap(el('stat frost', [el('grow', [el('row', [pct, text('of the Bible', 12, { color: C.sub, bold: true, pad: '0 0 0 6px' })],
     { alignItems: 'baseline' }), el('meter', [fill])])]), 'Progress: ' + percent(read, bible.count) + ' of the Bible read', () => { bump(pr); showProgress(); });
-  pr.style.flex = '1 1 0';
-  pr.style.marginLeft = '10px';
-  homeStats = { num, pct, fill, st, pr, flame };
-  return el('row', [st, pr], { marginBottom: '12px', flex: 'none', alignItems: 'stretch' });
+  pr.style.marginBottom = '10px';
+  pr.style.flex = 'none';
+  homeStats = Object.assign(homeStats || {}, { pct, fill, pr });
+  return pr;
 }
 
 /** New numbers on Home's tiles. grow: the streak just went up, so its flame flickers. */
@@ -2130,14 +2136,15 @@ function showSoon(from) {
   const bubble = el('sheet soon', [text('Coming soon', 15, { color: C.text, bold: true, center: true })]);
   bubble.setAttribute('role', 'status');
   const o = app.getBoundingClientRect(), r = from.getBoundingClientRect();
-  bubble.style.top = r.bottom - o.top + 8 + 'px';
   bubble.style.right = 'auto';
   panel.append(catcher, bubble);
   panels.appendChild(panel);
-  const w = bubble.getBoundingClientRect().width, cx = r.left - o.left + r.width / 2;
-  const left = Math.max(12, Math.min(o.width - 12 - w, cx - w / 2));
+  const b = bubble.getBoundingClientRect(), cx = r.left - o.left + r.width / 2;
+  const left = Math.max(12, Math.min(o.width - 12 - b.width, cx - b.width / 2));
+  const above = r.top - o.top > o.height / 2; // low on the screen: it opens upward
   bubble.style.left = left + 'px';
-  bubble.style.transformOrigin = cx - left + 'px 0';
+  bubble.style.top = (above ? r.top - o.top - 8 - b.height : r.bottom - o.top + 8) + 'px';
+  bubble.style.transformOrigin = cx - left + 'px ' + (above ? '100%' : '0');
   catcher.addEventListener('pointerdown', hideSoon);
   soon = { panel, bubble, timer: setTimeout(hideSoon, 2200) };
   syncHistory();
@@ -2243,9 +2250,11 @@ function openSettings(anim) {
   card.append(s1, s2, s3, s4);
   const sw = root.clientWidth, w = Math.min(360, sw - 24), o = app.getBoundingClientRect(), g = gear.getBoundingClientRect();
   card.style.width = w + 'px';
+  card.style.left = (sw - w) / 2 + 'px'; // centred, grown from the gear
+  card.style.right = 'auto';
   card.style.top = g.bottom - o.top + 4 + 'px';
   card.style.maxHeight = `calc(100% - ${g.bottom - o.top + 16}px - var(--insb))`;
-  card.style.transformOrigin = g.left - o.left + g.width / 2 - (sw - 12 - w) + 'px 0';
+  card.style.transformOrigin = g.left - o.left + g.width / 2 - (sw - w) / 2 + 'px 0';
   panel.append(dim, card);
   panels.appendChild(panel);
   settings = { panel, dim, card };

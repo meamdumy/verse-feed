@@ -695,22 +695,11 @@ public final class MainActivity extends Activity {
             openSettings(true);
         });
         gear.setRotation(settingsPanel != null ? 90f : 0f);
-        ImageView info = new ImageView(this);
-        info.setImageResource(R.drawable.ic_info);
-        info.setImageTintList(ColorStateList.valueOf(color(R.color.text)));
-        info.setPadding(dp(10), dp(10), dp(10), dp(10));
-        info.setBackground(ripple(color(R.color.surface), dp(22), true));
-        info.setContentDescription("About");
-        info.setOnClickListener(v -> {
-            bump(v);
-            showSoon(v);
-        });
-        titleRow.addView(info, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        titleRow.addView(streakPill(), new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(44)));
         titleRow.addView(new View(this), new LinearLayout.LayoutParams(dp(10), 1));
         titleRow.addView(gear, new LinearLayout.LayoutParams(dp(44), dp(44)));
         gearButton = gear;
         col.addView(titleRow, matchWrap(dp(2), dp(18)));
-        col.addView(statsRow(), matchWrap(0, dp(12)));
 
         // Verse of the day
         final int daily = dailyIndex();
@@ -749,6 +738,7 @@ public final class MainActivity extends Activity {
         col.addView(action(started ? "Continue reading" : "Start reading",
                 started ? bible.ref(readPos) : "Genesis 1:1, one verse at a time",
                 v -> showFeed(MODE_READ, started ? readPos : 0)), matchWrap(0, dp(10)));
+        col.addView(progressTile(), matchWrap(0, dp(10)));
         LinearLayout shuffleRow = action("Shuffle", shuffleSubtitle(), v -> showFeed(MODE_SHUFFLE, -1));
         homeShuffle = (TextView) shuffleRow.getChildAt(1);
         col.addView(shuffleRow, matchWrap(0, dp(10)));
@@ -952,6 +942,31 @@ public final class MainActivity extends Activity {
             }
         });
         root.addView(pager, match());
+        // Bottom left, above the bar: the info button (for now it only says "Coming soon").
+        FrameLayout infoLayer = new FrameLayout(this);
+        insets(infoLayer, false, true);
+        ImageView info = new ImageView(this);
+        info.setImageResource(R.drawable.ic_info);
+        info.setImageTintList(ColorStateList.valueOf(fText));
+        info.setPadding(dp(10), dp(10), dp(10), dp(10));
+        GradientDrawable infoBg = new GradientDrawable();
+        infoBg.setColor(fPill);
+        infoBg.setCornerRadius(dp(22));
+        infoBg.setStroke(Math.max(1, dp(1) / 2 + 1), fLightBars ? 0x14000000 : 0x1FFFFFFF);
+        GradientDrawable infoMask = new GradientDrawable();
+        infoMask.setColor(Color.WHITE);
+        infoMask.setCornerRadius(dp(22));
+        info.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33808080), infoBg, infoMask));
+        info.setContentDescription("About");
+        info.setOnClickListener(v -> {
+            bump(v);
+            showSoon(v);
+        });
+        FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM | Gravity.START);
+        il.leftMargin = dp(18);
+        il.bottomMargin = dp(16);
+        infoLayer.addView(info, il);
+        root.addView(infoLayer, match());
         // A verse counts as read once it's on screen; not while the screen is only peeked at in a swipe.
         feedSeen = () -> progress.mark(bible, verseAt(order, seqOf(pager.currentKey())));
         if (swipe == null) feedSeen.run();
@@ -2478,16 +2493,15 @@ public final class MainActivity extends Activity {
         int sw = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
         int w = Math.min(dp(360), sw - dp(24));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
-        lp.rightMargin = dp(12);
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL); // centred, grown from the gear
         lp.bottomMargin = insetBottom + dp(12);
         lp.topMargin = insetTop + dp(96);
-        float pivotX = w - dp(26);
+        float pivotX = w / 2f + (sw / 2f - dp(46));
         if (gearButton != null && gearButton.isAttachedToWindow() && gearButton.getHeight() > 0) {
             int[] at = new int[2];
             gearButton.getLocationInWindow(at);
             lp.topMargin = at[1] + gearButton.getHeight() + dp(4);
-            pivotX = at[0] + gearButton.getWidth() / 2f - (sw - lp.rightMargin - w);
+            pivotX = at[0] + gearButton.getWidth() / 2f - (sw - w) / 2f;
         }
         // In a scroll view of its own, so it never runs off a short screen.
         ScrollView sheet = new ScrollView(this);
@@ -2624,34 +2638,34 @@ public final class MainActivity extends Activity {
                 : new Meter(this, color(R.color.track), color(R.color.accent_a), color(R.color.accent_b));
     }
 
-    /** The two tiles above the verse of the day: the streak, and how much of the Bible you've read. */
-    private View statsRow() {
-        LinearLayout row = horizontal();
+    /** The streak, beside the gear: a flame and the days in a row. */
+    private View streakPill() {
         int n = progress.streak();
         LinearLayout st = horizontal();
         st.setGravity(Gravity.CENTER_VERTICAL);
-        st.setPadding(dp(14), dp(12), dp(14), dp(12));
-        st.setBackground(ripple(color(R.color.surface), dp(18), true));
+        st.setPadding(dp(11), 0, dp(15), 0);
+        st.setBackground(ripple(color(R.color.surface), dp(22), true));
         ImageView flame = new ImageView(this);
         flame.setImageResource(R.drawable.ic_flame);
         flame.setImageTintList(ColorStateList.valueOf(flameColor()));
-        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(26), dp(26));
-        fl.rightMargin = dp(10);
+        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(22), dp(22));
+        fl.rightMargin = dp(5);
         st.addView(flame, fl);
-        LinearLayout words = vertical();
-        homeStreak = text(String.valueOf(n), 22, color(R.color.text));
+        homeStreak = text(String.valueOf(n), 17, color(R.color.text));
         homeStreak.setTypeface(Typeface.DEFAULT_BOLD);
-        words.addView(homeStreak);
-        TextView label = text("day streak", 12, color(R.color.subtext));
-        label.setTypeface(Typeface.DEFAULT_BOLD);
-        words.addView(label);
-        st.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        st.addView(homeStreak);
         st.setContentDescription("Streak: " + dayCount(n));
         st.setOnClickListener(v -> {
             bump(v);
             showStreak();
         });
+        homeFlame = flame;
+        homeStreakTile = st;
+        return st;
+    }
 
+    /** Above the verse of the day: how much of the Bible you've read. */
+    private View progressTile() {
         LinearLayout pr = vertical();
         pr.setGravity(Gravity.CENTER_VERTICAL);
         pr.setPadding(dp(14), dp(12), dp(14), dp(12));
@@ -2677,14 +2691,8 @@ public final class MainActivity extends Activity {
             showProgress();
         });
 
-        row.addView(st, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 38f));
-        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 62f);
-        pl.leftMargin = dp(10);
-        row.addView(pr, pl);
-        homeFlame = flame;
-        homeStreakTile = st;
         homeProgressTile = pr;
-        return row;
+        return pr;
     }
 
     /** New numbers on Home's tiles. grow: the streak just went up, so its flame gives a little bump. */
@@ -2859,10 +2867,11 @@ public final class MainActivity extends Activity {
         from.getLocationInWindow(at);
         float cx = at[0] + from.getWidth() / 2f;
         int left = (int) Math.max(dp(12), Math.min(sw - dp(12) - w, cx - w / 2f));
+        boolean above = at[1] > decor.getHeight() / 2; // low on the screen: it opens upward
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
         lp.leftMargin = left;
-        lp.topMargin = at[1] + from.getHeight() + dp(8);
+        lp.topMargin = above ? at[1] - dp(8) - bubble.getMeasuredHeight() : at[1] + from.getHeight() + dp(8);
         panel.addView(bubble, lp);
         decor.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.MATCH_PARENT));
@@ -2870,7 +2879,7 @@ public final class MainActivity extends Activity {
         handler.postDelayed(soonTimer, 2200);
         if (!transitionsOn()) return;
         bubble.setPivotX(cx - left);
-        bubble.setPivotY(0f);
+        bubble.setPivotY(above ? bubble.getMeasuredHeight() : 0f);
         bubble.setAlpha(0f);
         bubble.setScaleX(0.55f);
         bubble.setScaleY(0.55f);
