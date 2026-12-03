@@ -80,10 +80,14 @@ for a year. [AltStore](https://altstore.io) works too, and can renew the app ove
 
 ## Streak and progress
 - **Streak:** the flame beside the settings gear counts the days in a row you've opened the app. Tap
-  it for a calendar of every day you opened it, with your current and longest streak.
+  it for a calendar of every day you opened it, with your current and longest streak. Tap a day for
+  the verses you read that day, how far through the Bible you were by then, and your time in the app.
+- **Time in the app** is worked out from when the app opens and closes: each stretch is added to that
+  day's total and then forgotten, so only the daily totals are kept.
 - **Progress:** the bar under Continue reading shows how much of the Bible you've read. A verse
   counts once it's on screen in any feed. Tap it to see each book. Both translations share it.
-- **Clear progress** in settings starts the reading count over. The streak and saved verses stay.
+- **Clear progress** in settings starts the reading count over. The streak, daily times and saved verses stay.
+- **The info button** (bottom left of a feed) says "Coming soon" for now.
 - Everything stays on your device, like the rest of the app.
 
 ## How the algorithm works
