@@ -13,11 +13,20 @@ final class Tracker: ObservableObject {
     private var chapters: [Int: [UInt8]] = [:] // book * 256 + chapter -> digits
     private weak var totalOf: Bible?
     private var total = 0
+    /// What you did each day: verses read for the first time, seconds in the app, and verses read in
+    /// all by the end of it (-1: none read that day).
+    private var log: [Int: (verses: Int, seconds: Int, all: Int)] = [:]
+    private var since: Date? // when the app came on screen; forgotten once it's added to the day's time
 
     init(defaults: UserDefaults) {
         self.defaults = defaults
         for p in (defaults.string(forKey: "days_opened") ?? "").split(separator: ",") {
             if let d = Int(p) { days.insert(d) }
+        }
+        for part in (defaults.string(forKey: "day_stats") ?? "").split(separator: ";") {
+            let x = part.split(separator: ":").compactMap { Int($0) }
+            guard x.count == 3 || x.count == 4, x.count == part.split(separator: ":").count else { continue }
+            log[x[0]] = (x[1], x[2], x.count == 4 ? x[3] : -1)
         }
         for part in (defaults.string(forKey: "read_verses") ?? "").split(separator: ";") {
             let kv = part.split(separator: "=")
@@ -110,6 +119,11 @@ final class Tracker: ObservableObject {
         chapters[key] = d
         if totalOf === bible { total += 1 }
         store()
+        var o = log[Tracker.today] ?? (0, 0, -1)
+        o.verses += 1
+        o.all = self.total(bible)
+        log[Tracker.today] = o
+        storeLog()
         changes += 1
     }
 
@@ -146,7 +160,77 @@ final class Tracker: ObservableObject {
         chapters = [:]
         total = 0
         defaults.removeObject(forKey: "read_verses")
+        var o = log[Tracker.today] ?? (0, 0, -1)
+        o.all = 0 // from today it counts from nothing
+        log[Tracker.today] = o
+        storeLog()
         changes += 1
+    }
+
+    // MARK: each day
+
+    private func storeLog() {
+        defaults.set(log.keys.sorted().map { d in
+            let o = log[d]!
+            return "\(d):\(o.verses):\(o.seconds):\(o.all)"
+        }.joined(separator: ";"), forKey: "day_stats")
+    }
+
+    /// Verses read that day, seconds in the app, and verses read in all by the end of it.
+    func dayStats(_ day: Int) -> (verses: Int, seconds: Int, all: Int) {
+        let o = log[day] ?? (0, 0, -1)
+        var all = o.all
+        if all < 0 { // nothing read that day: as it was after the last day something was
+            all = log.filter { $0.key < day && $0.value.all >= 0 }.max { $0.key < $1.key }?.value.all ?? 0
+        }
+        return (o.verses, o.seconds, all)
+    }
+
+    /// The app came on screen.
+    func enter() {
+        if since == nil { since = Date() }
+    }
+
+    /// The app left the screen: the time since it came on is added to each day it covers (split at
+    /// midnight), and when it came on is forgotten.
+    func exit() {
+        guard let start = since else { return }
+        since = nil
+        let end = Date()
+        var a = start
+        while a < end {
+            let next = Calendar.current.date(byAdding: .day, value: 1, to: Calendar.current.startOfDay(for: a)) ?? end
+            let b = min(end, next)
+            let d = Tracker.day(a)
+            var o = log[d] ?? (0, 0, -1)
+            o.seconds += Int((b.timeIntervalSince(a)).rounded())
+            log[d] = o
+            a = b
+        }
+        storeLog()
+        changes += 1
+    }
+
+    /// Counts the time so far (to show it) and carries on.
+    func flush() {
+        guard since != nil else { return }
+        exit()
+        since = Date()
+    }
+
+    /// "Tuesday, December 1".
+    static func label(_ day: Int) -> String {
+        let p = parts(day)
+        let date = DateComponents(calendar: .current, year: p.year, month: p.month, day: p.day).date ?? Date()
+        return date.formatted(.dateTime.weekday(.wide).month(.wide).day())
+    }
+
+    /// How long, in words: "Under 1 min", "18 min", "1 hr 5 min".
+    static func duration(_ seconds: Int) -> String {
+        let min = seconds / 60
+        if min < 1 { return "Under 1 min" }
+        if min < 60 { return "\(min) min" }
+        return "\(min / 60) hr" + (min % 60 > 0 ? " \(min % 60) min" : "")
     }
 
     /// A share as a percentage: tenths below 10%, and never rounded up to 100.

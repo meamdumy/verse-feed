@@ -11,6 +11,11 @@ struct VerseFeedApp: App {
                 // A new day for the streak, even if the app stayed open.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
                     app.tracker.markToday()
+                    app.tracker.enter()
+                }
+                // The time just spent goes into the day's total.
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                    app.tracker.exit()
                 }
         }
     }

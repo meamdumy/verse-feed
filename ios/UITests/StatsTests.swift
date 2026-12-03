@@ -149,6 +149,27 @@ final class StatsTests: XCTestCase {
         XCTAssertTrue(button("Progress: 0% of the Bible read").exists)
     }
 
+    func test5Day() {
+        let t = today
+        func label(_ back: Int) -> String {
+            Calendar.current.date(byAdding: .day, value: -back, to: Date())!.formatted(.dateTime.weekday(.wide).month(.wide).day())
+        }
+        launch(days: [3, 2, 1], extra: ["-day_stats", "\(t - 3):5:60:150;\(t - 1):12:1100:300;\(t - 2):0:4000"])
+        button("Streak").tap(); pause(1.5)
+        let yesterday = app.buttons[label(1)].firstMatch
+        XCTAssertTrue(yesterday.exists, "a day opened can be tapped")
+        yesterday.tap(); pause(1)
+        XCTAssertTrue(text("12 verses read, 0.9% through the Bible, 18 min in the app").exists, "that day's details")
+        shot("day")
+        let before = app.buttons[label(2)].firstMatch
+        before.tap(); pause(1)
+        XCTAssertTrue(text("0 verses read, 0.4% through the Bible, 1 hr 6 min in the app").exists, "no reading: the total from before")
+        XCTAssertFalse(text("12 verses read").exists, "only one open")
+        app.buttons[label(2)].firstMatch.tap(); pause(1)
+        XCTAssertFalse(text("verses read,").exists, "tapped again: closes")
+        XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", label(-3))).count, 0, "days not opened aren't buttons")
+    }
+
     func test4Looks() {
         for t in ["0", "1", "2"] {
             launch(days: [30, 29, 9, 8, 7, 2, 1], read: "0.1=ffffffff;0.2=ffffff;18.23=3f;42.3=ffff", theme: t)

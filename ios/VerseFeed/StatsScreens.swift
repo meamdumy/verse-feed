@@ -156,7 +156,7 @@ struct StreakScreen: View {
                 .padding(.top, 4).padding(.bottom, 6)
                 .popIn(shown, delay: 0.07)
                 ForEach(Array(months.enumerated()), id: \.offset) { k, m in
-                    MonthCard(tracker: tracker, year: m.year, month: m.month)
+                    MonthCard(tracker: tracker, year: m.year, month: m.month, picked: $picked)
                         .padding(.vertical, 6)
                         .popIn(shown || k >= 6, delay: 0.11 + Double(min(k, 5)) * 0.045)
                 }
@@ -166,8 +166,13 @@ struct StreakScreen: View {
             .padding(.bottom, BottomBar.contentInset + 16)
         }
         .scrollIndicators(.hidden)
-        .onAppear { shown = true }
+        .onAppear {
+            tracker.flush() // today's time so far
+            shown = true
+        }
     }
+
+    @State private var picked: Int? // the day whose details are open
 
     /// This month back to the month of the first day opened.
     private var months: [(year: Int, month: Int)] {
@@ -203,6 +208,7 @@ private struct MonthCard: View {
     @ObservedObject var tracker: Tracker
     let year: Int
     let month: Int
+    @Binding var picked: Int?
 
     var body: some View {
         let c = app.ui
@@ -216,6 +222,7 @@ private struct MonthCard: View {
         Card {
             VStack(alignment: .leading, spacing: 10) {
                 Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(c.text).padding(.horizontal, 4)
+                    .accessibilityLabel(title + ": " + (opened.isEmpty ? "no days opened" : "opened on " + opened.joined(separator: ", ")))
                 Grid(horizontalSpacing: 0, verticalSpacing: 4) {
                     GridRow {
                         ForEach(0..<7, id: \.self) { i in
@@ -238,14 +245,35 @@ private struct MonthCard: View {
                         }
                     }
                 }
+                .accessibilityElement(children: .contain)
+                if let p = picked, p >= first, p < first + count {
+                    DayDetails(tracker: tracker, day: p)
+                        .id(p)
+                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -8)), removal: .opacity))
+                }
             }
             .padding(.horizontal, 12).padding(.top, 16).padding(.bottom, 12)
         }
-        .accessibilityElement(children: .ignore)
-        .accessibilityLabel(title + ": " + (opened.isEmpty ? "no days opened" : "opened on " + opened.joined(separator: ", ")))
     }
 
+    @ViewBuilder
     private func day(_ i: Int, col: Int, first: Int, count: Int, today: Int) -> some View {
+        let d = first + i
+        if tracker.opened(d) {
+            Button {
+                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { picked = picked == d ? nil : d }
+            } label: {
+                dayFace(i, col: col, first: first, count: count, today: today)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel(Tracker.label(d))
+            .accessibilityAddTraits(picked == d ? .isSelected : [])
+        } else {
+            dayFace(i, col: col, first: first, count: count, today: today).accessibilityHidden(true)
+        }
+    }
+
+    private func dayFace(_ i: Int, col: Int, first: Int, count: Int, today: Int) -> some View {
         let c = app.ui, d = first + i, on = tracker.opened(d), isToday = d == today
         let left = on && col > 0 && i > 0 && tracker.opened(d - 1)
         let right = on && col < 6 && i < count - 1 && tracker.opened(d + 1)
@@ -258,7 +286,7 @@ private struct MonthCard: View {
                 }
                 .frame(height: 34)
             }
-            if on { Circle().fill(Accent.gradient).frame(width: 34, height: 34) }
+            if on { Circle().fill(Accent.gradient).frame(width: 34, height: 34).scaleEffect(picked == d ? 1.14 : 1) }
             if isToday {
                 if on {
                     Circle().strokeBorder(Color.white, lineWidth: 1.6).frame(width: 34, height: 34)
@@ -274,6 +302,41 @@ private struct MonthCard: View {
         .frame(maxWidth: .infinity)
         .frame(height: 38)
         .opacity(d > today ? 0.35 : 1)
+    }
+}
+
+/// Under a month: what you read on a day, how far through the Bible you were by then, and how long
+/// you spent in the app.
+private struct DayDetails: View {
+    @EnvironmentObject var app: AppState
+    @ObservedObject var tracker: Tracker
+    let day: Int
+
+    var body: some View {
+        let c = app.ui, o = tracker.dayStats(day), count = app.bible?.count ?? 1
+        let percent = Tracker.percent(o.all, count), time = Tracker.duration(o.seconds)
+        VStack(alignment: .leading, spacing: 8) {
+            Text(Tracker.label(day)).font(.system(size: 13, weight: .bold)).foregroundStyle(c.subtext).padding(.horizontal, 4)
+            HStack(spacing: 8) {
+                tile(o.verses.formatted(), o.verses == 1 ? "verse read" : "verses read")
+                tile(percent, "through the Bible")
+                tile(time, "in the app")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+        }
+        .padding(.top, 2)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(Tracker.label(day)): \(o.verses) verses read, \(percent) through the Bible, \(time) in the app")
+    }
+
+    private func tile(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.system(size: 20, weight: .bold)).foregroundStyle(app.ui.text).lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.system(size: 12, weight: .bold)).foregroundStyle(app.ui.subtext).multilineTextAlignment(.center)
+        }
+        .padding(.vertical, 14).padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(app.ui.track))
     }
 }
 
