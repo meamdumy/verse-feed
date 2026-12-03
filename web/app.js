@@ -4,7 +4,7 @@
 
 // ---------------------------------------------------------------- constants
 
-const HOME = 0, FEED = 1, BOOKS = 2, CHAPTERS = 3, VERSES = 4, SAVED = 5, LOADING = -1;
+const HOME = 0, FEED = 1, BOOKS = 2, CHAPTERS = 3, VERSES = 4, SAVED = 5, STREAK = 6, PROGRESS = 7, LOADING = -1;
 const READ = 0, SHUFFLE = 1, DAILY = 2, MY_SAVED = 3;
 const COLORFUL = 0, BLUR_LIGHT = 1, BLUR_DARK = 2;
 const NAV_NONE = 2;
@@ -26,6 +26,8 @@ const ICONS = {
   read: '<path d="M18,2H6c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM6,4h5v8l-2.5,-1.5L6,12V4z"/>',
   shuffle: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3,7h2.6c1.8,0 3.4,0.9 4.4,2.4l4,5.2c1,1.5 2.6,2.4 4.4,2.4H20"/><path d="M3,17h2.6c1.8,0 3.4,-0.9 4.4,-2.4l0.9,-1.17"/><path d="M13.1,10.57l0.9,-1.17c1,-1.5 2.6,-2.4 4.4,-2.4H20"/><path d="M17.3,4.3L20,7L17.3,9.7"/><path d="M17.3,14.3L20,17L17.3,19.7"/></g>',
   search: '<path d="M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z"/>',
+  info: '<g fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="12" cy="12" r="9.1" stroke-width="1.9"/><path d="M12,11.2v5.6" stroke-width="2.3"/></g><circle cx="12" cy="7.75" r="1.45"/>',
+  flame: '<path d="M12,2.6c0.4,2.6 -0.6,4.3 -2.3,6C7.9,10.4 6.2,12.4 6.2,15.3 6.2,18.8 8.8,21.4 12,21.4s5.8,-2.6 5.8,-6.1c0,-2.4 -1.1,-4.2 -2.4,-5.6 -0.1,1.4 -0.7,2.5 -1.7,3.1 0.4,-3.9 -0.9,-7.1 -1.7,-8.6zM12,19.6c-1.6,0 -2.8,-1.2 -2.8,-2.8 0,-1.5 0.9,-2.5 1.9,-3.4 0.1,0.9 0.6,1.6 1.3,1.9 0.2,-0.9 0.2,-1.8 0,-2.7 1.4,0.9 2.4,2.4 2.4,4.2 0,1.6 -1.2,2.8 -2.8,2.8z"/>',
   settings: '<path d="M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z"/>',
 };
 const svg = (name) => '<svg viewBox="0 0 24 24" aria-hidden="true">' + ICONS[name] + '</svg>';
@@ -242,11 +244,19 @@ function popIn(e, delay) {
 const prefs = (() => {
   let data = {};
   try { data = JSON.parse(localStorage.getItem('versefeed') || '{}') || {}; } catch (e) { /* private window */ }
-  const save = () => { try { localStorage.setItem('versefeed', JSON.stringify(data)); } catch (e) { /* keep in memory */ } };
+  // Only the keys that changed are written, onto what's stored now: another tab (or this page's
+  // last save as it closes) never puts back older values of the rest.
+  const save = (o) => {
+    try {
+      let stored = {};
+      try { stored = JSON.parse(localStorage.getItem('versefeed') || '{}') || {}; } catch (e) { /* damaged: start over */ }
+      localStorage.setItem('versefeed', JSON.stringify(Object.assign(stored, o)));
+    } catch (e) { /* keep in memory */ }
+  };
   return {
     get: (k, def) => (Number.isFinite(data[k]) ? data[k] : def),
     getStr: (k) => (typeof data[k] === 'string' ? data[k] : ''),
-    put: (o) => { Object.assign(data, o); save(); },
+    put: (o) => { Object.assign(data, o); save(o); },
   };
 })();
 
@@ -593,6 +603,156 @@ const likes = (() => {
   };
 })();
 
+/** A day of the phone's own calendar, as a whole number (days since 1 January 1970). */
+const dayNumber = (d) => Math.round(Date.UTC(d.getFullYear(), d.getMonth(), d.getDate()) / 864e5);
+
+/** The days the app was opened, for the streak. */
+const streak = (() => {
+  const days = new Set();
+  for (const p of prefs.getStr('days_opened').split(',')) if (/^\d+$/.test(p)) days.add(+p);
+  const store = () => prefs.put({ days_opened: [...days].sort((a, b) => a - b).join(',') });
+  return {
+    /** Counts today. True if it wasn't yet. */
+    mark() {
+      const t = dayNumber(new Date());
+      if (days.has(t)) return false;
+      days.add(t);
+      store();
+      return true;
+    },
+    has: (d) => days.has(d),
+    count: () => days.size,
+    first: () => (days.size ? Math.min(...days) : dayNumber(new Date())),
+    /** Days in a row up to today (or up to yesterday, until today is counted). */
+    current() {
+      let d = dayNumber(new Date()), n = 0;
+      if (!days.has(d)) d--;
+      while (days.has(d - n)) n++;
+      return n;
+    },
+    longest() {
+      let best = 0;
+      for (const d of days) {
+        if (days.has(d - 1)) continue;
+        let n = 1;
+        while (days.has(d + n)) n++;
+        best = Math.max(best, n);
+      }
+      return best;
+    },
+  };
+})();
+
+/**
+ * What you did each day, for the streak calendar: verses read for the first time, seconds in the
+ * app, and how many verses you'd read in all by the end of the day (-1: none read that day).
+ * Time comes from when the app came on screen and when it left: the difference is added to the
+ * day's total (split at midnight) and the time it came on screen is then forgotten, so only the
+ * totals are ever kept.
+ */
+const dayLog = (() => {
+  const m = new Map(); // day -> [verses, seconds, read in all]
+  for (const p of prefs.getStr('day_stats').split(';')) {
+    const x = /^(\d+):(\d+):(\d+)(?::(-?\d+))?$/.exec(p);
+    if (x) m.set(+x[1], [+x[2], +x[3], x[4] === undefined ? -1 : +x[4]]);
+  }
+  const store = () => prefs.put({ day_stats: [...m].sort((a, b) => a[0] - b[0]).map(([d, o]) => d + ':' + o.join(':')).join(';') });
+  const at = (d) => { let o = m.get(d); if (!o) m.set(d, o = [0, 0, -1]); return o; };
+  let since = 0; // when the app came on screen (ms), until it's added to the totals
+  const exit = () => {
+    if (!since) return;
+    let a = since;
+    const end = Date.now();
+    since = 0;
+    while (a < end) {
+      const d = new Date(a), b = Math.min(end, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime());
+      at(dayNumber(d))[1] += Math.round((b - a) / 1000);
+      a = b;
+    }
+    store();
+  };
+  return {
+    /** [verses read that day, seconds in the app, verses read in all by the end of it]. */
+    get(d) {
+      const o = m.get(d) || [0, 0, -1];
+      let all = o[2];
+      if (all < 0) { // nothing read that day: as it was after the last day something was
+        let best = -1;
+        all = 0;
+        for (const [k, x] of m) if (k < d && x[2] >= 0 && k > best) { best = k; all = x[2]; }
+      }
+      return [o[0], o[1], all];
+    },
+    /** A verse read for the first time; `all`: verses read in all now. */
+    verse(all) { const o = at(dayNumber(new Date())); o[0]++; o[2] = all; store(); },
+    /** Reading progress was cleared: from today it counts from nothing. */
+    cleared() { at(dayNumber(new Date()))[2] = 0; store(); },
+    enter() { if (!since) since = Date.now(); },
+    exit,
+    /** Counts the time so far (to show it) and carries on. */
+    flush() { if (since) { exit(); since = Date.now(); } },
+  };
+})();
+
+/**
+ * The verses you've read, by book, chapter and verse number, so both translations share them. Each
+ * chapter is a row of hex digits: digit k holds verses 4k+1 to 4k+4, the lowest bit first.
+ */
+const reading = (() => {
+  const chapters = new Map(); // book * 256 + chapter -> digits
+  for (const part of prefs.getStr('read_verses').split(';')) {
+    const m = /^(\d+)\.(\d+)=([0-9a-f]+)$/.exec(part);
+    if (m) chapters.set(+m[1] * 256 + +m[2], [...m[3]].map((c) => parseInt(c, 16)));
+  }
+  let total = -1, totalOf = null;
+  const store = () => prefs.put({ read_verses: [...chapters].map(([k, d]) => (k >> 8) + '.' + (k & 255) + '=' +
+    d.map((x) => x.toString(16)).join('').replace(/0+$/, '')).filter((s) => !s.endsWith('=')).join(';') });
+  const has = (b, c, v) => { const d = chapters.get(b * 256 + c); return !!d && ((d[(v - 1) >> 2] || 0) >> ((v - 1) & 3) & 1) === 1; };
+  const R = {
+    has: (B, i) => has(B.book[i], B.chapter[i], B.verse[i]),
+    /** Counts verse i as read. */
+    mark(B, i) {
+      const b = B.book[i], c = B.chapter[i], v = B.verse[i];
+      if (has(b, c, v)) return;
+      let d = chapters.get(b * 256 + c);
+      if (!d) chapters.set(b * 256 + c, d = []);
+      while (d.length <= (v - 1) >> 2) d.push(0);
+      d[(v - 1) >> 2] |= 1 << ((v - 1) & 3);
+      if (totalOf === B) total++;
+      store();
+      dayLog.verse(R.total(B));
+    },
+    /** How many verses of this translation you've read. */
+    total(B) {
+      if (totalOf !== B) {
+        totalOf = B;
+        total = 0;
+        for (let i = 0; i < B.count; i++) if (R.has(B, i)) total++;
+      }
+      return total;
+    },
+    /** [read, verses] for each book. */
+    books(B) {
+      const out = NAMES.map(() => [0, 0]);
+      for (let i = 0; i < B.count; i++) { const o = out[B.book[i]]; o[1]++; if (R.has(B, i)) o[0]++; }
+      return out;
+    },
+    clear() { chapters.clear(); total = 0; store(); dayLog.cleared(); },
+  };
+  return R;
+})();
+
+/** A bar's share, with a sliver showing once there is anything at all. */
+const shown = (share) => (share > 0 ? Math.max(share, .015) : 0);
+
+/** A share as a percentage: tenths below 10%, and never rounded up to 100. */
+function percent(part, whole) {
+  if (!part || !whole) return '0%';
+  const p = 100 * part / whole;
+  if (part === whole) return '100%';
+  return (p < 10 ? Math.max(.1, Math.floor(p * 10) / 10) : Math.min(99, Math.floor(p))) + '%';
+}
+
 const HEART = 'M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54z';
 
 /** The heart icon: an outline that fills in solid. on: 0..1, may overshoot. */
@@ -627,6 +787,7 @@ let bible = null, screen = LOADING, shownScreen = LOADING, feedMode = READ, brow
 let savedOrder = null, savedTop = -1, savedScroll = null, heartTilt = 0;
 let shuffle = null, homeShuffle = null, algorithmStatus = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
 let outgoing = null, current = null, cascadeIndex = 0, homeScroll = null, pendingHomeScroll = 0, gear = null;
+let homeStats = null, progressStatus = null, soon = null;
 let settings = null, translationStatus = null, translationGen = 0, searchGen = 0, cover = null;
 let feedWidth = 0, feed = null;
 /**
@@ -785,7 +946,7 @@ function showHome() {
   gear.spin = spin;
   spin.style.transform = settings ? 'rotate(90deg)' : '';
   tap(gear, 'Settings', () => { bump(gear); openSettings(true); });
-  const row = el('row', [title, gear], { margin: '2px 0 18px', height: '44.19px', flex: 'none' });
+  const row = el('row', [title, streakPill(), el('', null, { width: '10px', flex: 'none' }), gear], { margin: '2px 0 18px', height: '44.19px', flex: 'none' });
   col.appendChild(row);
 
   const daily = dailyIndex(), words = bible.text[daily];
@@ -803,6 +964,7 @@ function showHome() {
   const pos = prefs.get('read_pos', -1), started = pos >= 0 && pos < bible.count;
   col.appendChild(action(started ? 'Continue reading' : 'Start reading',
     started ? bible.ref(pos) : 'Genesis 1:1, one verse at a time', () => showFeed(READ, started ? pos : 0)));
+  col.appendChild(progressTile());
   const shuffleRow = action('Shuffle', shuffleSubtitle(), () => showFeed(SHUFFLE, -1));
   homeShuffle = shuffleRow.children[1];
   col.appendChild(shuffleRow);
@@ -1053,6 +1215,7 @@ function showFeed(mode, start) {
       prefs.put({ [posKey]: seqOf(k), [partKey]: partOf(k) });
       if (mode === SHUFFLE) { sh.reached(seqOf(k)); saveShuffle(seqOf(k)); }
       setCounter(verseAt(seqOf(k)));
+      if (!swipe) reading.mark(bible, verseAt(seqOf(k)));
     },
     onDoubleTap: (pg) => {
       if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* not allowed here */ } }
@@ -1065,10 +1228,18 @@ function showFeed(mode, start) {
     },
   });
   current.view.appendChild(pager.el);
+  // Bottom left, above the bar: the info button (for now it only says "Coming soon").
+  const info = el('feedinfo', null, { background: col.pill, boxShadow: `inset 0 0 0 .76px ${col.glass}`, color: col.text });
+  info.innerHTML = svg('info');
+  tap(info, 'About', () => { bump(info); showSoon(info); });
+  current.view.appendChild(info);
   current.bar = bar;
   root.appendChild(bar);
-  feed = { destroy: () => pager.destroy(), drop: () => pager.drop(), pages: () => pager.pages(), refreshNext: () => pager.refreshNext() };
+  // A verse counts as read once it's on screen; not while the screen is only peeked at in a swipe.
+  const seen = () => reading.mark(bible, verseAt(seqOf(pager.currentKey())));
+  feed = { destroy: () => pager.destroy(), drop: () => pager.drop(), pages: () => pager.pages(), refreshNext: () => pager.refreshNext(), seen };
   pager.start(key(seq, part));
+  if (!swipe) seen();
   if (!swipe) playIntro(pager.currentPage());
   else if (transitionsOn()) { swipe.arriving = pager.currentPage(); applyReveal(swipe.arriving, 0); }
   setCounter(verseAt(seq));
@@ -1351,6 +1522,7 @@ function VersePager(ad) {
 
   return {
     el: view,
+    currentKey: () => keys[1],
     start(k) {
       for (let i = 0; i < 3; i++) { pages[i] = ad.create(); view.appendChild(pages[i].el); }
       keys = [ad.prev(k), k, ad.next(k)];
@@ -1438,13 +1610,13 @@ function startSwipe(dir) {
   finishSwipe();
   if (outgoing) { outgoing.remove(); outgoing = null; } // a screen was still sliding: straight to where it was going
   for (const v of [current.view, current.bar]) if (v) for (const a of v.getAnimations()) a.cancel();
-  const from = currentTab(), back = dir < 0 && (screen === SAVED || (screen === FEED && feedMode === MY_SAVED));
+  const from = currentTab(), back = dir < 0 && (homePage() || (screen === FEED && feedMode === MY_SAVED));
   const s = {
     dir, from, back, // from Saved verses and its feed there's no tab to the left: a step back
     real: back || (from + dir >= 0 && from + dir < 4), // false at the ends, where there is nothing to swipe to
     old: current, oldFeed: feed, fresh: null, keepBar: false, arriving: null, committed: false, x: 0, settle: null,
     // How everything was, for putting it back
-    vars: [screen, shownScreen, feedMode, browseBook, browseReturn, savedOrder, savedTop, savedScroll, homeScroll, homeShuffle, gear, feedWidth],
+    vars: [screen, shownScreen, feedMode, browseBook, browseReturn, savedOrder, savedTop, savedScroll, homeScroll, homeShuffle, gear, feedWidth, homeStats],
     started: prefs.get('read_pos', -1) >= 0,
   };
   if (s.oldFeed) s.oldFeed.drop();
@@ -1536,13 +1708,14 @@ function swipeDone(s) {
   if (!s.real) return;
   if (s.committed) {
     if (s.oldFeed) s.oldFeed.destroy();
+    if (feed && feed.seen) feed.seen();
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     saveScreen();
   } else {
     if (feed) feed.destroy();
     feed = s.oldFeed;
     current = s.old;
-    [screen, shownScreen, feedMode, browseBook, browseReturn, savedOrder, savedTop, savedScroll, homeScroll, homeShuffle, gear, feedWidth] = s.vars;
+    [screen, shownScreen, feedMode, browseBook, browseReturn, savedOrder, savedTop, savedScroll, homeScroll, homeShuffle, gear, feedWidth, homeStats] = s.vars;
     // Looking at Read without going there isn't starting to read.
     if (!s.started) prefs.put({ read_pos: undefined, read_part: undefined });
   }
@@ -1898,6 +2071,213 @@ function savedRow(id, times, scroll) {
   return row;
 }
 
+// ---------------------------------------------------------------- streak and progress
+
+const homePage = () => screen === SAVED || screen === STREAK || screen === PROGRESS;
+const days = (n) => (n === 1 ? '1 day' : n.toLocaleString() + ' days');
+
+/** The streak, beside the gear: a flame and the days in a row. */
+function streakPill() {
+  const n = streak.current();
+  const flame = el('flame');
+  flame.innerHTML = svg('flame');
+  const num = text(String(n), 17, { color: C.text, bold: true });
+  const st = tap(el('streak frost', [flame, num]), 'Streak: ' + days(n), () => { bump(st); showStreak(); });
+  homeStats = Object.assign(homeStats || {}, { num, st, flame });
+  return st;
+}
+
+/** Above the verse of the day: how much of the Bible you've read. */
+function progressTile() {
+  const read = reading.total(bible);
+  const pct = text(percent(read, bible.count), 22, { color: C.text, bold: true });
+  const fill = el('meter-fill');
+  fill.style.transform = `scaleX(${shown(read / bible.count)})`;
+  const pr = tap(el('stat frost', [el('grow', [el('row', [pct, text('of the Bible', 12, { color: C.sub, bold: true, pad: '0 0 0 6px' })],
+    { alignItems: 'baseline' }), el('meter', [fill])])]), 'Progress: ' + percent(read, bible.count) + ' of the Bible read', () => { bump(pr); showProgress(); });
+  pr.style.marginBottom = '10px';
+  pr.style.flex = 'none';
+  homeStats = Object.assign(homeStats || {}, { pct, fill, pr });
+  return pr;
+}
+
+/** New numbers on Home's tiles. grow: the streak just went up, so its flame flickers. */
+function refreshStats(grow) {
+  const h = homeStats;
+  if (!h || !bible || screen !== HOME) return;
+  const n = streak.current(), read = reading.total(bible), p = percent(read, bible.count);
+  h.num.set(String(n));
+  h.st.setAttribute('aria-label', 'Streak: ' + days(n));
+  h.pct.set(p);
+  h.pr.setAttribute('aria-label', 'Progress: ' + p + ' of the Bible read');
+  h.fill.style.transform = `scaleX(${shown(read / bible.count)})`;
+  if (grow && transitionsOn()) bump(h.flame);
+}
+
+/** A month at a time, newest first, with the days you opened the app filled in. */
+function showStreak() {
+  finishSwipe();
+  screen = STREAK;
+  const n = streak.current(), best = streak.longest();
+  const col = browseScaffold('Streak', n ? days(n) + ' in a row' : 'Open the app each day to start one');
+  const tile = (v, label) => el('stat frost tall', [text(v, 22, { color: C.text, bold: true, center: true }), text(label, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
+  const tiles = el('row', [tile(String(n), 'Current'), tile(String(best), 'Longest'), tile(streak.count().toLocaleString(), 'Days opened')], { gap: '8px', margin: '4px 0 6px' });
+  col.appendChild(tiles);
+  popIn(tiles, 70);
+  dayLog.flush(); // today's time so far
+  picked = null;
+  const now = new Date(), today = dayNumber(now), first = new Date(Date.UTC(1970, 0, 1 + streak.first()));
+  let y = now.getFullYear(), m = now.getMonth(), k = 0;
+  const lastY = first.getUTCFullYear(), lastM = first.getUTCMonth();
+  while (y > lastY || (y === lastY && m >= lastM)) {
+    const card = monthCard(y, m, today);
+    col.appendChild(card);
+    if (k < 6) popIn(card, 110 + k * 45);
+    k++;
+    if (--m < 0) { m = 11; y--; }
+  }
+}
+
+function monthCard(y, m, today) {
+  const name = new Date(y, m, 1).toLocaleDateString(undefined, { month: 'long', year: 'numeric' });
+  const g = el('cal');
+  for (const d of ['S', 'M', 'T', 'W', 'T', 'F', 'S']) g.appendChild(text(d, 12, { color: C.sub, bold: true, center: true, cls: 'wd' }));
+  const start = new Date(y, m, 1).getDay(), count = new Date(y, m + 1, 0).getDate(), d0 = dayNumber(new Date(y, m, 1));
+  for (let i = 0; i < start; i++) g.appendChild(el(''));
+  for (let i = 0; i < count; i++) {
+    const d = d0 + i, col = (start + i) % 7, on = streak.has(d);
+    const cell = el('day' + (on ? ' on' : '') + (d === today ? ' today' : '') + (d > today ? ' later' : ''));
+    if (on && col > 0 && i > 0 && streak.has(d - 1)) cell.classList.add('l');
+    if (on && col < 6 && i < count - 1 && streak.has(d + 1)) cell.classList.add('r');
+    cell.appendChild(el('dot', [text(String(i + 1), 14, { bold: on || d === today, center: true })]));
+    g.appendChild(cell);
+    if (on) {
+      const label = new Date(y, m, i + 1).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+      tap(cell, label, () => pickDay(card, cell, d, label));
+      cell.setAttribute('aria-expanded', 'false');
+    }
+  }
+  const card = el('month frost', [text(name, 16, { color: C.text, bold: true, mb: 10, pad: '0 4px' }), g]);
+  return card;
+}
+
+let picked = null; // the day open on the streak calendar: { card, cell, day, box }
+
+/** How long, in words: "Under 1 min", "18 min", "1 hr 5 min". */
+function duration(s) {
+  const min = Math.floor(s / 60);
+  if (min < 1) return 'Under 1 min';
+  return min < 60 ? min + ' min' : Math.floor(min / 60) + ' hr' + (min % 60 ? ' ' + (min % 60) + ' min' : '');
+}
+
+/** A day on the calendar: what you read that day and how long you spent in the app. Again: closes. */
+function pickDay(card, cell, day, label) {
+  const old = picked;
+  if (old) closeDay(old);
+  picked = null;
+  if (old && old.day === day) return;
+  const [v, s, all] = dayLog.get(day);
+  const tile = (value, sub) => el('stat tall dtile', [text(value, 20, { color: C.text, bold: true, center: true }), text(sub, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
+  const inner = el('', [text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8 }),
+    el('row', [tile(v.toLocaleString(), v === 1 ? 'verse read' : 'verses read'), tile(percent(all, bible.count), 'through the Bible'),
+      tile(duration(s), 'in the app')], { gap: '8px' })],
+  { paddingTop: '12px' });
+  const box = el('daybox', [inner]);
+  box.setAttribute('role', 'region');
+  box.setAttribute('aria-label', label + ': ' + v + ' verses read, ' + percent(all, bible.count) + ' through the Bible, ' + duration(s) + ' in the app');
+  card.appendChild(box);
+  cell.classList.add('picked');
+  cell.setAttribute('aria-expanded', 'true');
+  picked = { card, cell, day, box };
+  if (transitionsOn()) {
+    const h = box.scrollHeight;
+    box.animate([{ height: '0px', opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,0,0,1)' });
+  }
+}
+
+function closeDay(p) {
+  p.cell.classList.remove('picked');
+  p.cell.setAttribute('aria-expanded', 'false');
+  if (!transitionsOn()) { p.box.remove(); return; }
+  const h = p.box.offsetHeight;
+  p.box.animate([{ height: h + 'px', opacity: 1 }, { height: '0px', opacity: 0 }], { duration: 200, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = () => p.box.remove();
+}
+
+/** How much of each book you've read. The bars fill as the page opens. */
+function showProgress() {
+  finishSwipe();
+  screen = PROGRESS;
+  const total = reading.total(bible), per = reading.books(bible);
+  const col = browseScaffold('Progress', (total === 1 ? '1 verse' : total.toLocaleString() + ' verses') + ' of ' + bible.count.toLocaleString() + ' read');
+  const grow = (fill, share, delay) => {
+    share = shown(share);
+    fill.style.transform = `scaleX(${share})`;
+    if (transitionsOn() && share > 0) animate(fill, (t) => ({ transform: `scaleX(${share * t})` }), 520, decel(1.6), delay);
+  };
+  const sum = (a, b) => per.slice(a, b).reduce((s, o) => [s[0] + o[0], s[1] + o[1]], [0, 0]);
+  const ot = sum(0, OT), nt = sum(OT, NAMES.length);
+  const big = el('meter big', [el('meter-fill')]);
+  const head = el('month frost', [
+    el('row', [text(percent(total, bible.count), 34, { color: C.text, bold: true }), text('of the Bible', 14, { color: C.sub, bold: true, pad: '0 0 0 8px' })], { alignItems: 'baseline' }),
+    big,
+    el('row', [text('Old Testament  ' + percent(ot[0], ot[1]), 13, { color: C.sub, bold: true, cls: 'grow' }),
+      text('New Testament  ' + percent(nt[0], nt[1]), 13, { color: C.sub, bold: true })], { marginTop: '10px' }),
+  ]);
+  col.appendChild(head);
+  popIn(head, 70);
+  grow(big.firstChild, total / bible.count, 150);
+  let k = 0;
+  for (const [label, a, b] of [['Old Testament', 0, OT], ['New Testament', OT, NAMES.length]]) {
+    sectionLabel(col, label);
+    for (let i = a; i < b; i++) {
+      const [r, all] = per[i], fill = el('meter-fill');
+      const row = el('book frost', [el('row', [text(NAMES[i], 15, { color: C.text, bold: true, cls: 'grow' }), text(percent(r, all), 14, { color: r ? C.text : C.sub, bold: !!r })]),
+        el('meter', [fill])]);
+      row.setAttribute('aria-label', NAMES[i] + ': ' + percent(r, all) + ' read');
+      col.appendChild(row);
+      const delay = 110 + Math.min(k, 14) * 22;
+      if (k < 15) popIn(row, delay);
+      grow(fill, all ? r / all : 0, k < 15 ? delay + 80 : 0);
+      k++;
+    }
+  }
+}
+
+/** The info button's "Coming soon", in a bubble under it. A tap anywhere puts it away. */
+function showSoon(from) {
+  if (soon) { hideSoon(); return; }
+  const panel = el('fill'), catcher = el('fill');
+  const bubble = el('sheet soon', [text('Coming soon', 15, { color: C.text, bold: true, center: true })]);
+  bubble.setAttribute('role', 'status');
+  const o = app.getBoundingClientRect(), r = from.getBoundingClientRect();
+  bubble.style.right = 'auto';
+  panel.append(catcher, bubble);
+  panels.appendChild(panel);
+  const b = bubble.getBoundingClientRect(), cx = r.left - o.left + r.width / 2;
+  const left = Math.max(12, Math.min(o.width - 12 - b.width, cx - b.width / 2));
+  const above = r.top - o.top > o.height / 2; // low on the screen: it opens upward
+  bubble.style.left = left + 'px';
+  bubble.style.top = (above ? r.top - o.top - 8 - b.height : r.bottom - o.top + 8) + 'px';
+  bubble.style.transformOrigin = cx - left + 'px ' + (above ? '100%' : '0');
+  catcher.addEventListener('pointerdown', hideSoon);
+  soon = { panel, bubble, timer: setTimeout(hideSoon, 2200) };
+  syncHistory();
+  if (transitionsOn()) animate(bubble, (t) => ({ opacity: clamp01(t), transform: `scale(${.55 + .45 * t})` }), 300, overshoot(1));
+}
+
+function hideSoon() {
+  const s = soon;
+  if (!s) return;
+  soon = null;
+  clearTimeout(s.timer);
+  // The tap that put it away stays on the catcher, so it doesn't also press what's underneath.
+  s.bubble.style.pointerEvents = 'none';
+  if (!transitionsOn()) { s.panel.remove(); return; }
+  const a = animate(s.bubble, (t) => ({ opacity: 1 - t, transform: `scale(${1 - .3 * t})` }), 160, accel(1.6));
+  a.effect.updateTiming({ fill: 'both' });
+  a.onfinish = () => s.panel.remove();
+}
+
 function glassPill(label, fn) {
   const p = tap(el('pill frost', [text(label, 14, { bold: true, color: C.text })]), null, () => { bump(p); fn(); });
   return p;
@@ -1973,12 +2353,22 @@ function openSettings(anim) {
   const s2 = section('Theme', ['Colorful', 'Blur light', 'Blur dark'], [COLORFUL, BLUR_LIGHT, BLUR_DARK], 'bg_style', COLORFUL, switchTheme);
   const s3 = section('Shuffle algorithm', ['On', 'Off'], [1, 0], 'algorithm', 1, algorithmChanged);
   algorithmStatus = text(algorithmState(), 13, { color: C.sub, pad: '0 4px', mt: 8 });
-  s3.append(algorithmStatus, clearButton());
-  card.append(s1, s2, s3);
+  s3.append(algorithmStatus, clearButton('Clear algorithm', () => prefs.put({ algorithm_cleared: Date.now() })));
+  const s4 = el('', [text('READING PROGRESS', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 })], { paddingTop: '18px' });
+  progressStatus = text(progressState(), 13, { color: C.sub, pad: '0 4px' });
+  s4.append(progressStatus, clearButton('Clear progress', () => {
+    reading.clear();
+    progressStatus.set(progressState());
+    refreshStats();
+  }));
+  card.append(s1, s2, s3, s4);
   const sw = root.clientWidth, w = Math.min(360, sw - 24), o = app.getBoundingClientRect(), g = gear.getBoundingClientRect();
   card.style.width = w + 'px';
+  card.style.left = (sw - w) / 2 + 'px'; // centred, grown from the gear
+  card.style.right = 'auto';
   card.style.top = g.bottom - o.top + 4 + 'px';
-  card.style.transformOrigin = g.left - o.left + g.width / 2 - (sw - 12 - w) + 'px 0';
+  card.style.maxHeight = `calc(100% - ${g.bottom - o.top + 16}px - var(--insb))`;
+  card.style.transformOrigin = g.left - o.left + g.width / 2 - (sw - w) / 2 + 'px 0';
   panel.append(dim, card);
   panels.appendChild(panel);
   settings = { panel, dim, card };
@@ -1992,6 +2382,7 @@ function openSettings(anim) {
   popIn(s1, 100);
   popIn(s2, 145);
   popIn(s3, 190);
+  popIn(s4, 235);
 }
 
 function closeSettings() {
@@ -2000,6 +2391,7 @@ function closeSettings() {
   settings = null;
   translationStatus = null;
   algorithmStatus = null;
+  progressStatus = null;
   turnGear(false, true);
   syncHistory();
   if (!transitionsOn()) { s.panel.remove(); return; }
@@ -2030,21 +2422,26 @@ function algorithmChanged() {
   if (algorithmStatus) algorithmStatus.set(algorithmState());
 }
 
-/** "Clear algorithm": asks once more, then forgets the points. The saved verses stay. */
-function clearButton() {
-  const t = text('Clear algorithm', 14, { bold: true, center: true });
+/** "Clear algorithm" and "Clear progress": asks once more, then clears. The saved verses stay. */
+function clearButton(label, clear) {
+  const t = text(label, 14, { bold: true, center: true });
   let sure = false, timer = 0;
   const say = (s) => { t.set(s); b.setAttribute('aria-label', s); };
-  const b = tap(el('clear', [t]), 'Clear algorithm', () => {
+  const b = tap(el('clear', [t]), label, () => {
     bump(b);
     clearTimeout(timer);
-    if (sure) { prefs.put({ algorithm_cleared: Date.now() }); say('Cleared  ✓'); }
+    if (sure) { clear(); say('Cleared  ✓'); }
     else say('Tap again to clear');
     sure = !sure;
-    timer = setTimeout(() => { sure = false; say('Clear algorithm'); }, 3000);
+    timer = setTimeout(() => { sure = false; say(label); }, 3000);
   });
   return b;
 }
+
+const progressState = () => {
+  const n = reading.total(bible);
+  return (n === 1 ? '1 verse' : n.toLocaleString() + ' verses') + ' read · ' + percent(n, bible.count) + ' of the Bible';
+};
 
 function turnGear(open, anim) {
   if (!gear) return;
@@ -2139,6 +2536,8 @@ function refreshScreen() {
   if (screen === FEED) showFeed(feedMode, -1);
   else if (screen === BOOKS || screen === VERSES) showBooks();
   else if (screen === SAVED) showSaved();
+  else if (screen === STREAK) showStreak();
+  else if (screen === PROGRESS) showProgress();
   else if (screen === CHAPTERS) { if (browseBook >= 0) showChapters(browseBook); else showBooks(); }
   else { pendingHomeScroll = homeScroll ? homeScroll.scrollTop : 0; showHome(); }
 }
@@ -2217,10 +2616,11 @@ function applyTheme() {
 function handleBack() {
   finishSwipe();
   if (!bible) return;
+  if (soon) { hideSoon(); return; }
   if (settings) { closeSettings(); return; }
   navDir = -1;
   if (screen === FEED) { if (feedMode === DAILY) leaveDaily(true); else if (feedMode === MY_SAVED) showSaved(); else showHome(); }
-  else if (screen === SAVED) showHome();
+  else if (homePage()) showHome();
   else if (screen === BOOKS) { if (browseReturn === FEED) showFeed(feedMode, -1); else showHome(); }
   else if (screen === CHAPTERS) showBooks();
   else if (screen === VERSES) { if (bible.chapterCount(browseBook) === 1) showBooks(); else showChapters(browseBook); }
@@ -2229,7 +2629,7 @@ function handleBack() {
 // The phone's back button/gesture: while there is somewhere to go back to inside the app, one spare
 // history entry catches it.
 let spare = false, popping = false;
-const deep = () => bible && (settings || screen !== HOME);
+const deep = () => bible && (settings || soon || screen !== HOME);
 function syncHistory() {
   if (popping || spare || !deep()) return;
   try { history.pushState({ vf: 1 }, ''); spare = true; } catch (e) { /* not allowed here */ }
@@ -2262,6 +2662,8 @@ function restore() {
   const vb = prefs.get('browse_verses_book', -1), vc = prefs.get('browse_verses_chapter', -1);
   if (s.screen === SAVED || (s.screen === FEED && s.feedMode === MY_SAVED)) showSaved();
   else if (s.screen === FEED) showFeed(feedMode, -1);
+  else if (s.screen === STREAK) showStreak();
+  else if (s.screen === PROGRESS) showProgress();
   else if (s.screen === BOOKS) showBooks();
   else if (s.screen === CHAPTERS && browseBook >= 0) showChapters(browseBook);
   else if (s.screen === VERSES && vb >= 0 && vc > 0) showVerses(vb, vc);
@@ -2318,7 +2720,19 @@ async function load() {
   }
 }
 
+/** Counts today for the streak; on Home, the number goes up as you look. */
+function markDay() {
+  if (!streak.mark()) return;
+  refreshStats(true);
+}
+
 function boot() {
+  markDay();
+  if (document.visibilityState === 'visible') dayLog.enter();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { markDay(); dayLog.enter(); } else dayLog.exit();
+  });
+  addEventListener('pagehide', dayLog.exit);
   buildNavBar();
   applyTheme();
   watchKeyboard();

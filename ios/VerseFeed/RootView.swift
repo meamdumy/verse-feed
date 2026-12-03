@@ -8,6 +8,15 @@ struct VerseFeedApp: App {
         WindowGroup {
             RootView()
                 .environmentObject(app)
+                // A new day for the streak, even if the app stayed open.
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.didBecomeActiveNotification)) { _ in
+                    app.tracker.markToday()
+                    app.tracker.enter()
+                }
+                // The time just spent goes into the day's total.
+                .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
+                    app.tracker.exit()
+                }
         }
     }
 }
@@ -200,10 +209,18 @@ struct SettingsOverlay: View {
                         .font(.system(size: 13)).foregroundStyle(c.subtext)
                         .padding(.top, 8).padding(.leading, 4)
                         .transaction { $0.animation = nil } // changes in place, no ghosting
-                    ClearAlgorithmButton()
+                    ClearButton(label: "Clear algorithm") { app.clearAlgorithm() }
                         .padding(.top, 10)
                 }
                 .popIn(shown, delay: 0.19)
+
+                VStack(alignment: .leading, spacing: 0) {
+                    label("Reading progress")
+                    ProgressLine(tracker: app.tracker)
+                    ClearButton(label: "Clear progress") { app.tracker.clearReading() }
+                        .padding(.top, 10)
+                }
+                .popIn(shown, delay: 0.235)
             }
             .onAppear { shown = true }
             .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
@@ -226,10 +243,12 @@ struct SettingsOverlay: View {
     }
 }
 
-/// "Clear algorithm": asks once more, then forgets the points. The saved verses stay.
-struct ClearAlgorithmButton: View {
+/// "Clear algorithm" and "Clear progress": asks once more, then clears. The saved verses stay.
+struct ClearButton: View {
     @EnvironmentObject var app: AppState
-    @State private var title = "Clear algorithm"
+    let label: String
+    let clear: () -> Void
+    @State private var title: String?
     @State private var sure = false
     @State private var taps = 0
 
@@ -238,7 +257,7 @@ struct ClearAlgorithmButton: View {
             taps += 1
             let tap = taps
             if sure {
-                app.clearAlgorithm()
+                clear()
                 UIImpactFeedbackGenerator(style: .medium).impactOccurred()
                 title = "Cleared  \u{2713}"
             } else {
@@ -248,10 +267,10 @@ struct ClearAlgorithmButton: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
                 guard tap == taps else { return }
                 sure = false
-                title = "Clear algorithm"
+                title = nil
             }
         } label: {
-            Text(title)
+            Text(title ?? label)
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(app.ui.text)
                 .frame(maxWidth: .infinity)

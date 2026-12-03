@@ -30,6 +30,8 @@ struct HomeScreen: View {
                         HStack {
                             Text("Verse Feed").font(.system(size: 32, weight: .bold)).foregroundStyle(c.text)
                             Spacer()
+                            StreakPill(tracker: app.tracker)
+                                .padding(.trailing, 2)
                             Button { app.settingsOpen ? app.closeSettings() : app.openSettings() } label: {
                                 Image(systemName: "gearshape.fill")
                                     .font(.system(size: 19, weight: .semibold))
@@ -52,6 +54,7 @@ struct HomeScreen: View {
                         } else {
                             row("Start reading", "Genesis 1:1, one verse at a time") { app.go(.feed(.read, 0), from: .trailing) }
                         }
+                        ProgressTile(tracker: app.tracker, bible: bible)
                         row("Shuffle", app.shuffleSubtitle) { app.selectTab(2) }
                         row("Saved verses", likes.count == 0 ? "Double-tap a verse to save it" : Likes.countText(likes.count)) {
                             app.savedTop = nil

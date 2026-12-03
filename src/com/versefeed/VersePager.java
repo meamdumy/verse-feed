@@ -118,6 +118,10 @@ final class VersePager extends FrameLayout {
         layoutPages();
     }
 
+    long currentKey() {
+        return keys[1];
+    }
+
     View currentPage() {
         return pages[1];
     }
