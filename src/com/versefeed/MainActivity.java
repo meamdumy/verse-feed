@@ -95,6 +95,8 @@ public final class MainActivity extends Activity {
     private static final int SCREEN_CHAPTERS = 3;
     private static final int SCREEN_VERSES = 4;
     private static final int SCREEN_SAVED = 5; // the list of liked verses (part of Home)
+    private static final int SCREEN_STREAK = 6; // the calendar of days opened (part of Home)
+    private static final int SCREEN_PROGRESS = 7; // how much of each book you've read (part of Home)
 
     private static final int MODE_READ = 0;
     private static final int MODE_SHUFFLE = 1;
@@ -132,6 +134,12 @@ public final class MainActivity extends Activity {
     private ShuffleFeed shuffle;
     private TextView homeShuffle; // Home's line about Shuffle, which says if the algorithm is on
     private Likes likes;
+    private Progress progress;
+    private Runnable feedSeen; // counts the verse on screen as read
+    private TextView homeStreak, homePercent, progressStatus;
+    private Meter homeMeter;
+    private View homeFlame, homeStreakTile, homeProgressTile;
+    private FrameLayout soonPanel; // the info button's "Coming soon"
     private int[] savedOrder; // the verses being swiped through in MODE_SAVED, fixed when it opens
     private VersePager pager; // the feed on screen
     private int pendingSavedRow = -1, pendingSavedTop; // where to put the saved list when coming back to it
@@ -259,6 +267,7 @@ public final class MainActivity extends Activity {
         themed = getResources(); // already in the chosen theme (see attachBaseContext)
         prefs = getSharedPreferences("state", MODE_PRIVATE);
         likes = new Likes(prefs);
+        progress = new Progress(prefs);
         pendingState = saved;
         setupWindow();
 
@@ -373,6 +382,8 @@ public final class MainActivity extends Activity {
         int verseBook = prefs.getInt("browse_verses_book", -1);
         int verseChapter = prefs.getInt("browse_verses_chapter", -1);
         if (sc == SCREEN_SAVED || (sc == SCREEN_FEED && feedMode == MODE_SAVED)) showSaved();
+        else if (sc == SCREEN_STREAK) showStreak();
+        else if (sc == SCREEN_PROGRESS) showProgress();
         else if (sc == SCREEN_FEED) showFeed(feedMode, -1);
         else if (sc == SCREEN_BOOKS) showBooks();
         else if (sc == SCREEN_CHAPTERS && browseBook >= 0) showChapters(browseBook);
@@ -399,12 +410,20 @@ public final class MainActivity extends Activity {
             finish();
             return;
         }
+        if (soonPanel != null) {
+            hideSoon();
+            return;
+        }
         if (settingsPanel != null) {
             closeSettings();
             return;
         }
         navDir = -1;
         switch (screen) {
+            case SCREEN_STREAK:
+            case SCREEN_PROGRESS:
+                showHome();
+                break;
             case SCREEN_FEED:
                 if (feedMode == MODE_DAILY) leaveDaily(true);
                 else if (feedMode == MODE_SAVED) showSaved();
@@ -455,6 +474,7 @@ public final class MainActivity extends Activity {
     protected void onResume() {
         super.onResume();
         requestFastestDisplay(); // again on every return: the screen's modes can change meanwhile
+        if (progress.markToday()) refreshStats(true); // a new day, even if the app stayed open
     }
 
     /**
@@ -675,9 +695,22 @@ public final class MainActivity extends Activity {
             openSettings(true);
         });
         gear.setRotation(settingsPanel != null ? 90f : 0f);
+        ImageView info = new ImageView(this);
+        info.setImageResource(R.drawable.ic_info);
+        info.setImageTintList(ColorStateList.valueOf(color(R.color.text)));
+        info.setPadding(dp(10), dp(10), dp(10), dp(10));
+        info.setBackground(ripple(color(R.color.surface), dp(22), true));
+        info.setContentDescription("About");
+        info.setOnClickListener(v -> {
+            bump(v);
+            showSoon(v);
+        });
+        titleRow.addView(info, new LinearLayout.LayoutParams(dp(44), dp(44)));
+        titleRow.addView(new View(this), new LinearLayout.LayoutParams(dp(10), 1));
         titleRow.addView(gear, new LinearLayout.LayoutParams(dp(44), dp(44)));
         gearButton = gear;
         col.addView(titleRow, matchWrap(dp(2), dp(18)));
+        col.addView(statsRow(), matchWrap(0, dp(12)));
 
         // Verse of the day
         final int daily = dailyIndex();
@@ -899,6 +932,7 @@ public final class MainActivity extends Activity {
                     saveShuffle(seqOf(k));
                 }
                 setCounter(verseAt(order, seqOf(k)), true);
+                if (swipe == null) progress.mark(bible, verseAt(order, seqOf(k)));
             }
 
             @Override
@@ -918,6 +952,9 @@ public final class MainActivity extends Activity {
             }
         });
         root.addView(pager, match());
+        // A verse counts as read once it's on screen; not while the screen is only peeked at in a swipe.
+        feedSeen = () -> progress.mark(bible, verseAt(order, seqOf(pager.currentKey())));
+        if (swipe == null) feedSeen.run();
         if (swipe == null) {
             playIntro(pager.currentPage());
         } else if (transitionsOn()) {
@@ -1116,6 +1153,7 @@ public final class MainActivity extends Activity {
         final int shown0 = shownScreen, savedRow0 = pendingSavedRow, savedTop0 = pendingSavedTop, width0 = feedWidth;
         final int[] savedOrder0 = savedOrder;
         final VersePager pager0 = pager;
+        final Runnable feedSeen0 = feedSeen;
         final ListView savedList0 = savedList;
         final ScrollView homeScroll0 = homeScroll;
         final TextView homeShuffle0 = homeShuffle, counter0 = counter;
@@ -1126,7 +1164,8 @@ public final class MainActivity extends Activity {
 
         Swipe(int dir) {
             this.dir = dir;
-            back = dir < 0 && (screen == SCREEN_SAVED || screen == SCREEN_FEED && feedMode == MODE_SAVED);
+            back = dir < 0 && (screen == SCREEN_SAVED || screen == SCREEN_STREAK || screen == SCREEN_PROGRESS
+                    || screen == SCREEN_FEED && feedMode == MODE_SAVED);
             int tab = fromTab + dir;
             real = back || tab >= 0 && tab < TAB_LABELS.length;
         }
@@ -1142,6 +1181,7 @@ public final class MainActivity extends Activity {
             feedWidth = width0;
             savedOrder = savedOrder0;
             pager = pager0;
+            feedSeen = feedSeen0;
             savedList = savedList0;
             homeScroll = homeScroll0;
             homeShuffle = homeShuffle0;
@@ -1307,6 +1347,7 @@ public final class MainActivity extends Activity {
         }
         if (!s.real) return;
         if (!s.committed) s.restore();
+        else if (screen == SCREEN_FEED && feedSeen != null) feedSeen.run();
         background.release(s.committed);
     }
 
@@ -2415,13 +2456,31 @@ public final class MainActivity extends Activity {
         algorithmStatus = text(algorithmState(), 13, color(R.color.subtext));
         algorithmStatus.setPadding(dp(4), 0, dp(4), 0);
         s3.addView(algorithmStatus, matchWrap(dp(8), 0));
-        s3.addView(clearButton(), matchWrap(dp(10), 0));
+        s3.addView(clearButton("Clear algorithm",
+                () -> prefs.edit().putLong("algorithm_cleared", System.currentTimeMillis()).apply()), matchWrap(dp(10), 0));
+
+        LinearLayout s4 = vertical();
+        TextView l4 = text("READING PROGRESS", 12, color(R.color.subtext));
+        l4.setTypeface(Typeface.DEFAULT_BOLD);
+        l4.setLetterSpacing(0.1f);
+        l4.setPadding(dp(4), 0, dp(4), 0);
+        s4.addView(l4, matchWrap(dp(18), dp(8)));
+        progressStatus = text(progressState(), 13, color(R.color.subtext));
+        progressStatus.setPadding(dp(4), 0, dp(4), 0);
+        s4.addView(progressStatus, matchWrap(0, 0));
+        s4.addView(clearButton("Clear progress", () -> {
+            progress.clearReading();
+            if (progressStatus != null) progressStatus.setText(progressState());
+            refreshStats(false);
+        }), matchWrap(dp(10), 0));
+        card.addView(s4, matchWrap(0, 0));
 
         int sw = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
         int w = Math.min(dp(360), sw - dp(24));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w,
                 ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.END);
         lp.rightMargin = dp(12);
+        lp.bottomMargin = insetBottom + dp(12);
         lp.topMargin = insetTop + dp(96);
         float pivotX = w - dp(26);
         if (gearButton != null && gearButton.isAttachedToWindow() && gearButton.getHeight() > 0) {
@@ -2430,7 +2489,18 @@ public final class MainActivity extends Activity {
             lp.topMargin = at[1] + gearButton.getHeight() + dp(4);
             pivotX = at[0] + gearButton.getWidth() / 2f - (sw - lp.rightMargin - w);
         }
-        panel.addView(card, lp);
+        // In a scroll view of its own, so it never runs off a short screen.
+        ScrollView sheet = new ScrollView(this);
+        sheet.setVerticalScrollBarEnabled(false);
+        sheet.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sheet.setBackground(card.getBackground());
+        card.setBackground(null);
+        sheet.setElevation(card.getElevation());
+        card.setElevation(0f);
+        sheet.setClipToOutline(true);
+        sheet.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT));
+        panel.addView(sheet, lp);
 
         // Below the theme-switch cover if one is still blurring away, otherwise on top of everything.
         int at = coverView != null && coverView.getParent() == decor
@@ -2443,17 +2513,18 @@ public final class MainActivity extends Activity {
 
         scrim.setAlpha(0f);
         scrim.animate().alpha(1f).setDuration(220).start();
-        card.setPivotX(pivotX);
-        card.setPivotY(0f);
-        card.setAlpha(0f);
-        card.setScaleX(0.55f);
-        card.setScaleY(0.55f);
-        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320)
+        sheet.setPivotX(pivotX);
+        sheet.setPivotY(0f);
+        sheet.setAlpha(0f);
+        sheet.setScaleX(0.55f);
+        sheet.setScaleY(0.55f);
+        sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320)
                 .setInterpolator(new OvershootInterpolator(1.0f)).start();
         popIn(title, 60);
         popIn(s1, 100);
         popIn(s2, 145);
         popIn(s3, 190);
+        popIn(s4, 235);
     }
 
     /** Shrinks the card back into the gear and lifts the dimming. */
@@ -2463,6 +2534,7 @@ public final class MainActivity extends Activity {
         settingsPanel = null;
         translationStatus = null;
         algorithmStatus = null;
+        progressStatus = null;
         turnGear(false, true);
         Runnable remove = () -> {
             ViewGroup parent = (ViewGroup) panel.getParent();
@@ -2499,9 +2571,9 @@ public final class MainActivity extends Activity {
         if (algorithmStatus != null) algorithmStatus.setText(algorithmState());
     }
 
-    /** "Clear algorithm": asks once more, then forgets the points. The saved verses stay. */
-    private View clearButton() {
-        final TextView b = text("Clear algorithm", 14, color(R.color.text));
+    /** "Clear algorithm" and "Clear progress": asks once more, then clears. The saved verses stay. */
+    private View clearButton(final String label, final Runnable clear) {
+        final TextView b = text(label, 14, color(R.color.text));
         b.setTypeface(Typeface.DEFAULT_BOLD);
         b.setGravity(Gravity.CENTER);
         b.setPadding(dp(4), dp(13), dp(4), dp(13));
@@ -2509,13 +2581,13 @@ public final class MainActivity extends Activity {
         final boolean[] sure = {false};
         final Runnable reset = () -> {
             sure[0] = false;
-            b.setText("Clear algorithm");
+            b.setText(label);
         };
         b.setOnClickListener(v -> {
             bump(v);
             v.removeCallbacks(reset);
             if (sure[0]) {
-                prefs.edit().putLong("algorithm_cleared", System.currentTimeMillis()).apply();
+                clear.run();
                 v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
                 sure[0] = false;
                 b.setText("Cleared  ✓");
@@ -2526,6 +2598,301 @@ public final class MainActivity extends Activity {
             v.postDelayed(reset, 3000);
         });
         return b;
+    }
+
+    private String progressState() {
+        int n = progress.total(bible);
+        return verseCount(n) + " read · " + Progress.percent(n, bible.count) + " of the Bible";
+    }
+
+    private static String verseCount(int n) {
+        return n == 1 ? "1 verse" : String.format(Locale.getDefault(), "%,d verses", n);
+    }
+
+    private static String dayCount(int n) {
+        return n == 1 ? "1 day" : String.format(Locale.getDefault(), "%,d days", n);
+    }
+
+    // ------------------------------------------------------------------ streak and progress
+
+    private int flameColor() {
+        return isNight() ? 0xFFFDBA74 : color(R.color.accent_b);
+    }
+
+    private Meter meter() {
+        return isNight() ? new Meter(this, color(R.color.track), 0xFFC4B5FD, 0xFFF2F1F6)
+                : new Meter(this, color(R.color.track), color(R.color.accent_a), color(R.color.accent_b));
+    }
+
+    /** The two tiles above the verse of the day: the streak, and how much of the Bible you've read. */
+    private View statsRow() {
+        LinearLayout row = horizontal();
+        int n = progress.streak();
+        LinearLayout st = horizontal();
+        st.setGravity(Gravity.CENTER_VERTICAL);
+        st.setPadding(dp(14), dp(12), dp(14), dp(12));
+        st.setBackground(ripple(color(R.color.surface), dp(18), true));
+        ImageView flame = new ImageView(this);
+        flame.setImageResource(R.drawable.ic_flame);
+        flame.setImageTintList(ColorStateList.valueOf(flameColor()));
+        LinearLayout.LayoutParams fl = new LinearLayout.LayoutParams(dp(26), dp(26));
+        fl.rightMargin = dp(10);
+        st.addView(flame, fl);
+        LinearLayout words = vertical();
+        homeStreak = text(String.valueOf(n), 22, color(R.color.text));
+        homeStreak.setTypeface(Typeface.DEFAULT_BOLD);
+        words.addView(homeStreak);
+        TextView label = text("day streak", 12, color(R.color.subtext));
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        words.addView(label);
+        st.addView(words, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        st.setContentDescription("Streak: " + dayCount(n));
+        st.setOnClickListener(v -> {
+            bump(v);
+            showStreak();
+        });
+
+        LinearLayout pr = vertical();
+        pr.setGravity(Gravity.CENTER_VERTICAL);
+        pr.setPadding(dp(14), dp(12), dp(14), dp(12));
+        pr.setBackground(ripple(color(R.color.surface), dp(18), true));
+        LinearLayout top = horizontal();
+        int read = progress.total(bible);
+        homePercent = text(Progress.percent(read, bible.count), 22, color(R.color.text));
+        homePercent.setTypeface(Typeface.DEFAULT_BOLD);
+        top.addView(homePercent);
+        TextView of = text("of the Bible", 12, color(R.color.subtext));
+        of.setTypeface(Typeface.DEFAULT_BOLD);
+        of.setPadding(dp(6), 0, 0, 0);
+        top.addView(of);
+        pr.addView(top);
+        homeMeter = meter();
+        homeMeter.set((float) read / bible.count);
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
+        ml.topMargin = dp(9);
+        pr.addView(homeMeter, ml);
+        pr.setContentDescription("Progress: " + Progress.percent(read, bible.count) + " of the Bible read");
+        pr.setOnClickListener(v -> {
+            bump(v);
+            showProgress();
+        });
+
+        row.addView(st, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 38f));
+        LinearLayout.LayoutParams pl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 62f);
+        pl.leftMargin = dp(10);
+        row.addView(pr, pl);
+        homeFlame = flame;
+        homeStreakTile = st;
+        homeProgressTile = pr;
+        return row;
+    }
+
+    /** New numbers on Home's tiles. grow: the streak just went up, so its flame gives a little bump. */
+    private void refreshStats(boolean grow) {
+        if (homeStreak == null || bible == null || screen != SCREEN_HOME) return;
+        int n = progress.streak(), read = progress.total(bible);
+        String p = Progress.percent(read, bible.count);
+        homeStreak.setText(String.valueOf(n));
+        homeStreakTile.setContentDescription("Streak: " + dayCount(n));
+        homePercent.setText(p);
+        homeProgressTile.setContentDescription("Progress: " + p + " of the Bible read");
+        homeMeter.set((float) read / bible.count);
+        if (grow) bump(homeFlame);
+    }
+
+    private LinearLayout statTile(String value, String label) {
+        LinearLayout t = vertical();
+        t.setGravity(Gravity.CENTER);
+        t.setPadding(dp(6), dp(14), dp(6), dp(14));
+        t.setBackground(ripple(color(R.color.surface), dp(18), true));
+        TextView v = text(value, 22, color(R.color.text));
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setGravity(Gravity.CENTER);
+        t.addView(v, matchWrap(0, 0));
+        TextView l = text(label, 12, color(R.color.subtext));
+        l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setGravity(Gravity.CENTER);
+        t.addView(l, matchWrap(dp(2), 0));
+        return t;
+    }
+
+    /** A month at a time, newest first, with the days you opened the app filled in. */
+    private void showStreak() {
+        finishSwipe();
+        screen = SCREEN_STREAK;
+        int n = progress.streak();
+        LinearLayout col = browseScaffold("Streak", n > 0 ? dayCount(n) + " in a row" : "Open the app each day to start one");
+        LinearLayout tiles = horizontal();
+        String[][] stats = {{String.valueOf(n), "Current"}, {String.valueOf(progress.longest()), "Longest"},
+                {String.format(Locale.getDefault(), "%,d", progress.daysOpened()), "Days opened"}};
+        for (int i = 0; i < 3; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            tiles.addView(statTile(stats[i][0], stats[i][1]), lp);
+        }
+        col.addView(tiles, matchWrap(dp(4), dp(6)));
+        popIn(tiles, 70);
+        LocalDate now = LocalDate.now(), first = LocalDate.ofEpochDay(progress.firstDay());
+        java.time.YearMonth m = java.time.YearMonth.from(now), last = java.time.YearMonth.from(first);
+        DateTimeFormatter name = DateTimeFormatter.ofPattern("LLLL yyyy", Locale.getDefault());
+        for (int k = 0; !m.isBefore(last); k++, m = m.minusMonths(1)) {
+            LinearLayout card = vertical();
+            card.setPadding(dp(12), dp(16), dp(12), dp(12));
+            card.setBackground(ripple(color(R.color.surface), dp(20), true));
+            TextView t = text(m.atDay(1).format(name), 16, color(R.color.text));
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setPadding(dp(4), 0, dp(4), 0);
+            card.addView(t, matchWrap(0, dp(10)));
+            card.addView(new MonthView(this, progress, m.atDay(1), color(R.color.text), color(R.color.subtext),
+                    color(R.color.accent_a), color(R.color.accent_b)), matchWrap(0, 0));
+            col.addView(card, matchWrap(dp(6), dp(6)));
+            if (k < 6) popIn(card, 110 + k * 45L);
+        }
+    }
+
+    /** How much of each book you've read. The bars fill as the page opens. */
+    private void showProgress() {
+        finishSwipe();
+        screen = SCREEN_PROGRESS;
+        int total = progress.total(bible);
+        int[][] per = progress.books(bible);
+        LinearLayout col = browseScaffold("Progress", verseCount(total) + " of "
+                + String.format(Locale.getDefault(), "%,d", bible.count) + " read");
+        int[] ot = {0, 0}, nt = {0, 0};
+        for (int b = 0; b < per.length; b++) {
+            int[] s = b < Bible.OLD_TESTAMENT_BOOKS ? ot : nt;
+            s[0] += per[b][0];
+            s[1] += per[b][1];
+        }
+        LinearLayout head = vertical();
+        head.setPadding(dp(12), dp(16), dp(12), dp(12));
+        head.setBackground(ripple(color(R.color.surface), dp(20), true));
+        LinearLayout big = horizontal();
+        TextView pct = text(Progress.percent(total, bible.count), 34, color(R.color.text));
+        pct.setTypeface(Typeface.DEFAULT_BOLD);
+        big.addView(pct);
+        TextView of = text("of the Bible", 14, color(R.color.subtext));
+        of.setTypeface(Typeface.DEFAULT_BOLD);
+        of.setPadding(dp(8), 0, 0, 0);
+        big.addView(of);
+        head.addView(big);
+        Meter m = meter();
+        LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
+        ml.topMargin = dp(12);
+        head.addView(m, ml);
+        LinearLayout parts = horizontal();
+        TextView o = text("Old Testament  " + Progress.percent(ot[0], ot[1]), 13, color(R.color.subtext));
+        o.setTypeface(Typeface.DEFAULT_BOLD);
+        parts.addView(o, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        TextView nw = text("New Testament  " + Progress.percent(nt[0], nt[1]), 13, color(R.color.subtext));
+        nw.setTypeface(Typeface.DEFAULT_BOLD);
+        parts.addView(nw);
+        head.addView(parts, matchWrap(dp(10), 0));
+        col.addView(head, matchWrap(dp(6), dp(6)));
+        popIn(head, 70);
+        grow(m, (float) total / bible.count, 150);
+        int k = 0;
+        for (int t = 0; t < 2; t++) {
+            sectionLabel(col, t == 0 ? "Old Testament" : "New Testament");
+            for (int b = t == 0 ? 0 : Bible.OLD_TESTAMENT_BOOKS; b < (t == 0 ? Bible.OLD_TESTAMENT_BOOKS : Bible.NAMES.length); b++, k++) {
+                int r = per[b][0], all = per[b][1];
+                LinearLayout row = vertical();
+                row.setPadding(dp(16), dp(12), dp(16), dp(13));
+                row.setBackground(ripple(color(R.color.surface), dp(16), true));
+                LinearLayout line = horizontal();
+                line.setGravity(Gravity.CENTER_VERTICAL);
+                TextView nm = text(Bible.NAMES[b], 15, color(R.color.text));
+                nm.setTypeface(Typeface.DEFAULT_BOLD);
+                line.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                TextView p = text(Progress.percent(r, all), 14, color(r > 0 ? R.color.text : R.color.subtext));
+                if (r > 0) p.setTypeface(Typeface.DEFAULT_BOLD);
+                line.addView(p);
+                row.addView(line);
+                Meter bar = meter();
+                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
+                bl.topMargin = dp(9);
+                row.addView(bar, bl);
+                row.setContentDescription(Bible.NAMES[b] + ": " + Progress.percent(r, all) + " read");
+                col.addView(row, matchWrap(dp(4), dp(4)));
+                long delay = 110 + Math.min(k, 14) * 22L;
+                if (k < 15) popIn(row, delay);
+                grow(bar, all > 0 ? (float) r / all : 0f, k < 15 ? delay + 80 : 0);
+            }
+        }
+    }
+
+    private static void grow(Meter m, float share, long delay) {
+        if (transitionsOn()) m.grow(share, delay);
+        else m.set(share);
+    }
+
+    private final Runnable soonTimer = this::hideSoon;
+
+    /** The info button's "Coming soon", in a bubble under it. A tap anywhere puts it away. */
+    private void showSoon(View from) {
+        if (soonPanel != null) {
+            hideSoon();
+            return;
+        }
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        final FrameLayout panel = new FrameLayout(this);
+        View catcher = new View(this);
+        catcher.setOnTouchListener((v, e) -> { // the tap that puts it away doesn't press what's underneath
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_DOWN) hideSoon();
+            return true;
+        });
+        panel.addView(catcher, match());
+        TextView bubble = text("Coming soon", 15, color(R.color.text));
+        bubble.setTypeface(Typeface.DEFAULT_BOLD);
+        bubble.setGravity(Gravity.CENTER);
+        bubble.setPadding(dp(20), dp(13), dp(20), dp(13));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color(R.color.sheet));
+        bg.setCornerRadius(dp(20));
+        bg.setStroke(Math.max(1, dp(1) / 2 + 1), color(R.color.stroke));
+        bubble.setBackground(bg);
+        bubble.setElevation(dp(12));
+        bubble.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        bubble.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+        int w = bubble.getMeasuredWidth(), sw = decor.getWidth();
+        int[] at = new int[2];
+        from.getLocationInWindow(at);
+        float cx = at[0] + from.getWidth() / 2f;
+        int left = (int) Math.max(dp(12), Math.min(sw - dp(12) - w, cx - w / 2f));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.START);
+        lp.leftMargin = left;
+        lp.topMargin = at[1] + from.getHeight() + dp(8);
+        panel.addView(bubble, lp);
+        decor.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        soonPanel = panel;
+        handler.postDelayed(soonTimer, 2200);
+        if (!transitionsOn()) return;
+        bubble.setPivotX(cx - left);
+        bubble.setPivotY(0f);
+        bubble.setAlpha(0f);
+        bubble.setScaleX(0.55f);
+        bubble.setScaleY(0.55f);
+        bubble.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(300)
+                .setInterpolator(new OvershootInterpolator(1.0f)).start();
+    }
+
+    private void hideSoon() {
+        final FrameLayout panel = soonPanel;
+        if (panel == null) return;
+        soonPanel = null;
+        handler.removeCallbacks(soonTimer);
+        Runnable remove = () -> {
+            ViewGroup parent = (ViewGroup) panel.getParent();
+            if (parent != null) parent.removeView(panel);
+        };
+        if (!transitionsOn()) {
+            remove.run();
+            return;
+        }
+        panel.getChildAt(1).animate().alpha(0f).scaleX(0.7f).scaleY(0.7f).setDuration(160)
+                .setInterpolator(new AccelerateInterpolator(1.6f)).withEndAction(remove).start();
     }
 
     private void turnGear(boolean open, boolean anim) {
@@ -2709,6 +3076,12 @@ public final class MainActivity extends Activity {
                 break;
             case SCREEN_SAVED:
                 showSaved();
+                break;
+            case SCREEN_STREAK:
+                showStreak();
+                break;
+            case SCREEN_PROGRESS:
+                showProgress();
                 break;
             default:
                 int y = homeScroll != null ? homeScroll.getScrollY() : 0;
