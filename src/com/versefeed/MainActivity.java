@@ -949,31 +949,6 @@ public final class MainActivity extends Activity {
             }
         });
         root.addView(pager, match());
-        // Bottom left, above the bar: the info button (for now it only says "Coming soon").
-        FrameLayout infoLayer = new FrameLayout(this);
-        insets(infoLayer, false, true);
-        ImageView info = new ImageView(this);
-        info.setImageResource(R.drawable.ic_info);
-        info.setImageTintList(ColorStateList.valueOf(fText));
-        info.setPadding(dp(10), dp(10), dp(10), dp(10));
-        GradientDrawable infoBg = new GradientDrawable();
-        infoBg.setColor(fPill);
-        infoBg.setCornerRadius(dp(22));
-        infoBg.setStroke(Math.max(1, dp(1) / 2 + 1), fLightBars ? 0x14000000 : 0x1FFFFFFF);
-        GradientDrawable infoMask = new GradientDrawable();
-        infoMask.setColor(Color.WHITE);
-        infoMask.setCornerRadius(dp(22));
-        info.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33808080), infoBg, infoMask));
-        info.setContentDescription("About");
-        info.setOnClickListener(v -> {
-            bump(v);
-            showSoon(v);
-        });
-        FrameLayout.LayoutParams il = new FrameLayout.LayoutParams(dp(44), dp(44), Gravity.BOTTOM | Gravity.START);
-        il.leftMargin = dp(18);
-        il.bottomMargin = dp(16);
-        infoLayer.addView(info, il);
-        root.addView(infoLayer, match());
         // A verse counts as read once it's on screen; not while the screen is only peeked at in a swipe.
         feedSeen = () -> progress.mark(bible, verseAt(order, seqOf(pager.currentKey())));
         if (swipe == null) feedSeen.run();
@@ -1601,6 +1576,19 @@ public final class MainActivity extends Activity {
         actions.addView(gap2, new LinearLayout.LayoutParams(dp(8), 1));
         h.share = pill("Share", fPill, fText, null);
         actions.addView(h.share);
+        // About this verse: for now it only says "Coming soon".
+        actions.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
+        ImageView info = new ImageView(this);
+        info.setImageResource(R.drawable.ic_info);
+        info.setImageTintList(ColorStateList.valueOf(fText));
+        info.setPadding(dp(8), dp(8), dp(8), dp(8));
+        info.setBackground(ripple(fPill, dp(20), false));
+        info.setContentDescription("About");
+        info.setOnClickListener(v -> {
+            bump(v);
+            showSoon(v);
+        });
+        actions.addView(info, new LinearLayout.LayoutParams(dp(37), dp(37)));
         col.addView(actions, matchWrap(dp(18), 0));
 
         col.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));

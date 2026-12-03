@@ -1228,11 +1228,6 @@ function showFeed(mode, start) {
     },
   });
   current.view.appendChild(pager.el);
-  // Bottom left, above the bar: the info button (for now it only says "Coming soon").
-  const info = el('feedinfo', null, { background: col.pill, boxShadow: `inset 0 0 0 .76px ${col.glass}`, color: col.text });
-  info.innerHTML = svg('info');
-  tap(info, 'About', () => { bump(info); showSoon(info); });
-  current.view.appendChild(info);
   current.bar = bar;
   root.appendChild(bar);
   // A verse counts as read once it's on screen; not while the screen is only peeked at in a swipe.
@@ -1260,8 +1255,12 @@ function createPage(col) {
     bump(page.like);
     setLiked(page, !likes.time(page.id));
   });
+  // About this verse: for now it only says "Coming soon".
+  page.info = el('vinfo', null, { background: col.pill, color: col.text });
+  page.info.innerHTML = svg('info');
+  tap(page.info, 'About', () => { bump(page.info); showSoon(page.info); });
   const gap = () => el('', null, { width: '8px' });
-  page.acts = el('acts', [page.context, gap(), page.like, gap(), page.share]);
+  page.acts = el('acts', [page.context, gap(), page.like, gap(), page.share, gap(), page.info]);
   page.el = el('page', [el('pcol', [box, page.acts])]);
   return page;
 }

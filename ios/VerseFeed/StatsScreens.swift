@@ -89,14 +89,13 @@ struct ProgressTile: View {
     }
 }
 
-/// Bottom left of a feed, above the bar: the info button. For now it only says "Coming soon".
-struct FeedInfoButton: View {
-    @EnvironmentObject var app: AppState
+/// Beside each verse's heart and Share: the info button. For now it only says "Coming soon".
+struct VerseInfoButton: View {
+    let colors: FeedColors
     @State private var soon = false
     @State private var gen = 0
 
     var body: some View {
-        let f = app.feed, light = app.theme.isLight
         Button {
             gen += 1
             let g = gen
@@ -104,21 +103,18 @@ struct FeedInfoButton: View {
             DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { if g == gen { soon = false } }
         } label: {
             Image(systemName: "info.circle")
-                .font(.system(size: 20, weight: .semibold))
-                .foregroundStyle(f.text)
-                .frame(width: 44, height: 44)
-                .background(Circle().fill(f.pill))
-                .overlay(Circle().stroke(light ? Color.black.opacity(0.08) : Color.white.opacity(0.12), lineWidth: 1))
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(colors.text)
+                .frame(width: 35, height: 35)
+                .background(Circle().fill(colors.pill))
         }
         .buttonStyle(BounceStyle())
         .accessibilityLabel("About")
-        .popover(isPresented: $soon, arrowEdge: .bottom) {
+        .popover(isPresented: $soon, arrowEdge: .top) {
             Text("Coming soon")
                 .font(.system(size: 15, weight: .bold))
-                .foregroundStyle(app.ui.text)
                 .padding(.horizontal, 20).padding(.vertical, 13)
                 .presentationCompactAdaptation(.popover)
-                .presentationBackground(app.ui.sheet)
         }
     }
 }

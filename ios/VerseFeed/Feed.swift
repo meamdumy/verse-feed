@@ -179,6 +179,7 @@ struct PageView: View {
                 .buttonStyle(BounceStyle())
                 .accessibilityLabel(model.liked ? "Unlike" : "Like")
                 pill("Share", action: onShare)
+                VerseInfoButton(colors: colors)
             }
             .opacity(btn)
             .offset(y: (1 - btn) * 10)
@@ -662,17 +663,8 @@ struct FeedScreen: View {
     }
 
     var body: some View {
-        ZStack(alignment: .bottomLeading) {
-            pager
-            FeedInfoButton()
-                .padding(.leading, 18)
-                .padding(.bottom, BottomBar.height + 16)
-        }
-    }
-
-    private var pager: some View {
         let colors = app.feed
-        return FeedPager(session: session, colors: colors, bottomInset: BottomBar.contentInset + 8, backdrop: app.backdrop,
+        FeedPager(session: session, colors: colors, bottomInset: BottomBar.contentInset + 8, backdrop: app.backdrop,
                   likes: app.likes, light: app.theme.isLight,
                   onLikes: { session.source.shuffle?.setLikes(app.learnedFrom(session.source.bible)) },
                   onPageChanged: { key in

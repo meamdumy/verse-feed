@@ -79,8 +79,8 @@ final class AnimationTour: XCTestCase {
         tap("Read", "read-again"); pause(2)
 
         // The info button's bubble on the feed.
-        tap("About", "soon"); pause(1.2)
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); step("soon-close"); pause(1.5)
+        (app.buttons.matching(NSPredicate(format: "label == 'About'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["About"].firstMatch).tap(); step("soon"); pause(1.2)
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.2)).tap(); step("soon-close"); pause(1.5)
 
         // Read -> Shuffle: the feed pushes sideways, the counter stays put.
         tap("Shuffle", "tab-shuffle"); pause(2)

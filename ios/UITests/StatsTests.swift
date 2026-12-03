@@ -63,13 +63,13 @@ final class StatsTests: XCTestCase {
         XCTAssertFalse(app.buttons["About"].exists, "no info button on Home")
         shot("home")
 
-        // The info button: bottom left of the feed, above the bar.
+        // The info button: next to each verse, right of Share.
         app.buttons["Read"].firstMatch.tap(); pause(1.5)
-        let info = app.buttons["About"].firstMatch, bar = app.buttons["Home"].firstMatch
+        let info = app.buttons.matching(NSPredicate(format: "label == 'About'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["About"].firstMatch
+        let share = app.buttons.matching(NSPredicate(format: "label == 'Share'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["Share"].firstMatch
         XCTAssertTrue(info.exists)
-        XCTAssertEqual(info.frame.minX, 18, accuracy: 1.5, "left")
-        XCTAssertLessThan(info.frame.maxY, bar.frame.minY, "above the bar")
-        XCTAssertGreaterThan(info.frame.minY, app.windows.firstMatch.frame.height * 0.7, "low on the screen")
+        XCTAssertEqual(info.frame.midY, share.frame.midY, accuracy: 1.5, "in the verse's row of buttons")
+        XCTAssertEqual(info.frame.minX - share.frame.maxX, 8, accuracy: 1.5, "right of Share")
         info.tap(); pause(1)
         XCTAssertTrue(text("Coming soon").exists); shot("soon")
         point(0.5, 0.4).tap(); pause(1)
