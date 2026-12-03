@@ -146,6 +146,10 @@ key, or Android will refuse to install them over the existing app. A fresh clone
 its first build makes a new one; its APKs can't update an install signed with a different key.
 Raise `-VersionCode` for each update.
 
+For the Play Store, add `-Bundletool <path to bundletool-all-*.jar>` (from
+[bundletool's releases](https://github.com/google/bundletool/releases)): the build then also makes
+`dist/VerseFeed-<version>.aab`, an Android App Bundle signed with the same key (your upload key on Play).
+
 ### iPhone
 The iOS app is a native SwiftUI version in `ios/`, with its Xcode project described by
 `ios/project.yml` ([XcodeGen](https://github.com/yonaskolb/XcodeGen)). It reads the same

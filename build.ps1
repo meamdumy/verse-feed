@@ -1,8 +1,11 @@
 # Builds a signed Verse Feed APK using only the Android SDK build tools and a JDK (no Gradle).
-# Usage:  powershell -ExecutionPolicy Bypass -File build.ps1 [-VersionName 1.0] [-VersionCode 1]
+# Usage:  powershell -ExecutionPolicy Bypass -File build.ps1 [-VersionName 1.0] [-VersionCode 1] [-Bundletool <jar>]
+# With -Bundletool (the path to Google's bundletool-all-*.jar, https://github.com/google/bundletool/releases)
+# it also builds a signed Android App Bundle (.aab) for the Play Store.
 param(
     [string]$VersionName = '1.0',
-    [int]$VersionCode = 1
+    [int]$VersionCode = 1,
+    [string]$Bundletool = ''
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -87,3 +90,39 @@ if (Test-Path "$apk.idsig") { Remove-Item "$apk.idsig" }
 
 $size = [math]::Round((Get-Item $apk).Length / 1MB, 2)
 Write-Host "Done: $apk ($size MB)"
+
+# --- Android App Bundle (Play Store) ---
+if ($Bundletool) {
+    Write-Host '[aab] aapt2 link (proto format)'
+    Invoke-Tool "$bt\aapt2.exe" @('link', '--proto-format', '-o', "$out\proto.apk", '-I', $androidJar,
+        '--manifest', "$root\AndroidManifest.xml", '-A', "$root\assets",
+        '--min-sdk-version', '26', '--target-sdk-version', '36',
+        '--version-code', "$VersionCode", '--version-name', $VersionName, "$out\res.zip")
+    # The base module: manifest/, dex/, res/, assets/ and resources.pb.
+    $mod = Join-Path $out 'module'
+    [IO.Compression.ZipFile]::ExtractToDirectory("$out\proto.apk", $mod)
+    New-Item -ItemType Directory -Force "$mod\manifest", "$mod\dex" | Out-Null
+    Move-Item "$mod\AndroidManifest.xml" "$mod\manifest\AndroidManifest.xml"
+    Copy-Item "$out\dex\classes.dex" "$mod\dex\classes.dex"
+    # Entry names need forward slashes (Windows PowerShell's CreateFromDirectory writes backslashes).
+    $zip = [IO.Compression.ZipFile]::Open("$out\base.zip", 'Create')
+    try {
+        foreach ($f in Get-ChildItem $mod -Recurse -File) {
+            $name = $f.FullName.Substring($mod.Length + 1) -replace '\\', '/'
+            [void][IO.Compression.ZipFileExtensions]::CreateEntryFromFile($zip, $f.FullName, $name)
+        }
+    } finally { $zip.Dispose() }
+    Write-Host '[aab] bundletool build-bundle'
+    Invoke-Tool "$jdk\bin\java.exe" @('-jar', $Bundletool, 'build-bundle', "--modules=$out\base.zip", "--output=$out\unsigned.aab")
+    Write-Host '[aab] sign'
+    $aab = Join-Path $dist "VerseFeed-$VersionName.aab"
+    Copy-Item "$out\unsigned.aab" $aab -Force
+    $env:VF_KS_PW = ([IO.File]::ReadAllText($pwFile)).Trim()
+    try {
+        Invoke-Tool "$jdk\bin\jarsigner.exe" @('-keystore', $ks, '-storepass:env', 'VF_KS_PW', '-keypass:env', 'VF_KS_PW',
+            '-sigalg', 'SHA256withRSA', '-digestalg', 'SHA-256', $aab, 'versefeed')
+    } finally { Remove-Item Env:VF_KS_PW }
+    Invoke-Tool "$jdk\bin\java.exe" @('-jar', $Bundletool, 'validate', "--bundle=$aab")
+    $size = [math]::Round((Get-Item $aab).Length / 1MB, 2)
+    Write-Host "Done: $aab ($size MB)"
+}
