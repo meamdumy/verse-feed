@@ -93,7 +93,7 @@ for a year. [AltStore](https://altstore.io) works too, and can renew the app ove
 - **The info button** (next to each verse's heart and Share) opens notes on the verse inside its box,
   below a line: the translation's own footnotes (WEB or BSB), then the
   [Tyndale Open Study Notes](https://tyndaleopenresources.com). Each part is headed by where it comes
-  from. Tap the button again (or Back) to close them.
+  from. Tap the button again to close them (Back works too on Android and the web).
 - Past six lines the notes scroll like a page, fading out at the bottom while there's more. A swipe on
   them scrolls them; a swipe anywhere else goes to the next verse.
 - **Verses mentioned in the notes are links**: tap one to read it in Read.
