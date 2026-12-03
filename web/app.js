@@ -2365,8 +2365,8 @@ function openSettings(anim) {
   card.style.width = w + 'px';
   card.style.left = (sw - w) / 2 + 'px'; // centred, grown from the gear
   card.style.right = 'auto';
-  card.style.top = g.bottom - o.top + 4 + 'px';
-  card.style.maxHeight = `calc(100% - ${g.bottom - o.top + 16}px - var(--insb))`;
+  card.style.top = g.bottom - o.top + 16 + 'px'; // centred, and clear of the title and the gear
+  card.style.maxHeight = `calc(100% - ${g.bottom - o.top + 28}px - var(--insb))`;
   card.style.transformOrigin = g.left - o.left + g.width / 2 - (sw - w) / 2 + 'px 0';
   panel.append(dim, card);
   panels.appendChild(panel);

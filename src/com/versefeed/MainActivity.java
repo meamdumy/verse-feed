@@ -2495,7 +2495,7 @@ public final class MainActivity extends Activity {
         if (gearButton != null && gearButton.isAttachedToWindow() && gearButton.getHeight() > 0) {
             int[] at = new int[2];
             gearButton.getLocationInWindow(at);
-            lp.topMargin = at[1] + gearButton.getHeight() + dp(4);
+            lp.topMargin = at[1] + gearButton.getHeight() + dp(16); // clear of the title and the gear
             pivotX = at[0] + gearButton.getWidth() / 2f - (sw - w) / 2f;
         }
         // In a scroll view of its own, so it never runs off a short screen.
