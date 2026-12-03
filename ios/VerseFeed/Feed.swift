@@ -91,6 +91,8 @@ final class PageModel: ObservableObject {
     @Published var pops: [Int] = [] // double-tap hearts in flight
     /// The notes on the verse, while they're open.
     @Published var notes: Notes.Result?
+    /// False while they fold away (and once they're gone).
+    @Published var notesOpen = false
     /// Where the open notes are on screen, and whether they scroll (then a swipe on them is theirs).
     var notesFrame: CGRect = .zero
     var notesScroll = false
@@ -168,10 +170,9 @@ struct PageView: View {
                 }
                 if let notes = model.notes {
                     NotesPanel(result: notes, abbr: model.abbr, ref: model.ref, colors: colors, maxHeight: notesMax,
-                               onFrame: { [weak m = model] f, s in m?.notesFrame = f; m?.notesScroll = s },
+                               open: model.notesOpen, onFrame: { [weak m = model] f, s in m?.notesFrame = f; m?.notesScroll = s },
                                onLink: onLink)
                         .padding(.top, -12) // the stack's spacing; the line has its own
-                        .transition(.opacity)
                 }
             }
             .padding(22)
@@ -203,7 +204,7 @@ struct PageView: View {
                 .buttonStyle(BounceStyle())
                 .accessibilityLabel(model.liked ? "Unlike" : "Like")
                 pill("Share", action: onShare)
-                VerseInfoButton(colors: colors, light: light, open: model.notes != nil, action: onInfo)
+                VerseInfoButton(colors: colors, light: light, open: model.notesOpen, action: onInfo)
             }
             .opacity(btn)
             .offset(y: (1 - btn) * 10)
@@ -452,8 +453,15 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     /// Opens a verse's notes (loading them the first time), or closes them.
     private func toggleNotes(_ model: PageModel) {
         let quick = UIAccessibility.isReduceMotionEnabled
-        if model.notes != nil {
-            withAnimation(quick ? nil : .easeIn(duration: 0.26)) { model.notes = nil }
+        if model.notesOpen { // fold them away, then let them go
+            withAnimation(quick ? nil : .easeIn(duration: 0.26)) { model.notesOpen = false }
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.3) { [weak model] in
+                if let model, !model.notesOpen { model.notes = nil }
+            }
+            return
+        }
+        if model.notes != nil { // tapped again while folding: unfold
+            withAnimation(quick ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.42)) { model.notesOpen = true }
             return
         }
         let bible = source.bible, v = model.verseIndex
@@ -462,8 +470,12 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
             DispatchQueue.main.async { [weak self, weak model] in
                 guard let self, let model, model.notes == nil,
                       self.pages.contains(where: { $0?.model === model }) else { return } // moved on meanwhile
-                for pc in self.pages.compactMap({ $0 }) where pc.model !== model && pc.model.notes != nil { pc.model.notes = nil }
-                withAnimation(quick ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.42)) { model.notes = r }
+                for pc in self.pages.compactMap({ $0 }) where pc.model !== model && pc.model.notes != nil {
+                    pc.model.notesOpen = false
+                    pc.model.notes = nil
+                }
+                model.notesOpen = true
+                model.notes = r // the panel unfolds itself once it has measured the notes
             }
         }
     }
@@ -531,7 +543,7 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     func gestureRecognizerShouldBegin(_ g: UIGestureRecognizer) -> Bool {
         guard let pan = g as? UIPanGestureRecognizer else { return true }
         // Notes that scroll take the swipes that start on them.
-        if let m = pages[1]?.model, m.notes != nil, m.notesScroll, m.notesFrame.contains(pan.location(in: nil)) { return false }
+        if let m = pages[1]?.model, m.notesOpen, m.notesScroll, m.notesFrame.contains(pan.location(in: nil)) { return false }
         let v = pan.velocity(in: view)
         return abs(v.y) > abs(v.x)
     }

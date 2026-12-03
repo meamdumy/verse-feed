@@ -140,12 +140,15 @@ struct NotesPanel: View {
     let ref: String
     let colors: FeedColors
     let maxHeight: CGFloat
+    /// Turns false to fold the notes away (the page removes them once they're folded).
+    let open: Bool
     /// Where the notes are on screen and whether they scroll, so the feed leaves those swipes to them.
     let onFrame: (CGRect, Bool) -> Void
     let onLink: (URL) -> Void
 
     static let line: CGFloat = 21, lines: CGFloat = 6
 
+    @State private var grown = false // unfolded: grows from nothing once the notes are measured
     @State private var lineShown = false
     @State private var wordsShown = false
     @State private var contentHeight: CGFloat = 0
@@ -166,7 +169,11 @@ struct NotesPanel: View {
                 content
                     .background(GeometryReader { g in
                         Color.clear
-                            .onAppear { contentHeight = g.size.height }
+                            .onAppear {
+                                contentHeight = g.size.height
+                                let quick = UIAccessibility.isReduceMotionEnabled
+                                withAnimation(quick ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.42)) { grown = true }
+                            }
                             .onChange(of: g.size.height) { _, h in contentHeight = h }
                             .onChange(of: g.frame(in: .named("notes")).minY) { _, y in offset = -y }
                     })
@@ -184,12 +191,15 @@ struct NotesPanel: View {
                     .onChange(of: g.frame(in: .global)) { _, f in onFrame(f, scrolls) }
                     .onChange(of: scrolls) { _, s in onFrame(g.frame(in: .global), s) }
             })
-            .opacity(wordsShown ? 1 : 0)
+            .opacity(wordsShown && open ? 1 : 0)
             .offset(y: wordsShown ? 0 : 10)
             .accessibilityElement(children: .contain)
             .accessibilityLabel("Notes on \(ref)")
             .accessibilityIdentifier("notes")
         }
+        // The box grows as the notes unfold, and shrinks as they fold away.
+        .frame(height: grown && open ? 31 + height : 0, alignment: .top)
+        .clipped()
         .tint(colors.text)
         .environment(\.openURL, OpenURLAction { url in onLink(url); return .handled })
         .onAppear {
