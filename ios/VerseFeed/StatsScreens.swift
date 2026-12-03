@@ -36,60 +36,90 @@ struct MeterBar: View {
     }
 }
 
-/// The two tiles above the verse of the day: the streak, and how much of the Bible you've read.
-struct StatsRow: View {
+/// The streak, beside the gear: a flame and the days in a row.
+struct StreakPill: View {
+    @EnvironmentObject var app: AppState
+    @ObservedObject var tracker: Tracker
+
+    var body: some View {
+        let c = app.ui, n = tracker.streak
+        Button { app.go(.streak, from: .trailing) } label: {
+            HStack(spacing: 5) {
+                Image(systemName: "flame.fill")
+                    .font(.system(size: 17))
+                    .foregroundStyle(flameColor(app.theme.isLight))
+                    .symbolEffect(.bounce, value: n)
+                Text("\(n)").font(.system(size: 17, weight: .bold)).foregroundStyle(c.text)
+                    .contentTransition(.numericText())
+            }
+            .padding(.leading, 12).padding(.trailing, 15)
+            .frame(height: 44)
+            .background(Capsule().fill(c.surface))
+            .overlay(Capsule().stroke(c.stroke, lineWidth: 1))
+        }
+        .buttonStyle(BounceStyle())
+        .accessibilityLabel("Streak: \(Tracker.days(n))")
+    }
+}
+
+/// Under Continue reading: how much of the Bible you've read.
+struct ProgressTile: View {
     @EnvironmentObject var app: AppState
     @ObservedObject var tracker: Tracker
     let bible: Bible
 
     var body: some View {
         let c = app.ui
-        let n = tracker.streak, read = tracker.total(bible), p = Tracker.percent(read, bible.count)
-        let width = UIScreen.main.bounds.width - 40 - 10
-        HStack(spacing: 10) {
-            Button { app.go(.streak, from: .trailing) } label: {
-                HStack(spacing: 10) {
-                    Image(systemName: "flame.fill")
-                        .font(.system(size: 21))
-                        .foregroundStyle(flameColor(app.theme.isLight))
-                        .symbolEffect(.bounce, value: n)
-                        .frame(width: 26)
-                    VStack(alignment: .leading, spacing: 0) {
-                        Text("\(n)").font(.system(size: 22, weight: .bold)).foregroundStyle(c.text)
-                            .contentTransition(.numericText())
-                        Text("day streak").font(.system(size: 12, weight: .bold)).foregroundStyle(c.subtext)
-                    }
-                    Spacer(minLength: 0)
+        let read = tracker.total(bible), p = Tracker.percent(read, bible.count)
+        Button { app.go(.progress, from: .trailing) } label: {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack(alignment: .firstTextBaseline, spacing: 6) {
+                    Text(p).font(.system(size: 22, weight: .bold)).foregroundStyle(c.text)
+                    Text("of the Bible").font(.system(size: 12, weight: .bold)).foregroundStyle(c.subtext)
                 }
-                .padding(.horizontal, 14).padding(.vertical, 12)
-                .frame(width: width * 0.38)
-                .frame(maxHeight: .infinity)
-                .background(tile)
+                MeterBar(share: Double(read) / Double(bible.count), height: 6)
             }
-            .buttonStyle(BounceStyle())
-            .accessibilityLabel("Streak: \(Tracker.days(n))")
-
-            Button { app.go(.progress, from: .trailing) } label: {
-                VStack(alignment: .leading, spacing: 9) {
-                    HStack(alignment: .firstTextBaseline, spacing: 6) {
-                        Text(p).font(.system(size: 22, weight: .bold)).foregroundStyle(c.text)
-                        Text("of the Bible").font(.system(size: 12, weight: .bold)).foregroundStyle(c.subtext)
-                    }
-                    MeterBar(share: Double(read) / Double(bible.count), height: 6)
-                }
-                .padding(.horizontal, 14).padding(.vertical, 12)
-                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-                .background(tile)
-            }
-            .buttonStyle(BounceStyle())
-            .accessibilityLabel("Progress: \(p) of the Bible read")
+            .padding(.horizontal, 18).padding(.vertical, 14)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(c.surface))
+            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(c.stroke, lineWidth: 1))
         }
-        .fixedSize(horizontal: false, vertical: true)
+        .buttonStyle(BounceStyle())
+        .accessibilityLabel("Progress: \(p) of the Bible read")
     }
+}
 
-    private var tile: some View {
-        RoundedRectangle(cornerRadius: 18, style: .continuous).fill(app.ui.surface)
-            .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(app.ui.stroke, lineWidth: 1))
+/// Bottom left of a feed, above the bar: the info button. For now it only says "Coming soon".
+struct FeedInfoButton: View {
+    @EnvironmentObject var app: AppState
+    @State private var soon = false
+    @State private var gen = 0
+
+    var body: some View {
+        let f = app.feed, light = app.theme.isLight
+        Button {
+            gen += 1
+            let g = gen
+            soon = true
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { if g == gen { soon = false } }
+        } label: {
+            Image(systemName: "info.circle")
+                .font(.system(size: 20, weight: .semibold))
+                .foregroundStyle(f.text)
+                .frame(width: 44, height: 44)
+                .background(Circle().fill(f.pill))
+                .overlay(Circle().stroke(light ? Color.black.opacity(0.08) : Color.white.opacity(0.12), lineWidth: 1))
+        }
+        .buttonStyle(BounceStyle())
+        .accessibilityLabel("About")
+        .popover(isPresented: $soon, arrowEdge: .bottom) {
+            Text("Coming soon")
+                .font(.system(size: 15, weight: .bold))
+                .foregroundStyle(app.ui.text)
+                .padding(.horizontal, 20).padding(.vertical, 13)
+                .presentationCompactAdaptation(.popover)
+                .presentationBackground(app.ui.sheet)
+        }
     }
 }
 

@@ -53,25 +53,34 @@ final class StatsTests: XCTestCase {
         launch(days: [40, 39, 38, 20, 6, 5, 4, 3, 2, 1])
         XCTAssertTrue(button("Streak: 7 days").exists, "opening counts today: 7 in a row")
         XCTAssertTrue(button("Progress: 0% of the Bible read").exists)
-        let st = button("Streak"), pr = button("Progress"), card = text("VERSE OF THE DAY")
-        XCTAssertEqual(st.frame.minY, pr.frame.minY, accuracy: 1, "side by side")
-        XCTAssertEqual(st.frame.height, pr.frame.height, accuracy: 1, "same height")
-        XCTAssertLessThan(st.frame.maxX, pr.frame.minX)
-        XCTAssertGreaterThan(st.frame.minY, app.buttons["Settings"].firstMatch.frame.maxY, "below the title")
-        XCTAssertLessThan(st.frame.maxY, card.frame.minY, "right above the verse of the day")
+        let st = button("Streak"), pr = button("Progress"), gear = app.buttons["Settings"].firstMatch
+        XCTAssertEqual(st.frame.midY, gear.frame.midY, accuracy: 1, "the streak sits beside the gear")
+        XCTAssertEqual(gear.frame.minX - st.frame.maxX, 10, accuracy: 1.5)
+        XCTAssertEqual(st.frame.height, 44, accuracy: 1)
+        let start = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue reading' OR label BEGINSWITH 'Start reading'")).firstMatch
+        XCTAssertEqual(pr.frame.minY - start.frame.maxY, 10, accuracy: 1.5, "progress right under Start reading")
+        XCTAssertLessThan(pr.frame.maxY, button("Shuffle").frame.minY)
+        XCTAssertFalse(app.buttons["About"].exists, "no info button on Home")
         shot("home")
 
-        // The info button.
-        app.buttons["About"].firstMatch.tap(); pause(1)
+        // The info button: bottom left of the feed, above the bar.
+        app.buttons["Read"].firstMatch.tap(); pause(1.5)
+        let info = app.buttons["About"].firstMatch, bar = app.buttons["Home"].firstMatch
+        XCTAssertTrue(info.exists)
+        XCTAssertEqual(info.frame.minX, 18, accuracy: 1.5, "left")
+        XCTAssertLessThan(info.frame.maxY, bar.frame.minY, "above the bar")
+        XCTAssertGreaterThan(info.frame.minY, app.windows.firstMatch.frame.height * 0.7, "low on the screen")
+        info.tap(); pause(1)
         XCTAssertTrue(text("Coming soon").exists); shot("soon")
-        point(0.5, 0.75).tap(); pause(1)
+        point(0.5, 0.4).tap(); pause(1)
         XCTAssertFalse(text("Coming soon").exists, "a tap anywhere puts it away")
-        XCTAssertTrue(onHome, "and doesn't press what's underneath")
-        app.buttons["About"].firstMatch.tap(); pause(3.5)
+        XCTAssertTrue(text("GENESIS 1:1").exists, "still on the feed")
+        info.tap(); pause(3.5)
         XCTAssertFalse(text("Coming soon").exists, "it goes away by itself")
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
 
         // The streak's page.
-        st.tap(); pause(1.5)
+        button("Streak").tap(); pause(1.5)
         XCTAssertTrue(text("7 days in a row").exists)
         XCTAssertTrue(text("Current").exists && text("Longest").exists && text("Days opened").exists)
         XCTAssertTrue(text("11").exists || text("Days opened").label.contains("11"), "days opened")

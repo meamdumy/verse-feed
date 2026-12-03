@@ -78,6 +78,10 @@ final class AnimationTour: XCTestCase {
         tap("Home", "saved-home"); pause(2)
         tap("Read", "read-again"); pause(2)
 
+        // The info button's bubble on the feed.
+        tap("About", "soon"); pause(1.2)
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.4)).tap(); step("soon-close"); pause(1.5)
+
         // Read -> Shuffle: the feed pushes sideways, the counter stays put.
         tap("Shuffle", "tab-shuffle"); pause(2)
 
@@ -104,9 +108,7 @@ final class AnimationTour: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
         step("settings-close"); pause(1.5)
 
-        // The info button's bubble, then the streak and progress pages (the bars fill as they open).
-        tap("About", "soon"); pause(1.2)
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.75)).tap(); step("soon-close"); pause(1.5)
+        // The streak and progress pages (the bars fill as they open).
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Streak'")).firstMatch.tap(); step("streak-open"); pause(2)
         tap("Back", "streak-back"); pause(1.5)
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Progress'")).firstMatch.tap(); step("progress-open"); pause(2.5)

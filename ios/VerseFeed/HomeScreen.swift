@@ -12,8 +12,6 @@ struct HomeScreen: View {
     @State private var pull: CGFloat = 0
     @State private var opened = false
     @State private var bob = false
-    @State private var soon = false
-    @State private var soonGen = 0
 
     private let trigger: CGFloat = 90
 
@@ -32,30 +30,8 @@ struct HomeScreen: View {
                         HStack {
                             Text("Verse Feed").font(.system(size: 32, weight: .bold)).foregroundStyle(c.text)
                             Spacer()
-                            Button {
-                                soonGen += 1
-                                let gen = soonGen
-                                soon = true
-                                DispatchQueue.main.asyncAfter(deadline: .now() + 2.2) { if gen == soonGen { soon = false } }
-                            } label: {
-                                Image(systemName: "info.circle")
-                                    .font(.system(size: 20, weight: .semibold))
-                                    .foregroundStyle(c.text)
-                                    .frame(width: 44, height: 44)
-                                    .background(Circle().fill(c.surface))
-                                    .overlay(Circle().stroke(c.stroke, lineWidth: 1))
-                            }
-                            .buttonStyle(BounceStyle())
-                            .accessibilityLabel("About")
-                            .popover(isPresented: $soon, arrowEdge: .top) {
-                                Text("Coming soon")
-                                    .font(.system(size: 15, weight: .bold))
-                                    .foregroundStyle(c.text)
-                                    .padding(.horizontal, 20).padding(.vertical, 13)
-                                    .presentationCompactAdaptation(.popover)
-                                    .presentationBackground(c.sheet)
-                            }
-                            .padding(.trailing, 2)
+                            StreakPill(tracker: app.tracker)
+                                .padding(.trailing, 2)
                             Button { app.settingsOpen ? app.closeSettings() : app.openSettings() } label: {
                                 Image(systemName: "gearshape.fill")
                                     .font(.system(size: 19, weight: .semibold))
@@ -70,9 +46,6 @@ struct HomeScreen: View {
                         }
                         .padding(.bottom, 8)
 
-                        StatsRow(tracker: app.tracker, bible: bible)
-                            .padding(.bottom, 2)
-
                         verseOfTheDay(daily)
                             .padding(.bottom, 10)
 
@@ -81,6 +54,7 @@ struct HomeScreen: View {
                         } else {
                             row("Start reading", "Genesis 1:1, one verse at a time") { app.go(.feed(.read, 0), from: .trailing) }
                         }
+                        ProgressTile(tracker: app.tracker, bible: bible)
                         row("Shuffle", app.shuffleSubtitle) { app.selectTab(2) }
                         row("Saved verses", likes.count == 0 ? "Double-tap a verse to save it" : Likes.countText(likes.count)) {
                             app.savedTop = nil
