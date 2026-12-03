@@ -87,21 +87,17 @@ final class StatsTests: XCTestCase {
         XCTAssertTrue(text("JOHN 3:16").exists)
         infoButton.tap(); pause(1.5)
         shot("notes-john")
-        var link = app.links.firstMatch
-        if !link.waitForExistence(timeout: 4) { // a link is also a button to some versions of XCTest
-            link = app.descendants(matching: .any).matching(NSPredicate(format: "label == '1 Jn 4:9-10'")).firstMatch
+        // SwiftUI shows a note as one text element (its links aren't elements of their own), so tap
+        // where "1 Jn 4:9-10" is: the end of the note's second line (of four, at this width).
+        let note = app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'The truth that God loved the world'")).firstMatch
+        XCTAssertTrue(note.exists, "Tyndale's note on John 3:16")
+        var opened = false
+        for dx in [0.74, 0.82, 0.66] where note.exists && !opened {
+            note.coordinate(withNormalizedOffset: CGVector(dx: dx, dy: 0.375)).tap(); pause(2)
+            opened = text("1 JOHN 4:9").exists
         }
-        if !link.exists {
-            let tree = XCTAttachment(string: app.debugDescription)
-            tree.name = "tree-notes-john"
-            tree.lifetime = .keepAlways
-            add(tree)
-        }
-        XCTAssertTrue(link.exists, "verses in the notes are links")
-        if link.exists {
-            link.tap(); pause(2)
-            XCTAssertTrue(text("1 JOHN 4:9").exists, "the link opened 1 John 4:9")
-        }
+        XCTAssertTrue(opened, "the link opened 1 John 4:9")
+        if !opened { return }
 
         // A swipe outside the notes (below the buttons) moves on; the next verse starts closed.
         infoButton.tap(); pause(1.5)
