@@ -475,6 +475,13 @@ public final class MainActivity extends Activity {
         super.onResume();
         requestFastestDisplay(); // again on every return: the screen's modes can change meanwhile
         if (progress.markToday()) refreshStats(true); // a new day, even if the app stayed open
+        progress.enter();
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        progress.exit(); // adds the time just spent to the day's total
     }
 
     /**
@@ -2729,6 +2736,9 @@ public final class MainActivity extends Activity {
         finishSwipe();
         screen = SCREEN_STREAK;
         int n = progress.streak();
+        progress.flush(); // today's time so far
+        pickedMonth = null;
+        pickedBox = null;
         LinearLayout col = browseScaffold("Streak", n > 0 ? dayCount(n) + " in a row" : "Open the app each day to start one");
         LinearLayout tiles = horizontal();
         String[][] stats = {{String.valueOf(n), "Current"}, {String.valueOf(progress.longest()), "Longest"},
@@ -2751,11 +2761,119 @@ public final class MainActivity extends Activity {
             t.setTypeface(Typeface.DEFAULT_BOLD);
             t.setPadding(dp(4), 0, dp(4), 0);
             card.addView(t, matchWrap(0, dp(10)));
-            card.addView(new MonthView(this, progress, m.atDay(1), color(R.color.text), color(R.color.subtext),
-                    color(R.color.accent_a), color(R.color.accent_b)), matchWrap(0, 0));
+            MonthView mv = new MonthView(this, progress, m.atDay(1), color(R.color.text), color(R.color.subtext),
+                    color(R.color.accent_a), color(R.color.accent_b));
+            mv.setPickListener(this::pickDay);
+            card.addView(mv, matchWrap(0, 0));
             col.addView(card, matchWrap(dp(6), dp(6)));
             if (k < 6) popIn(card, 110 + k * 45L);
         }
+    }
+
+    private MonthView pickedMonth; // the calendar month whose day is open, and the open details
+    private View pickedBox;
+    private int pickedDay = -1;
+
+    /** A day on the calendar: what you read that day and how long you spent in the app. Again: closes. */
+    private void pickDay(MonthView month, int day) {
+        boolean same = pickedMonth != null && pickedDay == day;
+        if (pickedMonth != null) {
+            pickedMonth.setPicked(-1);
+            collapse(pickedBox);
+        }
+        pickedMonth = null;
+        pickedBox = null;
+        pickedDay = -1;
+        if (same) return;
+        int[] o = progress.day(day);
+        String label = LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()));
+        LinearLayout box = vertical();
+        box.setPadding(0, dp(12), 0, 0);
+        TextView t = text(label, 13, color(R.color.subtext));
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(4), 0, dp(4), 0);
+        box.addView(t, matchWrap(0, dp(8)));
+        LinearLayout row = horizontal();
+        String[][] tiles = {{String.format(Locale.getDefault(), "%,d", o[0]), o[0] == 1 ? "verse read" : "verses read"},
+                {Progress.percent(o[2], bible.count), "through the Bible"}, {Progress.duration(o[1]), "in the app"}};
+        for (int i = 0; i < 3; i++) {
+            LinearLayout tile = vertical();
+            tile.setGravity(Gravity.CENTER);
+            tile.setPadding(dp(4), dp(14), dp(4), dp(14));
+            GradientDrawable bg = new GradientDrawable();
+            bg.setColor(color(R.color.track));
+            bg.setCornerRadius(dp(16));
+            tile.setBackground(bg);
+            TextView v = text(tiles[i][0], 20, color(R.color.text));
+            v.setTypeface(Typeface.DEFAULT_BOLD);
+            v.setGravity(Gravity.CENTER);
+            v.setMaxLines(1);
+            tile.addView(v, matchWrap(0, 0));
+            TextView l = text(tiles[i][1], 12, color(R.color.subtext));
+            l.setTypeface(Typeface.DEFAULT_BOLD);
+            l.setGravity(Gravity.CENTER);
+            tile.addView(l, matchWrap(dp(2), 0));
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            row.addView(tile, lp);
+        }
+        box.addView(row, matchWrap(0, 0));
+        box.setContentDescription(label + ": " + o[0] + " verses read, " + Progress.percent(o[2], bible.count)
+                + " through the Bible, " + Progress.duration(o[1]) + " in the app");
+        ((ViewGroup) month.getParent()).addView(box, matchWrap(0, 0));
+        month.setPicked(day);
+        pickedMonth = month;
+        pickedBox = box;
+        pickedDay = day;
+        expand(box);
+    }
+
+    /** Grows a view from nothing to its height, fading in. */
+    private void expand(final View v) {
+        if (!transitionsOn()) return;
+        View parent = (View) v.getParent();
+        v.measure(View.MeasureSpec.makeMeasureSpec(parent.getWidth() - parent.getPaddingLeft() - parent.getPaddingRight(),
+                View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+        final int h = v.getMeasuredHeight();
+        v.getLayoutParams().height = 0;
+        v.setAlpha(0f);
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
+        a.setDuration(260);
+        a.setInterpolator(new DecelerateInterpolator(2f));
+        a.addUpdateListener(x -> {
+            float f = (float) x.getAnimatedValue();
+            v.getLayoutParams().height = f >= 1f ? ViewGroup.LayoutParams.WRAP_CONTENT : (int) (h * f);
+            v.setAlpha(f);
+            v.requestLayout();
+        });
+        a.start();
+    }
+
+    /** Shrinks a view away and removes it. */
+    private void collapse(final View v) {
+        final ViewGroup parent = (ViewGroup) v.getParent();
+        if (parent == null) return;
+        if (!transitionsOn()) {
+            parent.removeView(v);
+            return;
+        }
+        final int h = v.getHeight();
+        ValueAnimator a = ValueAnimator.ofFloat(1f, 0f);
+        a.setDuration(200);
+        a.setInterpolator(new AccelerateInterpolator(1.5f));
+        a.addUpdateListener(x -> {
+            float f = (float) x.getAnimatedValue();
+            v.getLayoutParams().height = (int) (h * f);
+            v.setAlpha(f);
+            v.requestLayout();
+        });
+        a.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator x) {
+                parent.removeView(v);
+            }
+        });
+        a.start();
     }
 
     /** How much of each book you've read. The bars fill as the page opens. */

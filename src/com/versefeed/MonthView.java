@@ -8,7 +8,9 @@ import android.graphics.Paint;
 import android.graphics.Shader;
 import android.graphics.Typeface;
 import android.util.TypedValue;
+import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewConfiguration;
 
 import java.time.LocalDate;
 import java.time.format.TextStyle;
@@ -28,6 +30,55 @@ final class MonthView extends View {
     private final Paint ring = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final float cell, gap, radius, head;
     private final String[] days = new String[7];
+    private int picked = -1; // the day whose details are open
+    private PickListener pick;
+    private float downX, downY;
+
+    /** A tap on a day the app was opened. */
+    interface PickListener {
+        void onPick(MonthView month, int day);
+    }
+
+    void setPickListener(PickListener l) {
+        pick = l;
+    }
+
+    void setPicked(int day) {
+        picked = day;
+        invalidate();
+    }
+
+    /** The day under a point, or -1. */
+    private int dayAt(float x, float y) {
+        float colW = getWidth() / 7f;
+        if (y < head + gap) return -1;
+        int row = (int) ((y - head - gap) / (cell + gap)), col = (int) (x / colW);
+        int i = row * 7 + col - startCol;
+        return col >= 0 && col < 7 && i >= 0 && i < count ? first + i : -1;
+    }
+
+    @Override
+    public boolean onTouchEvent(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                downX = e.getX();
+                downY = e.getY();
+                int d = dayAt(downX, downY);
+                return pick != null && d >= 0 && progress.opened(d);
+            case MotionEvent.ACTION_UP:
+                int slop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
+                if (Math.abs(e.getX() - downX) < slop && Math.abs(e.getY() - downY) < slop) {
+                    int day = dayAt(e.getX(), e.getY());
+                    if (day >= 0 && progress.opened(day)) {
+                        playSoundEffect(android.view.SoundEffectConstants.CLICK);
+                        pick.onPick(this, day);
+                    }
+                }
+                return true;
+            default:
+                return true;
+        }
+    }
 
     MonthView(Context c, Progress progress, LocalDate month, int text, int sub, int accentA, int accentB) {
         super(c);
@@ -101,10 +152,11 @@ final class MonthView extends View {
                         top + cell - 2 * cell / 38f, band);
             }
             if (on) {
-                dot.setShader(new LinearGradient(cx - radius, cy - radius, cx + radius, cy + radius, accentA, accentB,
+                float r = d == picked ? radius * 1.14f : radius;
+                dot.setShader(new LinearGradient(cx - r, cy - r, cx + r, cy + r, accentA, accentB,
                         Shader.TileMode.CLAMP));
                 dot.setAlpha(alpha);
-                canvas.drawCircle(cx, cy, radius, dot);
+                canvas.drawCircle(cx, cy, r, dot);
             }
             if (isToday) {
                 float s = ring.getStrokeWidth();

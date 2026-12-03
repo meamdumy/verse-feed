@@ -78,6 +78,14 @@ for a year. [AltStore](https://altstore.io) works too, and can renew the app ove
 - **iPhone:** swiping in from the left edge also goes back from chapters and verses. On Android, the
   phone's own back gesture does that.
 
+## Streak and progress
+- **Streak:** the flame beside the settings gear counts the days in a row you've opened the app. Tap
+  it for a calendar of every day you opened it, with your current and longest streak.
+- **Progress:** the bar under Continue reading shows how much of the Bible you've read. A verse
+  counts once it's on screen in any feed. Tap it to see each book. Both translations share it.
+- **Clear progress** in settings starts the reading count over. The streak and saved verses stay.
+- Everything stays on your device, like the rest of the app.
+
 ## How the algorithm works
 Shuffle learns from the verses you like. It all happens on your device: no account, nothing sent
 anywhere, and no AI running in the app.
@@ -148,6 +156,8 @@ The iOS app is a native SwiftUI version in `ios/`, with its Xcode project descri
 - `src/com/versefeed/WordReveal.java`: the word-by-word fade-in.
 - `src/com/versefeed/FeedBackground.java`: the gradients and blurred bubbles behind every screen.
 - `src/com/versefeed/Likes.java`: the saved verses, with export and import (the same file on every platform).
+- `src/com/versefeed/Progress.java`, `MonthView.java`, `Meter.java`: the streak, the verses read, the calendar and the bars
+  (iPhone: `Tracker.swift` and `StatsScreens.swift`).
 - `src/com/versefeed/Algorithm.java`, `ShuffleFeed.java`, `Tags.java`: what Shuffle shows. Each like gives its verse's tags
   a point; from 20 points on, Shuffle leans towards the tags with the most (the newest 150 points count),
   and every fifth verse stays random.

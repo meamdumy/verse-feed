@@ -636,6 +636,57 @@ const streak = (() => {
 })();
 
 /**
+ * What you did each day, for the streak calendar: verses read for the first time, seconds in the
+ * app, and how many verses you'd read in all by the end of the day (-1: none read that day).
+ * Time comes from when the app came on screen and when it left: the difference is added to the
+ * day's total (split at midnight) and the time it came on screen is then forgotten, so only the
+ * totals are ever kept.
+ */
+const dayLog = (() => {
+  const m = new Map(); // day -> [verses, seconds, read in all]
+  for (const p of prefs.getStr('day_stats').split(';')) {
+    const x = /^(\d+):(\d+):(\d+)(?::(-?\d+))?$/.exec(p);
+    if (x) m.set(+x[1], [+x[2], +x[3], x[4] === undefined ? -1 : +x[4]]);
+  }
+  const store = () => prefs.put({ day_stats: [...m].sort((a, b) => a[0] - b[0]).map(([d, o]) => d + ':' + o.join(':')).join(';') });
+  const at = (d) => { let o = m.get(d); if (!o) m.set(d, o = [0, 0, -1]); return o; };
+  let since = 0; // when the app came on screen (ms), until it's added to the totals
+  const exit = () => {
+    if (!since) return;
+    let a = since;
+    const end = Date.now();
+    since = 0;
+    while (a < end) {
+      const d = new Date(a), b = Math.min(end, new Date(d.getFullYear(), d.getMonth(), d.getDate() + 1).getTime());
+      at(dayNumber(d))[1] += Math.round((b - a) / 1000);
+      a = b;
+    }
+    store();
+  };
+  return {
+    /** [verses read that day, seconds in the app, verses read in all by the end of it]. */
+    get(d) {
+      const o = m.get(d) || [0, 0, -1];
+      let all = o[2];
+      if (all < 0) { // nothing read that day: as it was after the last day something was
+        let best = -1;
+        all = 0;
+        for (const [k, x] of m) if (k < d && x[2] >= 0 && k > best) { best = k; all = x[2]; }
+      }
+      return [o[0], o[1], all];
+    },
+    /** A verse read for the first time; `all`: verses read in all now. */
+    verse(all) { const o = at(dayNumber(new Date())); o[0]++; o[2] = all; store(); },
+    /** Reading progress was cleared: from today it counts from nothing. */
+    cleared() { at(dayNumber(new Date()))[2] = 0; store(); },
+    enter() { if (!since) since = Date.now(); },
+    exit,
+    /** Counts the time so far (to show it) and carries on. */
+    flush() { if (since) { exit(); since = Date.now(); } },
+  };
+})();
+
+/**
  * The verses you've read, by book, chapter and verse number, so both translations share them. Each
  * chapter is a row of hex digits: digit k holds verses 4k+1 to 4k+4, the lowest bit first.
  */
@@ -661,6 +712,7 @@ const reading = (() => {
       d[(v - 1) >> 2] |= 1 << ((v - 1) & 3);
       if (totalOf === B) total++;
       store();
+      dayLog.verse(R.total(B));
     },
     /** How many verses of this translation you've read. */
     total(B) {
@@ -677,7 +729,7 @@ const reading = (() => {
       for (let i = 0; i < B.count; i++) { const o = out[B.book[i]]; o[1]++; if (R.has(B, i)) o[0]++; }
       return out;
     },
-    clear() { chapters.clear(); total = 0; store(); },
+    clear() { chapters.clear(); total = 0; store(); dayLog.cleared(); },
   };
   return R;
 })();
@@ -2061,6 +2113,8 @@ function showStreak() {
   const tiles = el('row', [tile(String(n), 'Current'), tile(String(best), 'Longest'), tile(streak.count().toLocaleString(), 'Days opened')], { gap: '8px', margin: '4px 0 6px' });
   col.appendChild(tiles);
   popIn(tiles, 70);
+  dayLog.flush(); // today's time so far
+  picked = null;
   const now = new Date(), today = dayNumber(now), first = new Date(Date.UTC(1970, 0, 1 + streak.first()));
   let y = now.getFullYear(), m = now.getMonth(), k = 0;
   const lastY = first.getUTCFullYear(), lastM = first.getUTCMonth();
@@ -2086,8 +2140,56 @@ function monthCard(y, m, today) {
     if (on && col < 6 && i < count - 1 && streak.has(d + 1)) cell.classList.add('r');
     cell.appendChild(el('dot', [text(String(i + 1), 14, { bold: on || d === today, center: true })]));
     g.appendChild(cell);
+    if (on) {
+      const label = new Date(y, m, i + 1).toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
+      tap(cell, label, () => pickDay(card, cell, d, label));
+      cell.setAttribute('aria-expanded', 'false');
+    }
   }
-  return el('month frost', [text(name, 16, { color: C.text, bold: true, mb: 10, pad: '0 4px' }), g]);
+  const card = el('month frost', [text(name, 16, { color: C.text, bold: true, mb: 10, pad: '0 4px' }), g]);
+  return card;
+}
+
+let picked = null; // the day open on the streak calendar: { card, cell, day, box }
+
+/** How long, in words: "Under 1 min", "18 min", "1 hr 5 min". */
+function duration(s) {
+  const min = Math.floor(s / 60);
+  if (min < 1) return 'Under 1 min';
+  return min < 60 ? min + ' min' : Math.floor(min / 60) + ' hr' + (min % 60 ? ' ' + (min % 60) + ' min' : '');
+}
+
+/** A day on the calendar: what you read that day and how long you spent in the app. Again: closes. */
+function pickDay(card, cell, day, label) {
+  const old = picked;
+  if (old) closeDay(old);
+  picked = null;
+  if (old && old.day === day) return;
+  const [v, s, all] = dayLog.get(day);
+  const tile = (value, sub) => el('stat tall dtile', [text(value, 20, { color: C.text, bold: true, center: true }), text(sub, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
+  const inner = el('', [text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8 }),
+    el('row', [tile(v.toLocaleString(), v === 1 ? 'verse read' : 'verses read'), tile(percent(all, bible.count), 'through the Bible'),
+      tile(duration(s), 'in the app')], { gap: '8px' })],
+  { paddingTop: '12px' });
+  const box = el('daybox', [inner]);
+  box.setAttribute('role', 'region');
+  box.setAttribute('aria-label', label + ': ' + v + ' verses read, ' + percent(all, bible.count) + ' through the Bible, ' + duration(s) + ' in the app');
+  card.appendChild(box);
+  cell.classList.add('picked');
+  cell.setAttribute('aria-expanded', 'true');
+  picked = { card, cell, day, box };
+  if (transitionsOn()) {
+    const h = box.scrollHeight;
+    box.animate([{ height: '0px', opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,0,0,1)' });
+  }
+}
+
+function closeDay(p) {
+  p.cell.classList.remove('picked');
+  p.cell.setAttribute('aria-expanded', 'false');
+  if (!transitionsOn()) { p.box.remove(); return; }
+  const h = p.box.offsetHeight;
+  p.box.animate([{ height: h + 'px', opacity: 1 }, { height: '0px', opacity: 0 }], { duration: 200, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = () => p.box.remove();
 }
 
 /** How much of each book you've read. The bars fill as the page opens. */
@@ -2614,7 +2716,11 @@ function markDay() {
 
 function boot() {
   markDay();
-  document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') markDay(); });
+  if (document.visibilityState === 'visible') dayLog.enter();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState === 'visible') { markDay(); dayLog.enter(); } else dayLog.exit();
+  });
+  addEventListener('pagehide', dayLog.exit);
   buildNavBar();
   applyTheme();
   watchKeyboard();
