@@ -55,7 +55,7 @@ final class StatsTests: XCTestCase {
     /// The notes behind the info button: they open inside the verse's box, scroll past six lines,
     /// link to verses, and close again.
     func test6Notes() {
-        launch(days: [1])
+        launch(days: [1], extra: ["-translation", "0"]) // the WEB has a footnote on Genesis 1:1
         app.buttons["Read"].firstMatch.tap(); pause(1.5)
         XCTAssertTrue(text("GENESIS 1:1").exists)
         let verse = text("GENESIS 1:1").frame
