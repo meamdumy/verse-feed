@@ -734,6 +734,9 @@ const reading = (() => {
   return R;
 })();
 
+/** A bar's share, with a sliver showing once there is anything at all. */
+const shown = (share) => (share > 0 ? Math.max(share, .015) : 0);
+
 /** A share as a percentage: tenths below 10%, and never rounded up to 100. */
 function percent(part, whole) {
   if (!part || !whole) return '0%';
@@ -2081,7 +2084,7 @@ function progressTile() {
   const read = reading.total(bible);
   const pct = text(percent(read, bible.count), 22, { color: C.text, bold: true });
   const fill = el('meter-fill');
-  fill.style.transform = `scaleX(${read / bible.count})`;
+  fill.style.transform = `scaleX(${shown(read / bible.count)})`;
   const pr = tap(el('stat frost', [el('grow', [el('row', [pct, text('of the Bible', 12, { color: C.sub, bold: true, pad: '0 0 0 6px' })],
     { alignItems: 'baseline' }), el('meter', [fill])])]), 'Progress: ' + percent(read, bible.count) + ' of the Bible read', () => { bump(pr); showProgress(); });
   pr.style.marginBottom = '10px';
@@ -2099,7 +2102,7 @@ function refreshStats(grow) {
   h.st.setAttribute('aria-label', 'Streak: ' + days(n));
   h.pct.set(p);
   h.pr.setAttribute('aria-label', 'Progress: ' + p + ' of the Bible read');
-  h.fill.style.transform = `scaleX(${read / bible.count})`;
+  h.fill.style.transform = `scaleX(${shown(read / bible.count)})`;
   if (grow && transitionsOn()) bump(h.flame);
 }
 
@@ -2199,6 +2202,7 @@ function showProgress() {
   const total = reading.total(bible), per = reading.books(bible);
   const col = browseScaffold('Progress', (total === 1 ? '1 verse' : total.toLocaleString() + ' verses') + ' of ' + bible.count.toLocaleString() + ' read');
   const grow = (fill, share, delay) => {
+    share = shown(share);
     fill.style.transform = `scaleX(${share})`;
     if (transitionsOn() && share > 0) animate(fill, (t) => ({ transform: `scaleX(${share * t})` }), 520, decel(1.6), delay);
   };

@@ -22,7 +22,7 @@ struct MeterBar: View {
         GeometryReader { g in
             ZStack(alignment: .leading) {
                 Capsule().fill(app.ui.track)
-                Capsule().fill(fill).frame(width: g.size.width * shown)
+                Capsule().fill(fill).frame(width: share > 0 ? max(g.size.width * shown, height * shown / share) : 0) // a sliver once there's anything
             }
         }
         .frame(height: height)

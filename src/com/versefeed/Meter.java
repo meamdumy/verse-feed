@@ -63,6 +63,7 @@ final class Meter extends View {
         box.set(0, 0, w, h);
         canvas.drawRoundRect(box, r, r, track);
         float fw = w * shown;
+        if (share > 0f) fw = Math.max(fw, h * shown / share); // a sliver shows once there's anything at all
         if (fw <= 0f) return;
         clip.reset();
         clip.addRoundRect(box, r, r, Path.Direction.CW);
