@@ -86,7 +86,17 @@ final class StatsTests: XCTestCase {
         app.buttons["Read"].firstMatch.tap(); pause(1.5)
         XCTAssertTrue(text("JOHN 3:16").exists)
         infoButton.tap(); pause(1.5)
-        let link = app.links.firstMatch
+        shot("notes-john")
+        var link = app.links.firstMatch
+        if !link.waitForExistence(timeout: 4) { // a link is also a button to some versions of XCTest
+            link = app.descendants(matching: .any).matching(NSPredicate(format: "label == '1 Jn 4:9-10'")).firstMatch
+        }
+        if !link.exists {
+            let tree = XCTAttachment(string: app.debugDescription)
+            tree.name = "tree-notes-john"
+            tree.lifetime = .keepAlways
+            add(tree)
+        }
         XCTAssertTrue(link.exists, "verses in the notes are links")
         if link.exists {
             link.tap(); pause(2)
