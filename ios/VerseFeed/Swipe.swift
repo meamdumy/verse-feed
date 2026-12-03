@@ -32,7 +32,7 @@ extension AppState {
     private func target(dir: Int, edge: Bool) -> Screen? {
         if dir < 0 {
             switch screen {
-            case .saved: return .home
+            case .saved, .streak, .progress: return .home
             case .feed(.saved, _): return .saved
             case .chapters where edge: return .books
             case .verses(let b, _) where edge:
@@ -100,6 +100,8 @@ extension AppState {
             screen = next.screen
             screenID = next.id
             counterVerse = besideCounter
+            // The feed was only peeked at until now: from here its verse counts as read.
+            if next.screen.isFeed, let v = besideCounter, let bible { tracker.mark(bible, v) }
             beside = old
             besideCounter = counter
             side = -s.dir

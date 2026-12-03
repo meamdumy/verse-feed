@@ -676,6 +676,7 @@ struct FeedScreen: View {
                       }
                       session.counterVerse = session.source.verse(key)
                       app.feedShows(session.counterVerse, layer: layer)
+                      if layer == app.screenID { app.tracker.mark(session.source.bible, session.counterVerse) }
                   },
                   onShare: { app.share($0) },
                   onContext: { v in app.go(.feed(.read, v), from: mode == .saved ? .trailing : .leading) },
@@ -686,6 +687,8 @@ struct FeedScreen: View {
                   })
             .ignoresSafeArea()
             .onAppear {
+                // A verse counts as read once it's on screen; not while the feed is only peeked at in a swipe.
+                if layer == app.screenID { app.tracker.mark(session.source.bible, session.counterVerse) }
                 if layer == app.screenID, app.counterVerse == nil {
                     // Arriving from another tab: the counter slides in with the feed.
                     withAnimation(AppState.slide) { app.counterVerse = session.counterVerse }

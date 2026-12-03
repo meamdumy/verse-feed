@@ -68,6 +68,10 @@ private struct ScreenContent: View {
             VersesScreen(bible: bible, book: b, chapter: c)
         case .saved:
             SavedScreen(likes: app.likes, bible: bible)
+        case .streak:
+            StreakScreen(tracker: app.tracker)
+        case .progress:
+            ProgressScreen(tracker: app.tracker, bible: bible)
         }
     }
 }

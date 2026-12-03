@@ -19,6 +19,8 @@ enum Screen: Equatable {
     case chapters(Int)
     case verses(Int, Int)
     case saved // the list of liked verses (part of Home)
+    case streak // the calendar of days opened (part of Home)
+    case progress // how much of each book you've read (part of Home)
 
     var isFeed: Bool {
         if case .feed = self { return true }
@@ -28,7 +30,7 @@ enum Screen: Equatable {
     /// Which bottom-bar tab this screen belongs to.
     var tab: Int {
         switch self {
-        case .home, .saved: return 0
+        case .home, .saved, .streak, .progress: return 0
         case .feed(let m, _): return m == .read ? 1 : m == .shuffle ? 2 : 0
         case .books, .chapters, .verses: return 3
         }
@@ -65,6 +67,7 @@ final class AppState: ObservableObject {
     var swipeSeconds: Double = 0
 
     let likes = Likes(defaults: .standard)
+    let tracker = Tracker(defaults: .standard)
     var savedOrder: [Int] = [] // the liked verses as indexes into this translation, newest first
     var savedTop: Int? // where the saved list was scrolled to
     private var toastGen = 0
@@ -103,6 +106,7 @@ final class AppState: ObservableObject {
         theme = ThemeStyle(rawValue: UserDefaults.standard.integer(forKey: "bg_style")) ?? .colorful
         translation = Translation(rawValue: UserDefaults.standard.integer(forKey: "translation")) ?? .web
         let t = translation
+        tracker.markToday()
         DispatchQueue.global(qos: .userInitiated).async {
             let b = Bible.load(t)
             DispatchQueue.main.async {
@@ -137,6 +141,8 @@ final class AppState: ObservableObject {
             if let b = bible, likes.count == 0 { for i in [0, 1, 8, 26136, 14236] { likes.add(Likes.id(b, i), time: Int64(1_700_000_000_000 + i)) } }
             screen = .saved
         case "saved-empty": screen = .saved
+        case "streak": screen = .streak
+        case "progress": screen = .progress
         default: break
         }
         screenID = UUID()
@@ -207,7 +213,7 @@ final class AppState: ObservableObject {
         case .feed(let m, _):
             if m == .daily { leaveDaily(toBottom: true) }
             else { go(m == .saved ? .saved : .home, from: .leading) }
-        case .saved: go(.home, from: .leading)
+        case .saved, .streak, .progress: go(.home, from: .leading)
         case .books: go(browseReturn, from: .leading)
         case .chapters: go(.books, from: .leading)
         case .verses(let b, _):

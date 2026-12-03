@@ -1,0 +1,152 @@
+import XCTest
+
+/// The streak, reading progress, the info button and Clear progress.
+final class StatsTests: XCTestCase {
+
+    private var app: XCUIApplication!
+
+    override func setUp() {
+        continueAfterFailure = true
+        app = XCUIApplication()
+    }
+
+    /// Today as the app counts it: days since 1 January 1970 on the phone's calendar.
+    private var today: Int {
+        let parts = Calendar.current.dateComponents([.year, .month, .day], from: Date())
+        var utc = Calendar(identifier: .gregorian)
+        utc.timeZone = TimeZone(identifier: "UTC")!
+        return Int((utc.date(from: parts)!.timeIntervalSince1970 / 86_400).rounded())
+    }
+
+    private func launch(days: [Int] = [], read: String = "", theme: String = "0", extra: [String] = []) {
+        app.terminate()
+        app.launchArguments = ["-bg_style", theme, "-uitest", "YES", "-likes", "", "-read_pos", "0", "-read_part", "0",
+                               "-days_opened", days.map { String(today - $0) }.joined(separator: ","),
+                               "-read_verses", read] + extra
+        app.launch()
+        pause(4)
+    }
+
+    private func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
+
+    private func shot(_ name: String) {
+        let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
+        a.name = name
+        a.lifetime = .keepAlways
+        add(a)
+    }
+
+    private func point(_ x: CGFloat, _ y: CGFloat) -> XCUICoordinate {
+        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
+    }
+
+    private func flick(_ dir: Int, y: CGFloat = 0.45) {
+        point(dir > 0 ? 0.75 : 0.3, y).press(forDuration: 0.02, thenDragTo: point(dir > 0 ? 0.3 : 0.75, y), withVelocity: 1400, thenHoldForDuration: 0)
+        pause(1)
+    }
+
+    private func button(_ s: String) -> XCUIElement { app.buttons.matching(NSPredicate(format: "label BEGINSWITH %@", s)).firstMatch }
+    private func text(_ s: String) -> XCUIElement { app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS %@", s)).firstMatch }
+    private var onHome: Bool { app.staticTexts["Verse Feed"].exists }
+
+    func test1Home() {
+        launch(days: [40, 39, 38, 20, 6, 5, 4, 3, 2, 1])
+        XCTAssertTrue(button("Streak: 7 days").exists, "opening counts today: 7 in a row")
+        XCTAssertTrue(button("Progress: 0% of the Bible read").exists)
+        let st = button("Streak"), pr = button("Progress"), card = text("VERSE OF THE DAY")
+        XCTAssertEqual(st.frame.minY, pr.frame.minY, accuracy: 1, "side by side")
+        XCTAssertEqual(st.frame.height, pr.frame.height, accuracy: 1, "same height")
+        XCTAssertLessThan(st.frame.maxX, pr.frame.minX)
+        XCTAssertGreaterThan(st.frame.minY, app.buttons["Settings"].firstMatch.frame.maxY, "below the title")
+        XCTAssertLessThan(st.frame.maxY, card.frame.minY, "right above the verse of the day")
+        shot("home")
+
+        // The info button.
+        app.buttons["About"].firstMatch.tap(); pause(1)
+        XCTAssertTrue(text("Coming soon").exists); shot("soon")
+        point(0.5, 0.75).tap(); pause(1)
+        XCTAssertFalse(text("Coming soon").exists, "a tap anywhere puts it away")
+        XCTAssertTrue(onHome, "and doesn't press what's underneath")
+        app.buttons["About"].firstMatch.tap(); pause(3.5)
+        XCTAssertFalse(text("Coming soon").exists, "it goes away by itself")
+
+        // The streak's page.
+        st.tap(); pause(1.5)
+        XCTAssertTrue(text("7 days in a row").exists)
+        XCTAssertTrue(text("Current").exists && text("Longest").exists && text("Days opened").exists)
+        XCTAssertTrue(text("11").exists || text("Days opened").label.contains("11"), "days opened")
+        XCTAssertGreaterThanOrEqual(app.descendants(matching: .any).matching(NSPredicate(format: "label CONTAINS 'opened on'")).count, 2, "months")
+        shot("streak")
+        flick(-1); XCTAssertTrue(onHome, "swipe right: home")
+        button("Streak").tap(); pause(1.5)
+        point(0.01, 0.5).press(forDuration: 0.02, thenDragTo: point(0.6, 0.5), withVelocity: 600, thenHoldForDuration: 0.3); pause(1)
+        XCTAssertTrue(onHome, "from the left edge: home")
+        button("Streak").tap(); pause(1.5)
+        app.buttons["Back"].firstMatch.tap(); pause(1.5)
+        XCTAssertTrue(onHome, "back arrow")
+    }
+
+    func test2Reading() {
+        launch(days: [1])
+        XCTAssertTrue(button("Streak: 2 days").exists)
+        button("Streak").tap(); pause(1.5)
+        flick(1); pause(0.5) // left from the streak: on to Read
+        XCTAssertTrue(text("GENESIS 1:1").exists, "Read")
+        for _ in 0..<3 { app.windows.firstMatch.swipeUp(velocity: .fast); pause(1) }
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        button("Progress").tap(); pause(2)
+        XCTAssertTrue(text("4 verses of").exists, "four verses read")
+        XCTAssertTrue(app.otherElements["Genesis: 0.2% read"].exists || text("0.2%").exists)
+        shot("progress-4")
+        flick(-1); XCTAssertTrue(onHome)
+
+        // Peeking at Read without going there counts nothing.
+        launch(days: [], read: "")
+        point(0.8, 0.45).press(forDuration: 0.02, thenDragTo: point(0.65, 0.45), withVelocity: 300, thenHoldForDuration: 0.4); pause(1)
+        XCTAssertTrue(onHome, "a short drag goes back")
+        button("Progress").tap(); pause(1.5)
+        XCTAssertTrue(text("0 verses of").exists, "peeking counts nothing")
+
+        // Counted by book, chapter and verse; the bars fill to each book's share.
+        launch(days: [], read: "0.1=ffffffff;42.3=ffff;65.22=fffffff")
+        XCTAssertTrue(button("Progress: 0.2% of the Bible read").exists)
+        button("Progress").tap(); pause(2.5)
+        XCTAssertTrue(text("68 verses of").exists)
+        XCTAssertTrue(app.descendants(matching: .any)["Genesis: 2% read"].exists, "Genesis")
+        XCTAssertTrue(app.descendants(matching: .any)["Exodus: 0% read"].exists, "Exodus")
+        shot("progress")
+        app.swipeUp(); app.swipeUp(); pause(1)
+        XCTAssertTrue(app.descendants(matching: .any)["John: 1.8% read"].exists, "John")
+        app.swipeUp(); app.swipeUp(); pause(1)
+        XCTAssertTrue(app.descendants(matching: .any)["Revelation: 5.1% read"].exists, "Revelation")
+        shot("progress-end")
+    }
+
+    func test3ClearProgress() {
+        launch(days: [], read: "0.1=ff")
+        app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+        XCTAssertTrue(text("READING PROGRESS").exists || text("Reading progress").exists)
+        XCTAssertTrue(text("8 verses read").exists)
+        let card = app.descendants(matching: .any)["SettingsCard"].firstMatch
+        XCTAssertLessThan(card.frame.maxY, app.windows.firstMatch.frame.maxY - 20, "the card fits")
+        shot("settings")
+        let clear = button("Clear progress")
+        XCTAssertGreaterThan(clear.frame.minY, button("Clear algorithm").frame.maxY, "under Clear algorithm")
+        clear.tap(); pause(0.5)
+        XCTAssertTrue(button("Tap again to clear").exists)
+        button("Tap again to clear").tap(); pause(0.5)
+        XCTAssertTrue(text("0 verses read").exists)
+        point(0.5, 0.92).tap(); pause(1.5)
+        XCTAssertTrue(button("Progress: 0% of the Bible read").exists)
+    }
+
+    func test4Looks() {
+        for t in ["0", "1", "2"] {
+            launch(days: [30, 29, 9, 8, 7, 2, 1], read: "0.1=ffffffff;0.2=ffffff;18.23=3f;42.3=ffff", theme: t)
+            shot("home-\(t)")
+            button("Streak").tap(); pause(2); shot("streak-\(t)")
+            app.buttons["Back"].firstMatch.tap(); pause(1.5)
+            button("Progress").tap(); pause(2.5); shot("progress-\(t)")
+        }
+    }
+}
