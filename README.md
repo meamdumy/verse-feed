@@ -87,7 +87,7 @@ for a year. [AltStore](https://altstore.io) works too, and can renew the app ove
 - **Progress:** the bar under Continue reading shows how much of the Bible you've read. A verse
   counts once it's on screen in any feed. Tap it to see each book. Both translations share it.
 - **Clear progress** in settings starts the reading count over. The streak, daily times and saved verses stay.
-- **The info button** (bottom left of a feed) says "Coming soon" for now.
+- **The info button** (next to each verse's heart and Share) says "Coming soon" for now.
 - Everything stays on your device, like the rest of the app.
 
 ## How the algorithm works
