@@ -149,6 +149,9 @@ Raise `-VersionCode` for each update.
 For the Play Store, add `-Bundletool <path to bundletool-all-*.jar>` (from
 [bundletool's releases](https://github.com/google/bundletool/releases)): the build then also makes
 `dist/VerseFeed-<version>.aab`, an Android App Bundle signed with the same key (your upload key on Play).
+On Play the app is `com.meamdumy.versefeed` (`-BundleId` changes it); the APK stays `com.versefeed`, so
+copies installed from GitHub keep updating. The two are separate apps: they can sit side by side, and
+they don't share saved verses or progress (Export and Import in Saved move likes between them).
 
 ### iPhone
 The iOS app is a native SwiftUI version in `ios/`, with its Xcode project described by

@@ -1,11 +1,13 @@
 # Builds a signed Verse Feed APK using only the Android SDK build tools and a JDK (no Gradle).
 # Usage:  powershell -ExecutionPolicy Bypass -File build.ps1 [-VersionName 1.0] [-VersionCode 1] [-Bundletool <jar>]
 # With -Bundletool (the path to Google's bundletool-all-*.jar, https://github.com/google/bundletool/releases)
-# it also builds a signed Android App Bundle (.aab) for the Play Store.
+# it also builds a signed Android App Bundle (.aab) for the Play Store, as the app com.meamdumy.versefeed
+# (-BundleId to change it). The APK stays com.versefeed, so copies installed from GitHub keep updating.
 param(
     [string]$VersionName = '1.0',
     [int]$VersionCode = 1,
-    [string]$Bundletool = ''
+    [string]$Bundletool = '',
+    [string]$BundleId = 'com.meamdumy.versefeed'
 )
 $ErrorActionPreference = 'Stop'
 $root = $PSScriptRoot
@@ -93,9 +95,10 @@ Write-Host "Done: $apk ($size MB)"
 
 # --- Android App Bundle (Play Store) ---
 if ($Bundletool) {
-    Write-Host '[aab] aapt2 link (proto format)'
+    Write-Host "[aab] aapt2 link (proto format) as $BundleId"
+    # Only the app's ID changes: the code stays in com.versefeed (aapt2 spells out ".MainActivity" in full).
     Invoke-Tool "$bt\aapt2.exe" @('link', '--proto-format', '-o', "$out\proto.apk", '-I', $androidJar,
-        '--manifest', "$root\AndroidManifest.xml", '-A', "$root\assets",
+        '--manifest', "$root\AndroidManifest.xml", '-A', "$root\assets", '--rename-manifest-package', $BundleId,
         '--min-sdk-version', '26', '--target-sdk-version', '36',
         '--version-code', "$VersionCode", '--version-name', $VersionName, "$out\res.zip")
     # The base module: manifest/, dex/, res/, assets/ and resources.pb.
