@@ -244,11 +244,19 @@ function popIn(e, delay) {
 const prefs = (() => {
   let data = {};
   try { data = JSON.parse(localStorage.getItem('versefeed') || '{}') || {}; } catch (e) { /* private window */ }
-  const save = () => { try { localStorage.setItem('versefeed', JSON.stringify(data)); } catch (e) { /* keep in memory */ } };
+  // Only the keys that changed are written, onto what's stored now: another tab (or this page's
+  // last save as it closes) never puts back older values of the rest.
+  const save = (o) => {
+    try {
+      let stored = {};
+      try { stored = JSON.parse(localStorage.getItem('versefeed') || '{}') || {}; } catch (e) { /* damaged: start over */ }
+      localStorage.setItem('versefeed', JSON.stringify(Object.assign(stored, o)));
+    } catch (e) { /* keep in memory */ }
+  };
   return {
     get: (k, def) => (Number.isFinite(data[k]) ? data[k] : def),
     getStr: (k) => (typeof data[k] === 'string' ? data[k] : ''),
-    put: (o) => { Object.assign(data, o); save(); },
+    put: (o) => { Object.assign(data, o); save(o); },
   };
 })();
 
