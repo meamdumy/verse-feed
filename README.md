@@ -2,7 +2,7 @@
 
 An offline, verse-by-verse Bible TikTok-esque feed for Android and iPhone
 No accounts, ads, subscriptions, AI, or network access (the app requests no permissions). You can also remove the algorithm.
-This is the alternative to BibleScroll that helps you to get back into your bible by appealing to *that* addiction. Frickin' BibleScroll. 
+This is the alternative to BibleScroll that helps you to get back into your bible by appealing to *that* addiction. Frickin' BibleScroll. Fully vibe-coded, if you can forgive that.
 
 **THIS IS NOT A REPLACEMENT FOR YOUR BIBLE, JUST A HEALTHY WAY TO GET BACK INTO IT.**
 
@@ -19,12 +19,15 @@ This is the alternative to BibleScroll that helps you to get back into your bibl
 - **Shuffle**: read with a tag-based algorithm/at random
 - **Likes**: you can like verses and save them for later
 - **Browse**: you can look stuff up
+- **Streak**: see how long you spend on the app, which days, and how many days in a row
+- **Footnotes**: Tyndale Open Study Notes, WEB footnotes, and BSB footnotes. All human written
+- **Progress Tracker**: Track your progress, down to the very book
 - **Settings**: Dark/Light/Colorful(my fav) Mode, change translation, clear/remove algorithm
 - **Translation**: WEB or BSB. (NIV ripoffs that are open source)
 - Android 8.0+ (API 26), or iPhone with iOS 17+.
 
 ## Motion
-- Like tiktok
+- Like tiktok, designed by Claude
 
 ## Contact me on Discord for any problems or requested changes; my username is *meamdumy1*
 
