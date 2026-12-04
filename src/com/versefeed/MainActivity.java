@@ -3199,18 +3199,21 @@ public final class MainActivity extends Activity {
         sep.setScaleX(0f);
         sep.setAlpha(0f);
         scroll.setAlpha(0f);
+        // The same timings and curves as the iPhone: the box grows over 420 ms; the line draws out
+        // from 30 to 290 ms; the notes fade in and rise 10 dp from 100 to 420 ms (iOS's ease-out).
         PathInterpolator glide = new PathInterpolator(0.3f, 0f, 0.1f, 1f);
-        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        PathInterpolator iosEaseOut = new PathInterpolator(0f, 0f, 0.58f, 1f);
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 420f);
         va.setDuration(420);
         va.setInterpolator(new LinearInterpolator());
         va.addUpdateListener(a -> {
-            float t = (float) a.getAnimatedValue();
-            lp.height = Math.round(full * glide.getInterpolation(t));
+            float ms = (float) a.getAnimatedValue();
+            lp.height = Math.round(full * glide.getInterpolation(ms / 420f));
             wrap.setLayoutParams(lp);
-            float line = easeOut(clamp01((t - 0.08f) / 0.5f));
+            float line = iosEaseOut.getInterpolation(clamp01((ms - 30f) / 260f));
             sep.setScaleX(line);
             sep.setAlpha(line);
-            float words = easeOut(clamp01((t - 0.25f) / 0.75f));
+            float words = iosEaseOut.getInterpolation(clamp01((ms - 100f) / 320f));
             scroll.setAlpha(words);
             scroll.setTranslationY((1f - words) * dp(10));
         });
