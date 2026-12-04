@@ -149,32 +149,36 @@ struct PageView: View {
         let btn = easeOut(clamp01((r - PageView.buttonsStart) / (PageView.buttonsEnd - PageView.buttonsStart)))
         VStack(spacing: 18) {
             Spacer(minLength: 0)
-            VStack(alignment: .leading, spacing: 12) {
-                Text(model.ref.uppercased())
-                    .font(.system(size: 12, weight: .bold))
-                    .tracking(1.4)
-                    .foregroundStyle(colors.sub)
-                Text(revealed(words))
-                    .font(.system(size: Paginator.fontSize, design: .serif))
-                    .lineSpacing(6)
-                    .frame(maxWidth: .infinity, alignment: .leading)
-                    .fixedSize(horizontal: false, vertical: true)
-                if model.parts > 1 {
-                    HStack(spacing: 5) {
-                        ForEach(0..<model.parts, id: \.self) { i in
-                            Circle()
-                                .fill(i == model.part ? colors.sub : Color.clear)
-                                .overlay(Circle().stroke(colors.sub, lineWidth: 1))
-                                .frame(width: 6, height: 6)
+            VStack(alignment: .leading, spacing: 0) {
+                VStack(alignment: .leading, spacing: 12) {
+                    Text(model.ref.uppercased())
+                        .font(.system(size: 12, weight: .bold))
+                        .tracking(1.4)
+                        .foregroundStyle(colors.sub)
+                    Text(revealed(words))
+                        .font(.system(size: Paginator.fontSize, design: .serif))
+                        .lineSpacing(6)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .fixedSize(horizontal: false, vertical: true)
+                    if model.parts > 1 {
+                        HStack(spacing: 5) {
+                            ForEach(0..<model.parts, id: \.self) { i in
+                                Circle()
+                                    .fill(i == model.part ? colors.sub : Color.clear)
+                                    .overlay(Circle().stroke(colors.sub, lineWidth: 1))
+                                    .frame(width: 6, height: 6)
+                            }
                         }
+                        .padding(.top, 4)
                     }
-                    .padding(.top, 4)
                 }
+                // Outside the stack above, so it adds no spacing: while it has no height the box doesn't
+                // move at all (a -12 padding can't take away space from a view that has none, so the
+                // box used to jump 12 pt when the notes came and went).
                 if let notes = model.notes {
                     NotesPanel(result: notes, abbr: model.abbr, ref: model.ref, colors: colors, maxHeight: notesMax,
                                open: model.notesOpen, onFrame: { [weak m = model] f, s in m?.notesFrame = f; m?.notesScroll = s },
                                onLink: onLink)
-                        .padding(.top, -12) // the stack's spacing; the line has its own
                 }
             }
             .padding(22)
