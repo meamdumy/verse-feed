@@ -96,6 +96,8 @@ final class PageModel: ObservableObject {
     /// Where the open notes are on screen, and whether they scroll (then a swipe on them is theirs).
     var notesFrame: CGRect = .zero
     var notesScroll = false
+    /// Where the heart, Share and info buttons are: a double tap there isn't a like.
+    var actsFrame: CGRect = .zero
     let abbr: String
 
     init(key: Int, source: FeedSource, progress: Double) {
@@ -206,6 +208,11 @@ struct PageView: View {
                 pill("Share", action: onShare)
                 VerseInfoButton(colors: colors, light: light, open: model.notesOpen, action: onInfo)
             }
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { model.actsFrame = g.frame(in: .global) }
+                    .onChange(of: g.frame(in: .global)) { _, f in model.actsFrame = f }
+            })
             .opacity(btn)
             .offset(y: (1 - btn) * 10)
             Spacer(minLength: 0)
@@ -220,8 +227,8 @@ struct PageView: View {
         .background(GeometryReader { g in
             Color.clear.onAppear { pageHeight = g.size.height }.onChange(of: g.size.height) { _, h in pageHeight = h }
         })
-        .contentShape(Rectangle())
-        .onTapGesture(count: 2, perform: onDoubleTap)
+        // A double tap likes the verse: the feed sees it (a SwiftUI double-tap gesture here would hold
+        // every button's tap back until it was sure there wasn't a second one).
     }
 
     /// Six lines of notes and the heading above them, or what's left of the screen if that's less.
@@ -357,6 +364,13 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
         let pan = UIPanGestureRecognizer(target: self, action: #selector(panned(_:)))
         pan.delegate = self
         view.addGestureRecognizer(pan)
+        // Double tap to like. It doesn't hold back single taps, so the buttons answer at once.
+        let double = UITapGestureRecognizer(target: self, action: #selector(doubleTapped(_:)))
+        double.numberOfTapsRequired = 2
+        double.delaysTouchesEnded = false
+        double.cancelsTouchesInView = false
+        double.delegate = self
+        view.addGestureRecognizer(double)
         haptic.prepare()
         backdrop.startSegment()
         if let k = keys[1] { backdrop.animate(to: Palettes.forVerse(source.verse(k))) }
@@ -464,17 +478,18 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
             withAnimation(quick ? nil : .timingCurve(0.3, 0, 0.1, 1, duration: 0.42)) { model.notesOpen = true }
             return
         }
+        // The button fills in at once; the notes follow as soon as they're read (a tap again meanwhile cancels).
+        for pc in pages.compactMap({ $0 }) where pc.model !== model && (pc.model.notes != nil || pc.model.notesOpen) {
+            pc.model.notesOpen = false
+            pc.model.notes = nil
+        }
+        model.notesOpen = true
         let bible = source.bible, v = model.verseIndex
         DispatchQueue.global(qos: .userInitiated).async {
             let r = Notes.load(codes: bible.codes).of(bible, v)
             DispatchQueue.main.async { [weak self, weak model] in
-                guard let self, let model, model.notes == nil,
+                guard let self, let model, model.notesOpen, model.notes == nil,
                       self.pages.contains(where: { $0?.model === model }) else { return } // moved on meanwhile
-                for pc in self.pages.compactMap({ $0 }) where pc.model !== model && pc.model.notes != nil {
-                    pc.model.notesOpen = false
-                    pc.model.notes = nil
-                }
-                model.notesOpen = true
                 model.notes = r // the panel unfolds itself once it has measured the notes
             }
         }
@@ -546,6 +561,25 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
         if let m = pages[1]?.model, m.notesOpen, m.notesScroll, m.notesFrame.contains(pan.location(in: nil)) { return false }
         let v = pan.velocity(in: view)
         return abs(v.y) > abs(v.x)
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        guard let tap = g as? UITapGestureRecognizer, tap.numberOfTapsRequired == 2 else { return true }
+        // Not on the buttons (tapping one twice isn't a like), nor on open notes (their links).
+        guard let m = pages[1]?.model else { return true }
+        let p = touch.location(in: nil)
+        if m.actsFrame.insetBy(dx: -6, dy: -6).contains(p) { return false }
+        if m.notes != nil, m.notesFrame.contains(p) { return false }
+        return true
+    }
+
+    func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
+        g is UITapGestureRecognizer || other is UITapGestureRecognizer
+    }
+
+    @objc private func doubleTapped(_ g: UITapGestureRecognizer) {
+        guard g.state == .ended, let pc = pages[1] else { return } // onDoubleTap checks the page is at rest
+        pc.rootView.onDoubleTap()
     }
 
     @objc private func panned(_ g: UIPanGestureRecognizer) {

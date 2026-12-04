@@ -109,6 +109,8 @@ final class AppState: ObservableObject {
         tracker.markToday()
         DispatchQueue.global(qos: .userInitiated).async {
             let b = Bible.load(t)
+            // Read the verse notes once the app is up, so the first info tap opens them at once.
+            DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { _ = Notes.load(codes: b.codes) }
             DispatchQueue.main.async {
                 self.bible = b
                 self.translationStatus = b.translation.title

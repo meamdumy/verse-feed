@@ -232,6 +232,7 @@ public final class MainActivity extends Activity {
         NotesScroll notesScroll;
         ValueAnimator notesAnim;
         int idx, binds;
+        boolean notesWait; // info tapped, notes still being read
     }
 
     // Arrival choreography, as fractions of a page's arrival (0 = off screen, 1 = settled):
@@ -352,6 +353,18 @@ public final class MainActivity extends Activity {
 
         new Thread(() -> {
             Bible b = loadBible(prefs.getInt("translation", 0));
+            // Read the verse notes once the app is up, so the first info tap opens them at once.
+            final Context app = getApplicationContext();
+            Thread notes = new Thread(() -> {
+                try {
+                    Thread.sleep(1000);
+                    Notes.get(app, b.codes);
+                } catch (Exception ignored) {
+                    // the first tap tries again
+                }
+            }, "notes-loader");
+            notes.setPriority(Thread.MIN_PRIORITY);
+            notes.start();
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 bible = b;
@@ -1623,6 +1636,10 @@ public final class MainActivity extends Activity {
         int parts = paginator.parts(idx);
         h.binds++;
         if (h.notes != null) closeNotes(h, false);
+        if (h.notesWait) {
+            h.notesWait = false;
+            setInfoOn(h, false, false);
+        }
         h.idx = idx;
         h.ref.setText(bible.ref(idx));
         if (h.intro != null) {
@@ -2838,7 +2855,10 @@ public final class MainActivity extends Activity {
         expand(box);
     }
 
-    /** Grows a view from nothing to its height, fading in. */
+    /**
+     * Grows a view from nothing to its height like a drawer (260 ms); what's in it fades in once the
+     * drawer has nearly finished (150-350 ms).
+     */
     private void expand(final View v) {
         if (!transitionsOn()) return;
         View parent = (View) v.getParent();
@@ -2847,19 +2867,23 @@ public final class MainActivity extends Activity {
         final int h = v.getMeasuredHeight();
         v.getLayoutParams().height = 0;
         v.setAlpha(0f);
-        ValueAnimator a = ValueAnimator.ofFloat(0f, 1f);
-        a.setDuration(260);
-        a.setInterpolator(new DecelerateInterpolator(2f));
+        final DecelerateInterpolator grow = new DecelerateInterpolator(2f), fade = new DecelerateInterpolator(1.5f);
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 350f);
+        a.setDuration(350);
+        a.setInterpolator(new LinearInterpolator());
         a.addUpdateListener(x -> {
-            float f = (float) x.getAnimatedValue();
+            float ms = (float) x.getAnimatedValue();
+            float f = grow.getInterpolation(Math.min(1f, ms / 260f));
             v.getLayoutParams().height = f >= 1f ? ViewGroup.LayoutParams.WRAP_CONTENT : (int) (h * f);
-            v.setAlpha(f);
+            float w = fade.getInterpolation(Math.max(0f, Math.min(1f, (ms - 150f) / 200f)));
+            v.setAlpha(w);
+            v.setTranslationY((1f - w) * -dp(6));
             v.requestLayout();
         });
         a.start();
     }
 
-    /** Shrinks a view away and removes it. */
+    /** Shrinks a view away and removes it: what's in it goes first (100 ms), then the drawer closes. */
     private void collapse(final View v) {
         final ViewGroup parent = (ViewGroup) v.getParent();
         if (parent == null) return;
@@ -2868,13 +2892,14 @@ public final class MainActivity extends Activity {
             return;
         }
         final int h = v.getHeight();
-        ValueAnimator a = ValueAnimator.ofFloat(1f, 0f);
+        final AccelerateInterpolator shrink = new AccelerateInterpolator(1.5f);
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 200f);
         a.setDuration(200);
-        a.setInterpolator(new AccelerateInterpolator(1.5f));
+        a.setInterpolator(new LinearInterpolator());
         a.addUpdateListener(x -> {
-            float f = (float) x.getAnimatedValue();
-            v.getLayoutParams().height = (int) (h * f);
-            v.setAlpha(f);
+            float ms = (float) x.getAnimatedValue();
+            v.getLayoutParams().height = (int) (h * (1f - shrink.getInterpolation(ms / 200f)));
+            v.setAlpha(1f - Math.min(1f, ms / 100f));
             v.requestLayout();
         });
         a.addListener(new AnimatorListenerAdapter() {
@@ -2975,8 +3000,16 @@ public final class MainActivity extends Activity {
             closeNotes(h, true);
             return;
         }
+        if (h.notesWait) { // tapped again before they came
+            h.notesWait = false;
+            setInfoOn(h, false, true);
+            return;
+        }
+        // The button fills in at once; the notes follow as soon as they're read.
         final int binds = h.binds, idx = h.idx;
         final Bible b = bible;
+        h.notesWait = true;
+        setInfoOn(h, true, true);
         new Thread(() -> {
             Notes.Result r;
             try {
@@ -2986,12 +3019,17 @@ public final class MainActivity extends Activity {
             }
             final Notes.Result res = r;
             runOnUiThread(() -> {
+                if (!h.notesWait || h.binds != binds) return; // cancelled, or the page shows another verse now
+                h.notesWait = false;
                 if (res == null) {
+                    setInfoOn(h, false, true);
                     say("Couldn’t load the notes");
                     return;
                 }
-                if (h.binds != binds || h.notes != null || bible != b || pager == null
-                        || h.page.getParent() != pager) return; // moved on meanwhile
+                if (h.notes != null || bible != b || pager == null || h.page.getParent() != pager) {
+                    setInfoOn(h, false, false);
+                    return; // moved on meanwhile
+                }
                 openNotes(h, res);
             });
         }).start();

@@ -118,6 +118,7 @@ private struct Card<Content: View>: View {
 
     var body: some View {
         content()
+            .clipShape(RoundedRectangle(cornerRadius: radius, style: .continuous)) // nothing shows outside it while it grows
             .background(RoundedRectangle(cornerRadius: radius, style: .continuous).fill(app.ui.surface))
             .overlay(RoundedRectangle(cornerRadius: radius, style: .continuous).stroke(app.ui.stroke, lineWidth: 1))
     }
@@ -235,9 +236,14 @@ private struct MonthCard: View {
                 }
                 .accessibilityElement(children: .contain)
                 if let p = picked, p >= first, p < first + count {
+                    // The card opens like a drawer first; the day's numbers come in once it has nearly
+                    // finished, and go before it closes.
                     DayDetails(tracker: tracker, day: p)
                         .id(p)
-                        .transition(.asymmetric(insertion: .opacity.combined(with: .offset(y: -8)), removal: .opacity))
+                        .transition(.asymmetric(
+                            insertion: AnyTransition.opacity.combined(with: .offset(y: -6))
+                                .animation(.easeOut(duration: 0.2).delay(0.16)),
+                            removal: AnyTransition.opacity.animation(.easeIn(duration: 0.1))))
                 }
             }
             .padding(.horizontal, 12).padding(.top, 16).padding(.bottom, 12)

@@ -45,27 +45,56 @@ final class Notes {
         passages = Array(repeating: [], count: books)
         foot = Array(repeating: Array(repeating: [:], count: books), count: 2)
         let url = Bundle.main.url(forResource: "notes", withExtension: "txt")
-        let content = url.flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? ""
-        for raw in content.split(whereSeparator: { $0 == "\n" || $0 == "\r\n" }) {
-            if raw.first == "#" { continue }
-            let f = raw.split(separator: "\t", maxSplits: 2, omittingEmptySubsequences: false)
-            guard f.count == 3, f[0].count == 1, !f[2].isEmpty else { continue }
-            let src = f[0], ref = f[1], text = String(f[2])
-            let sp = ref.split(separator: " ")
-            guard sp.count == 2, let b = codes[String(sp[0])] else { continue }
-            let range = sp[1].split(separator: "-")
-            let cv = range[0].split(separator: ":")
-            guard cv.count == 2, let c = Int(cv[0]), let v = Int(cv[1]) else { continue }
-            if src == "W" || src == "B" {
-                foot[src == "W" ? 0 : 1][b][Notes.at(c, v), default: []].append(text)
-            } else if src == "T" && range.count == 1 {
-                study[b][Notes.at(c, v), default: []].append(text)
-            } else if src == "T" && range.count == 2 {
-                let end = range[1].split(separator: ":")
-                let c2 = end.count == 2 ? Int(end[0]) ?? c : c
-                guard let v2 = Int(end.last ?? "") else { continue }
-                let label = "\(c):\(v)–" + (end.count == 2 ? "\(c2):" : "") + "\(v2)"
-                passages[b].append(Passage(from: Notes.at(c, v), to: Notes.at(c2, v2), text: "<b>\(label)</b> " + text))
+        guard let data = url.flatMap({ try? Data(contentsOf: $0, options: .mappedIfSafe) }) else { return }
+        // Works on the file's bytes: splitting 5.8 MB of Swift text by characters took most of a second.
+        data.withUnsafeBytes { (raw: UnsafeRawBufferPointer) in
+            let p = raw.bindMemory(to: UInt8.self)
+            let n = p.count
+            let tab: UInt8 = 9, nl: UInt8 = 10, cr: UInt8 = 13, space: UInt8 = 32, colon: UInt8 = 58, dash: UInt8 = 45
+            /// A number at i (ASCII digits), and where it stops.
+            func number(_ i: Int, _ end: Int) -> (Int, Int)? {
+                var j = i, v = 0
+                while j < end, p[j] >= 48, p[j] <= 57 { v = v * 10 + Int(p[j] - 48); j += 1 }
+                return j > i ? (v, j) : nil
+            }
+            var start = 0
+            while start < n {
+                var end = start
+                while end < n, p[end] != nl { end += 1 }
+                let next = end + 1
+                if end > start, p[end - 1] == cr { end -= 1 }
+                defer { start = next }
+                // "T\tJOH 3:16\ttext" or "T\tJOH 11:1-57\ttext" or "T\tGEN 1:1-2:3\ttext"
+                guard end - start > 4, p[start] != 35 /* # */, p[start + 1] == tab else { continue }
+                let src = p[start]
+                var sp = start + 2
+                while sp < end, p[sp] != space, p[sp] != tab { sp += 1 }
+                guard sp < end, p[sp] == space,
+                      let b = codes[String(decoding: UnsafeBufferPointer(rebasing: p[(start + 2)..<sp]), as: UTF8.self)],
+                      let cn = number(sp + 1, end), cn.1 < end, p[cn.1] == colon,
+                      let vn = number(cn.1 + 1, end), vn.1 < end else { continue }
+                let c = cn.0, v = vn.0
+                var c2 = c, v2 = v, range = false, twoChapters = false, ti = vn.1
+                if p[ti] == dash, let a = number(ti + 1, end), a.1 < end {
+                    range = true
+                    if p[a.1] == colon, let bn = number(a.1 + 1, end) {
+                        c2 = a.0; v2 = bn.0; ti = bn.1; twoChapters = true
+                    } else {
+                        v2 = a.0; ti = a.1
+                    }
+                }
+                guard ti + 1 < end, p[ti] == tab else { continue }
+                let text = String(decoding: UnsafeBufferPointer(rebasing: p[(ti + 1)..<end]), as: UTF8.self)
+                if src == 87 /* W */ || src == 66 /* B */ {
+                    foot[src == 87 ? 0 : 1][b][Notes.at(c, v), default: []].append(text)
+                } else if src == 84 /* T */ {
+                    if !range {
+                        study[b][Notes.at(c, v), default: []].append(text)
+                    } else {
+                        let label = "\(c):\(v)–" + (twoChapters ? "\(c2):" : "") + "\(v2)"
+                        passages[b].append(Passage(from: Notes.at(c, v), to: Notes.at(c2, v2), text: "<b>\(label)</b> " + text))
+                    }
+                }
             }
         }
     }

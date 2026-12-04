@@ -1317,6 +1317,7 @@ function bindPage(pg, pag, idx, part, mode) {
   const parts = pag.parts(idx);
   pg.binds++;
   if (pg.notes) closeNotes(pg, false);
+  if (pg.notesWait) { pg.notesWait = false; setInfoOn(pg, false); }
   pg.idx = idx;
   pg.ref.set(bible.ref(idx).toUpperCase());
   if (pg.intro) { pg.intro.cancel(); pg.intro = null; }
@@ -1459,10 +1460,20 @@ function setInfoOn(pg, on) {
 
 async function toggleNotes(pg) {
   if (pg.notes) { closeNotes(pg, true); return; }
+  if (pg.notesWait) { pg.notesWait = false; setInfoOn(pg, false); return; } // tapped again before they came
+  // The button fills in at once; the notes follow as soon as they're read.
   const binds = pg.binds;
+  pg.notesWait = true;
+  setInfoOn(pg, true);
   let n;
-  try { n = await notes.of(bible, pg.idx); } catch (e) { toast('Couldn’t load the notes'); return; }
-  if (pg.binds !== binds || pg.notes || !feed || !feed.pages().includes(pg)) return; // moved on meanwhile
+  try { n = await notes.of(bible, pg.idx); } catch (e) {
+    if (pg.notesWait && pg.binds === binds) { pg.notesWait = false; setInfoOn(pg, false); }
+    toast('Couldn’t load the notes');
+    return;
+  }
+  if (!pg.notesWait || pg.binds !== binds) return; // cancelled, or the page shows another verse now
+  pg.notesWait = false;
+  if (pg.notes || !feed || !feed.pages().includes(pg)) { setInfoOn(pg, false); return; } // moved on meanwhile
   if (openNotes && openNotes !== pg) closeNotes(openNotes, false);
   const col = pg.col, label = (s) => text(s.toUpperCase(), 12, { color: col.sub, bold: true, ls: .12, mb: 8, cls: 'nlabel' });
   const scroll = el('nscroll', null, { color: col.text });
@@ -2369,7 +2380,10 @@ function pickDay(card, cell, day, label) {
   picked = { card, cell, day, box };
   if (transitionsOn()) {
     const h = box.scrollHeight;
-    box.animate([{ height: '0px', opacity: 0 }, { height: h + 'px', opacity: 1 }], { duration: 260, easing: 'cubic-bezier(.2,0,0,1)' });
+    // Opens like a drawer first; the day's numbers come in once it has nearly finished.
+    box.animate([{ height: '0px' }, { height: h + 'px' }], { duration: 260, easing: 'cubic-bezier(.2,0,0,1)' });
+    inner.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }],
+      { duration: 200, delay: 150, easing: 'ease-out', fill: 'backwards' });
   }
 }
 
@@ -2378,7 +2392,9 @@ function closeDay(p) {
   p.cell.setAttribute('aria-expanded', 'false');
   if (!transitionsOn()) { p.box.remove(); return; }
   const h = p.box.offsetHeight;
-  p.box.animate([{ height: h + 'px', opacity: 1 }, { height: '0px', opacity: 0 }], { duration: 200, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = () => p.box.remove();
+  // The numbers go first, then the drawer closes.
+  p.box.firstChild.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 100, easing: 'ease-in', fill: 'forwards' });
+  p.box.animate([{ height: h + 'px' }, { height: '0px' }], { duration: 200, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = () => p.box.remove();
 }
 
 /** How much of each book you've read. The bars fill as the page opens. */
@@ -2851,6 +2867,8 @@ async function load() {
     const [b] = await Promise.all([loadBible(t), fonts]);
     bible = b;
     restore();
+    // Read the verse notes once the app is up, so the first info tap opens them at once.
+    setTimeout(() => { notes.of(bible, 0).catch(() => {}); }, 1500);
   } catch (e) {
     const p = el('failed');
     p.textContent = 'Couldn’t load the Bible text. Check your connection.';
