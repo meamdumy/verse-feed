@@ -1,10 +1,17 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- Themed icon: one colour, so the clip is fainter than the page and the lines are cut out of it. -->
+<!-- Themed icon: one colour. Cards behind show only where they peek out, lines and dots are cut out. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.7"
-        android:pathData="M45,27h18a4,4 0 0 1 4,4v4h-26v-4a4,4 0 0 1 4,-4z" />
-    <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
-        android:pathData="M40,35h28a5,5 0 0 1 5,5v36a5,5 0 0 1 -5,5h-28a5,5 0 0 1 -5,-5v-36a5,5 0 0 1 5,-5z M43.5,47h21a1.5,1.5 0 0 1 0,3h-21a1.5,1.5 0 0 1 0,-3z M43.5,54h21a1.5,1.5 0 0 1 0,3h-21a1.5,1.5 0 0 1 0,-3z M43.5,61h21a1.5,1.5 0 0 1 0,3h-21a1.5,1.5 0 0 1 0,-3z M43.5,68h12a1.5,1.5 0 0 1 0,3h-12a1.5,1.5 0 0 1 0,-3z" />
+    <!-- The artwork is drawn on a 1024 square that fills the 72dp visible area. -->
+    <group android:translateX="18" android:translateY="18" android:scaleX="0.0703125" android:scaleY="0.0703125">
+        <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.35"
+            android:pathData="M421.4,62.8h184.2a46.4,46.4 0 0 1 46.4,46.4v-1.3h-277v1.3a46.4,46.4 0 0 1 46.4,-46.4zM380,916.4h276v-2.2a46.4,46.4 0 0 1 -46.4,46.4h-183.2a46.4,46.4 0 0 1 -46.4,-46.4z" />
+        <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.6"
+            android:pathData="M365.5,117.9h292a47.5,47.5 0 0 1 47.5,47.5v11.3h-387v-11.3a47.5,47.5 0 0 1 47.5,-47.5zM325,847.1h386v11.8a47.5,47.5 0 0 1 -47.5,47.5h-291a47.5,47.5 0 0 1 -47.5,-47.5z" />
+        <path android:fillColor="#FFFFFFFF" android:fillAlpha="1" android:fillType="evenOdd"
+            android:pathData="M309.7,186.7h404.6a47.7,47.7 0 0 1 47.7,47.7v555a47.7,47.7 0 0 1 -47.7,47.7h-404.6a47.7,47.7 0 0 1 -47.7,-47.7v-555a47.7,47.7 0 0 1 47.7,-47.7zM353.65,284.5h316.7a27.25,27.25 0 0 1 27.25,27.25v0a27.25,27.25 0 0 1 -27.25,27.25h-316.7a27.25,27.25 0 0 1 -27.25,-27.25v0a27.25,27.25 0 0 1 27.25,-27.25zM353.65,394.5h316.7a27.25,27.25 0 0 1 27.25,27.25v0a27.25,27.25 0 0 1 -27.25,27.25h-316.7a27.25,27.25 0 0 1 -27.25,-27.25v0a27.25,27.25 0 0 1 27.25,-27.25zM353.65,504.5h316.7a27.25,27.25 0 0 1 27.25,27.25v0a27.25,27.25 0 0 1 -27.25,27.25h-316.7a27.25,27.25 0 0 1 -27.25,-27.25v0a27.25,27.25 0 0 1 27.25,-27.25zM353.65,614.5h316.7a27.25,27.25 0 0 1 27.25,27.25v0a27.25,27.25 0 0 1 -27.25,27.25h-316.7a27.25,27.25 0 0 1 -27.25,-27.25v0a27.25,27.25 0 0 1 27.25,-27.25zM309.7,725.2h404.6a47.7,47.7 0 0 1 47.7,47.7v16.5a47.7,47.7 0 0 1 -47.7,47.7h-404.6a47.7,47.7 0 0 1 -47.7,-47.7v-16.5a47.7,47.7 0 0 1 47.7,-47.7z" />
+        <path android:fillColor="#FFFFFFFF" android:fillAlpha="0.5" android:fillType="evenOdd"
+            android:pathData="M309.7,730.2h404.6a47.7,47.7 0 0 1 47.7,47.7v11.5a47.7,47.7 0 0 1 -47.7,47.7h-404.6a47.7,47.7 0 0 1 -47.7,-47.7v-11.5a47.7,47.7 0 0 1 47.7,-47.7zM323,781.8a25.5,25.5 0 1 0 51,0a25.5,25.5 0 1 0 -51,0zM436,781.8a25.5,25.5 0 1 0 51,0a25.5,25.5 0 1 0 -51,0zM548,781.8a25.5,25.5 0 1 0 51,0a25.5,25.5 0 1 0 -51,0zM661,781.8a25.5,25.5 0 1 0 51,0a25.5,25.5 0 1 0 -51,0z" />
+    </group>
 </vector>

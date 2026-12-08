@@ -1,11 +1,31 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- Stacked verse cards; the background colour is ic_bg. -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="108dp" android:height="108dp"
     android:viewportWidth="108" android:viewportHeight="108">
-    <path android:fillColor="#FFA5B4FC"
-        android:pathData="M45,27h18a4,4 0 0 1 4,4v32a4,4 0 0 1 -4,4h-18a4,4 0 0 1 -4,-4v-32a4,4 0 0 1 4,-4z" />
-    <path android:fillColor="#FFFFFFFF"
-        android:pathData="M40,35h28a5,5 0 0 1 5,5v36a5,5 0 0 1 -5,5h-28a5,5 0 0 1 -5,-5v-36a5,5 0 0 1 5,-5z" />
-    <path android:fillColor="#FF3730A3"
-        android:pathData="M43.5,47h21a1.5,1.5 0 0 1 0,3h-21a1.5,1.5 0 0 1 0,-3z M43.5,54h21a1.5,1.5 0 0 1 0,3h-21a1.5,1.5 0 0 1 0,-3z M43.5,61h21a1.5,1.5 0 0 1 0,3h-21a1.5,1.5 0 0 1 0,-3z M43.5,68h12a1.5,1.5 0 0 1 0,3h-12a1.5,1.5 0 0 1 0,-3z" />
+    <!-- The artwork is drawn on a 1024 square that fills the 72dp visible area. -->
+    <group android:translateX="18" android:translateY="18" android:scaleX="0.0703125" android:scaleY="0.0703125">
+        <path android:fillColor="#907DA4"
+            android:strokeColor="#130027" android:strokeWidth="2.9"
+            android:pathData="M421.4,62.8h184.2a46.4,46.4 0 0 1 46.4,46.4v265.6a46.4,46.4 0 0 1 -46.4,46.4h-184.2a46.4,46.4 0 0 1 -46.4,-46.4v-265.6a46.4,46.4 0 0 1 46.4,-46.4z" />
+        <path android:fillColor="#907DA4"
+            android:strokeColor="#130027" android:strokeWidth="2.9"
+            android:pathData="M426.4,602.2h183.2a46.4,46.4 0 0 1 46.4,46.4v265.6a46.4,46.4 0 0 1 -46.4,46.4h-183.2a46.4,46.4 0 0 1 -46.4,-46.4v-265.6a46.4,46.4 0 0 1 46.4,-46.4z" />
+        <path android:fillColor="#D6CCD7"
+            android:strokeColor="#06000B" android:strokeWidth="2.9"
+            android:pathData="M365.5,117.9h292a47.5,47.5 0 0 1 47.5,47.5v406.2a47.5,47.5 0 0 1 -47.5,47.5h-292a47.5,47.5 0 0 1 -47.5,-47.5v-406.2a47.5,47.5 0 0 1 47.5,-47.5z" />
+        <path android:fillColor="#D6CCD7"
+            android:strokeColor="#06000B" android:strokeWidth="2.9"
+            android:pathData="M372.5,405.4h291a47.5,47.5 0 0 1 47.5,47.5v406a47.5,47.5 0 0 1 -47.5,47.5h-291a47.5,47.5 0 0 1 -47.5,-47.5v-406a47.5,47.5 0 0 1 47.5,-47.5z" />
+        <path android:fillColor="#FFFFFF"
+            android:strokeColor="#000000" android:strokeWidth="2.9"
+            android:pathData="M309.7,186.7h404.6a47.7,47.7 0 0 1 47.7,47.7v555a47.7,47.7 0 0 1 -47.7,47.7h-404.6a47.7,47.7 0 0 1 -47.7,-47.7v-555a47.7,47.7 0 0 1 47.7,-47.7z" />
+        <path android:fillColor="#C8D1D9"
+            android:pathData="M353.65,284.5h316.7a27.25,27.25 0 0 1 27.25,27.25v0a27.25,27.25 0 0 1 -27.25,27.25h-316.7a27.25,27.25 0 0 1 -27.25,-27.25v0a27.25,27.25 0 0 1 27.25,-27.25zM353.65,394.5h316.7a27.25,27.25 0 0 1 27.25,27.25v0a27.25,27.25 0 0 1 -27.25,27.25h-316.7a27.25,27.25 0 0 1 -27.25,-27.25v0a27.25,27.25 0 0 1 27.25,-27.25zM353.65,504.5h316.7a27.25,27.25 0 0 1 27.25,27.25v0a27.25,27.25 0 0 1 -27.25,27.25h-316.7a27.25,27.25 0 0 1 -27.25,-27.25v0a27.25,27.25 0 0 1 27.25,-27.25zM353.65,614.5h316.7a27.25,27.25 0 0 1 27.25,27.25v0a27.25,27.25 0 0 1 -27.25,27.25h-316.7a27.25,27.25 0 0 1 -27.25,-27.25v0a27.25,27.25 0 0 1 27.25,-27.25z" />
+        <path android:fillColor="#C8D1D9"
+            android:strokeColor="#000000" android:strokeWidth="2"
+            android:pathData="M309.7,725.2h404.6a47.7,47.7 0 0 1 47.7,47.7v16.5a47.7,47.7 0 0 1 -47.7,47.7h-404.6a47.7,47.7 0 0 1 -47.7,-47.7v-16.5a47.7,47.7 0 0 1 47.7,-47.7z" />
+        <path android:fillColor="#9D5FCE"
+            android:pathData="M323,781.8a25.5,25.5 0 1 0 51,0a25.5,25.5 0 1 0 -51,0zM436,781.8a25.5,25.5 0 1 0 51,0a25.5,25.5 0 1 0 -51,0zM548,781.8a25.5,25.5 0 1 0 51,0a25.5,25.5 0 1 0 -51,0zM661,781.8a25.5,25.5 0 1 0 51,0a25.5,25.5 0 1 0 -51,0z" />
+    </group>
 </vector>
