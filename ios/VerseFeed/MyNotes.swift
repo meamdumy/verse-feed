@@ -147,7 +147,13 @@ struct NoteOverlay: View {
                 }
                 .padding(16)
                 .frame(width: width)
-                .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet))
+                // A touch of frosted glass, like the tab bar: the screen behind shows through, blurred.
+                .background(
+                    ZStack {
+                        RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.ultraThinMaterial)
+                        RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet.opacity(0.74))
+                    }
+                    .environment(\.colorScheme, app.theme.isLight ? .light : .dark))
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(c.stroke, lineWidth: 1))
                 .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
                 .accessibilityElement(children: .contain)

@@ -2537,18 +2537,23 @@ function duration(s) {
 /** A day on the calendar: what you read that day and how long you spent in the app. Again: closes. */
 function pickDay(card, cell, day, label) {
   const old = picked;
+  if (old && old.card === card && old.day !== day) {
+    // Another day in the same month: the open details stay put and only their numbers change. (Closing
+    // one drawer while opening another in the same card would stack both for a moment.)
+    old.cell.classList.remove('picked');
+    old.cell.setAttribute('aria-expanded', 'false');
+    cell.classList.add('picked');
+    cell.setAttribute('aria-expanded', 'true');
+    Object.assign(old, { cell, day });
+    swapDay(old.box, day, label);
+    return;
+  }
   if (old) closeDay(old);
   picked = null;
   if (old && old.day === day) return;
-  const [v, s, all] = dayLog.get(day);
-  const tile = (value, sub) => el('stat tall dtile', [text(value, 20, { color: C.text, bold: true, center: true }), text(sub, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
-  const inner = el('', [text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8 }),
-    el('row', [tile(v.toLocaleString(), v === 1 ? 'verse read' : 'verses read'), tile(percent(all, bible.count), 'through the Bible'),
-      tile(duration(s), 'in the app')], { gap: '8px' })],
-  { paddingTop: '12px' });
-  const box = el('daybox', [inner]);
+  const box = el('daybox', [dayInner(day, label)]);
   box.setAttribute('role', 'region');
-  box.setAttribute('aria-label', label + ': ' + v + ' verses read, ' + percent(all, bible.count) + ' through the Bible, ' + duration(s) + ' in the app');
+  dayLabel(box, day, label);
   card.appendChild(box);
   cell.classList.add('picked');
   cell.setAttribute('aria-expanded', 'true');
@@ -2557,9 +2562,49 @@ function pickDay(card, cell, day, label) {
     const h = box.scrollHeight;
     // Opens like a drawer first; the day's numbers come in once it has nearly finished.
     box.animate([{ height: '0px' }, { height: h + 'px' }], { duration: 260, easing: 'cubic-bezier(.2,0,0,1)' });
-    inner.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }],
+    box.firstChild.animate([{ opacity: 0, transform: 'translateY(-6px)' }, { opacity: 1, transform: 'none' }],
       { duration: 200, delay: 150, easing: 'ease-out', fill: 'backwards' });
   }
+}
+
+/** A day's details: its date, then what you read and how long you were in the app. */
+function dayInner(day, label) {
+  const [v, s, all] = dayLog.get(day);
+  // Long values ("Under 1 min") get a smaller size so they fit on one line.
+  const tile = (value, sub) => el('stat tall dtile', [text(value, value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true }), text(sub, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
+  return el('', [text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8 }),
+    el('row', [tile(v.toLocaleString(), v === 1 ? 'verse read' : 'verses read'), tile(percent(all, bible.count), 'through the Bible'),
+      tile(duration(s), 'in the app')], { gap: '8px' })],
+  { paddingTop: '12px' });
+}
+
+function dayLabel(box, day, label) {
+  const [v, s, all] = dayLog.get(day);
+  box.setAttribute('aria-label', label + ': ' + v + ' verses read, ' + percent(all, bible.count) + ' through the Bible, ' + duration(s) + ' in the app');
+}
+
+/**
+ * New day in open details: the old numbers fade out (100 ms), then the new ones fade in (200 ms). The
+ * drawer keeps its height, easing to the new one only if it differs.
+ */
+function swapDay(box, day, label) {
+  box.getAnimations().forEach((a) => a.finish());
+  dayLabel(box, day, label);
+  const next = dayInner(day, label);
+  if (!transitionsOn()) { box.replaceChildren(next); return; }
+  const prev = box.firstChild;
+  const from = getComputedStyle(prev).opacity; // a quick second tap catches it mid-fade
+  prev.getAnimations().forEach((a) => a.cancel());
+  const out = prev.animate([{ opacity: from }, { opacity: 0 }], { duration: 100, easing: 'ease-in', fill: 'forwards' });
+  box.swap = out;
+  out.onfinish = () => {
+    if (box.swap !== out || !box.isConnected) return;
+    const h0 = box.offsetHeight;
+    box.replaceChildren(next);
+    const h1 = box.offsetHeight;
+    if (h1 !== h0) box.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: 200, easing: 'cubic-bezier(.2,0,0,1)' });
+    next.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
+  };
 }
 
 function closeDay(p) {
@@ -2756,19 +2801,171 @@ function algorithmChanged() {
   if (algorithmStatus) algorithmStatus.set(algorithmState());
 }
 
-/** "Clear algorithm" and "Clear progress": asks once more, then clears. The saved verses stay. */
+/**
+ * "Clear algorithm" and "Clear progress". So nothing is cleared by accident: tap it, slide the knob all
+ * the way right, then all the way back. Let go early and the knob goes back to where that slide began;
+ * leave it alone for 5 seconds and it's a plain button again. From the keyboard (or a screen reader),
+ * a second press clears. The saved verses stay.
+ */
 function clearButton(label, clear) {
-  const t = text(label, 14, { bold: true, center: true });
-  let sure = false, timer = 0;
-  const say = (s) => { t.set(s); b.setAttribute('aria-label', s); };
-  const b = tap(el('clear', [t]), label, () => {
-    bump(b);
+  const IDLE = 0, RIGHT = 1, BACK = 2, DONE = 3, INSET = 4;
+  const words = el('cwords'), trail = el('ctrail'), warm = el('cwarm');
+  const knob = el('cknob', [warm]);
+  knob.insertAdjacentHTML('beforeend', '<svg viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M10 7l5 5-5 5"/></svg>');
+  const b = el('clear slide tap', [trail, words, knob]);
+  b.setAttribute('role', 'button');
+  b.tabIndex = 0;
+  let state = IDLE, p = 0, k = 0, flip = 0, timer = 0, after = 0, drag = null, shown = null;
+  const runs = {};
+  const draw = () => {
+    const w = b.clientWidth, s = b.clientHeight - 2 * INSET, travel = w - 2 * INSET - s, x = INSET + p * travel;
+    knob.style.transform = `translateX(${x}px) scale(${k})`;
+    knob.style.opacity = Math.min(1, k * 2);
+    warm.style.opacity = flip * .6;
+    knob.lastChild.style.transform = `rotate(${180 * flip}deg)`;
+    trail.style.width = Math.max(0, x + s - INSET) + 'px';
+    trail.style.opacity = Math.min(1, k);
+    // Warmer once the knob is on its way back to clear.
+    const mix = (a, c) => Math.round(a + (c - a) * flip);
+    trail.style.background = `rgba(${mix(124, 229)}, ${mix(58, 72)}, ${mix(237, 77)}, .25)`;
+    const room = (s + INSET) * Math.min(1, k);
+    words.style.transform = `translateX(${room / 2 * (1 - 2 * p)}px)`;
+    words.style.opacity = k > .001 ? 1 - .55 * (state === BACK ? 1 - p : p) : 1;
+  };
+  /** Moves one of the knob's values to `to` over ms, redrawing each frame. */
+  const tween = (key, to, ms, ease) => {
+    if (runs[key]) cancelAnimationFrame(runs[key]);
+    runs[key] = 0;
+    const get = () => (key === 'p' ? p : key === 'k' ? k : flip);
+    const put = (v) => { if (key === 'p') p = v; else if (key === 'k') k = v; else flip = v; };
+    const from = get();
+    if (!transitionsOn() || from === to) { put(to); draw(); return; }
+    const t0 = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / ms);
+      put(from + (to - from) * ease(t));
+      draw();
+      runs[key] = t < 1 ? requestAnimationFrame(step) : 0;
+    };
+    runs[key] = requestAnimationFrame(step);
+  };
+  /** New words: the old ones fade out as the new ones fade in. */
+  const say = (t) => {
+    b.setAttribute('aria-label', t);
+    if (shown && shown.textContent === t) return;
+    const old = shown;
+    shown = document.createElement('span');
+    shown.textContent = t;
+    words.appendChild(shown);
+    if (old) {
+      if (transitionsOn()) {
+        old.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 160, fill: 'forwards' }).onfinish = () => old.remove();
+        shown.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180 });
+      } else old.remove();
+    }
+  };
+  const buzz = (ms) => { if (navigator.vibrate) { try { navigator.vibrate(ms); } catch (e) { /* not allowed here */ } } };
+  const wait = () => { clearTimeout(timer); timer = setTimeout(() => { if (state === RIGHT || state === BACK) toIdle(); }, 5000); };
+  const arm = () => {
+    clearTimeout(after);
+    state = RIGHT;
+    b.classList.add('armed');
+    p = 0; flip = 0;
+    say('Slide right  →');
+    tween('k', 1, 300, overshoot(1.6));
+    wait();
+  };
+  const done = () => {
     clearTimeout(timer);
-    if (sure) { clear(); say('Cleared  ✓'); }
-    else say('Tap again to clear');
-    sure = !sure;
-    timer = setTimeout(() => { sure = false; say(label); }, 3000);
+    state = DONE;
+    b.classList.remove('armed');
+    clear();
+    buzz(15);
+    say('Cleared  ✓');
+    tween('k', 0, 200, decel(1));
+    after = setTimeout(toIdle, 1800);
+  };
+  const toIdle = () => {
+    state = IDLE;
+    b.classList.remove('armed');
+    say(label);
+    tween('k', 0, 200, decel(1));
+    tween('p', 0, 240, decel(1));
+  };
+  /** A tap on the armed slider: the knob hops right a little and back, to show it slides. */
+  const nudge = () => {
+    if (!transitionsOn()) return;
+    if (runs.p) cancelAnimationFrame(runs.p);
+    const t0 = performance.now();
+    const step = (now) => {
+      const t = Math.min(1, (now - t0) / 420);
+      p = .14 * Math.sin(Math.PI * t) * (1 - t * .3);
+      draw();
+      runs.p = t < 1 ? requestAnimationFrame(step) : 0;
+    };
+    runs.p = requestAnimationFrame(step);
+  };
+  const press = () => {
+    if (state === IDLE || state === DONE) { bump(b); arm(); } else done();
+  };
+  b.addEventListener('pointerdown', (ev) => {
+    if (ev.button > 0) return;
+    if (state === RIGHT || state === BACK) {
+      if (runs.p) { cancelAnimationFrame(runs.p); runs.p = 0; }
+      clearTimeout(timer);
+      b.setPointerCapture(ev.pointerId);
+      drag = { id: ev.pointerId, x: ev.clientX, p, moving: false, armed: true };
+    } else {
+      ripple(b, ev);
+      drag = { id: ev.pointerId, x: ev.clientX, y: ev.clientY, armed: false };
+    }
   });
+  b.addEventListener('pointermove', (ev) => {
+    const d = drag;
+    if (!d || d.id !== ev.pointerId || !d.armed) return;
+    const dx = ev.clientX - d.x;
+    if (!d.moving) {
+      if (Math.abs(dx) < 6) return;
+      d.moving = true; // from here the knob follows the finger exactly
+    }
+    const travel = b.clientWidth - 2 * INSET - (b.clientHeight - 2 * INSET);
+    p = Math.max(0, Math.min(1, d.p + dx / Math.max(1, travel)));
+    if (state === RIGHT && p >= 1) {
+      state = BACK;
+      buzz(8);
+      say('←  Slide back to clear');
+      tween('f', 1, 220, decel(1.5));
+    } else if (state === BACK && p <= 0) {
+      drag = null;
+      done();
+      return;
+    }
+    draw();
+  });
+  const up = (ev) => {
+    const d = drag;
+    if (!d || d.id !== ev.pointerId) return;
+    drag = null;
+    busyUntil = performance.now() + 350; // the click that follows isn't a press
+    if (!d.armed) {
+      const r = b.getBoundingClientRect();
+      if (ev.type === 'pointerup' && Math.hypot(ev.clientX - d.x, ev.clientY - d.y) <= 12
+        && ev.clientX >= r.left && ev.clientX <= r.right && ev.clientY >= r.top && ev.clientY <= r.bottom) press();
+      return;
+    }
+    if (state === RIGHT) { if (d.moving) tween('p', 0, 160 + 160 * p, overshoot(.8)); else nudge(); }
+    else if (state === BACK) tween('p', 1, 160 + 160 * (1 - p), overshoot(.8));
+    if (state === RIGHT || state === BACK) wait();
+  };
+  b.addEventListener('pointerup', up);
+  b.addEventListener('pointercancel', up);
+  // Keyboard and screen readers: a press arms it, the next one clears. Clicks from a finger or a mouse
+  // are handled above.
+  b.addEventListener('click', (ev) => { if (ev.detail === 0 && !busy()) press(); });
+  b.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter' || ev.key === ' ') { ev.preventDefault(); press(); }
+  });
+  say(label);
   return b;
 }
 

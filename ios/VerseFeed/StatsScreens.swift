@@ -238,12 +238,21 @@ private struct MonthCard: View {
                 if let p = picked, p >= first, p < first + count {
                     // The card opens like a drawer first; the day's numbers come in once it has nearly
                     // finished, and go before it closes.
-                    DayDetails(tracker: tracker, day: p)
-                        .id(p)
-                        .transition(.asymmetric(
-                            insertion: AnyTransition.opacity.combined(with: .offset(y: -6))
-                                .animation(.easeOut(duration: 0.2).delay(0.16)),
-                            removal: AnyTransition.opacity.animation(.easeIn(duration: 0.1))))
+                    // Another day in the same month swaps only the numbers, in place: the old ones and the
+                    // new ones share one spot (a ZStack), so the card never holds both stacked.
+                    ZStack(alignment: .topLeading) {
+                        DayDetails(tracker: tracker, day: p)
+                            .id(p)
+                            .transition(.asymmetric(
+                                insertion: AnyTransition.opacity.combined(with: .offset(y: -4))
+                                    .animation(.easeOut(duration: 0.2).delay(0.1)),
+                                removal: AnyTransition.opacity.animation(.easeIn(duration: 0.1))))
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .transition(.asymmetric(
+                        insertion: AnyTransition.opacity.combined(with: .offset(y: -6))
+                            .animation(.easeOut(duration: 0.2).delay(0.16)),
+                        removal: AnyTransition.opacity.animation(.easeIn(duration: 0.1))))
                 }
             }
             .padding(.horizontal, 12).padding(.top, 16).padding(.bottom, 12)

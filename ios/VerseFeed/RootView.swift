@@ -249,43 +249,148 @@ struct SettingsOverlay: View {
     }
 }
 
-/// "Clear algorithm" and "Clear progress": asks once more, then clears. The saved verses stay.
+/// "Clear algorithm" and "Clear progress". So nothing is cleared by accident: tap it, slide the knob all
+/// the way right, then all the way back. Let go early and the knob goes back to where that slide began;
+/// leave it alone for 5 seconds and it's a plain button again. With VoiceOver, a second activation
+/// clears. The saved verses stay.
 struct ClearButton: View {
     @EnvironmentObject var app: AppState
     let label: String
     let clear: () -> Void
+
+    private enum Phase { case idle, right, back, done }
+    @State private var phase = Phase.idle
     @State private var title: String?
-    @State private var sure = false
-    @State private var taps = 0
+    @State private var p: CGFloat = 0 // where the knob is: 0 left, 1 right
+    @State private var knob: CGFloat = 0 // how much of the knob shows
+    @State private var from: CGFloat? // where the knob was when this slide began
+    @State private var width: CGFloat = 300
+    @State private var waits = 0
+    private static let warn = Color(red: 0xE5 / 255, green: 0x48 / 255, blue: 0x4D / 255)
+    private let inset: CGFloat = 4, height: CGFloat = 46
+    private var armed: Bool { phase == .right || phase == .back }
+    private var calm: Bool { UIAccessibility.isReduceMotionEnabled }
+    private var travel: CGFloat { max(1, width - 2 * inset - (height - 2 * inset)) }
 
     var body: some View {
-        Button {
-            taps += 1
-            let tap = taps
-            if sure {
-                clear()
-                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                title = "Cleared  \u{2713}"
-            } else {
-                title = "Tap again to clear"
-            }
-            sure.toggle()
-            DispatchQueue.main.asyncAfter(deadline: .now() + 3) {
-                guard tap == taps else { return }
-                sure = false
-                title = nil
-            }
-        } label: {
+        let s = height - 2 * inset, x = inset + p * travel
+        let back = phase == .back
+        let room = (s + inset) * min(1, knob)
+        ZStack(alignment: .leading) {
+            RoundedRectangle(cornerRadius: 15, style: .continuous).fill(app.ui.track)
+            // The trail behind the knob, warmer once it's on its way back to clear.
+            Capsule()
+                .fill((back ? ClearButton.warn : Accent.b).opacity(0.25))
+                .frame(width: max(0, x + s - inset), height: s)
+                .offset(x: inset)
+                .opacity(min(1, knob))
             Text(title ?? label)
                 .font(.system(size: 14, weight: .bold))
                 .foregroundStyle(app.ui.text)
+                .lineLimit(1)
                 .frame(maxWidth: .infinity)
-                .padding(.vertical, 13)
-                .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(app.ui.track))
-                .contentShape(Rectangle())
-                .transaction { $0.animation = nil }
+                .id(title ?? label)
+                .transition(.opacity)
+                .opacity(knob > 0.001 ? 1 - 0.55 * (back ? 1 - p : p) : 1)
+                .offset(x: room / 2 * (1 - 2 * p))
+            Circle()
+                .fill(LinearGradient(colors: [Accent.a, back ? ClearButton.warn.opacity(0.9) : Accent.b],
+                                     startPoint: .topLeading, endPoint: .bottomTrailing))
+                .overlay(
+                    Image(systemName: "chevron.right")
+                        .font(.system(size: 15, weight: .heavy))
+                        .foregroundStyle(.white)
+                        .rotationEffect(.degrees(back ? 180 : 0)))
+                .frame(width: s, height: s)
+                .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
+                .scaleEffect(knob)
+                .opacity(min(1, knob * 2))
+                .offset(x: x)
         }
-        .buttonStyle(BounceStyle())
+        .frame(height: height)
+        .background(GeometryReader { g in
+            Color.clear
+                .onAppear { width = g.size.width }
+                .onChange(of: g.size.width) { _, w in width = w }
+        })
+        .contentShape(Rectangle())
+        .onTapGesture { armed ? nudge() : press() }
+        .gesture(DragGesture(minimumDistance: 6)
+            .onChanged { v in
+                guard armed else { return }
+                waits += 1 // not left alone
+                let start = from ?? p
+                from = start
+                p = min(1, max(0, start + v.translation.width / travel))
+                if phase == .right && p >= 1 {
+                    UIImpactFeedbackGenerator(style: .light).impactOccurred()
+                    withAnimation(calm ? nil : .easeOut(duration: 0.22)) { phase = .back }
+                    say("\u{2190}  Slide back to clear")
+                } else if phase == .back && p <= 0 {
+                    done()
+                }
+            }
+            .onEnded { _ in
+                from = nil
+                guard armed else { return }
+                withAnimation(calm ? nil : .spring(response: 0.3, dampingFraction: 0.72)) { p = phase == .back ? 1 : 0 }
+                wait()
+            }, including: armed ? .all : .subviews)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel(title ?? label)
+        .accessibilityAddTraits(.isButton)
+        .accessibilityAction { armed ? done() : press() }
+    }
+
+    /// Tapped: the knob pops in on the left and the button says what to do.
+    private func press() {
+        phase = .right
+        p = 0
+        say(UIAccessibility.isVoiceOverRunning ? "Tap again to clear" : "Slide right  \u{2192}")
+        withAnimation(calm ? nil : .spring(response: 0.3, dampingFraction: 0.6)) { knob = 1 }
+        wait()
+    }
+
+    private func done() {
+        phase = .done
+        clear()
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        say("Cleared  \u{2713}")
+        withAnimation(calm ? nil : .easeOut(duration: 0.2)) { knob = 0 }
+        waits += 1
+        let w = waits
+        DispatchQueue.main.asyncAfter(deadline: .now() + 1.8) { if w == waits { toIdle() } }
+    }
+
+    private func toIdle() {
+        phase = .idle
+        say(nil)
+        withAnimation(calm ? nil : .easeOut(duration: 0.22)) { knob = 0; p = 0 }
+    }
+
+    /// Back to a plain button after 5 seconds left alone.
+    private func wait() {
+        waits += 1
+        let w = waits
+        DispatchQueue.main.asyncAfter(deadline: .now() + 5) { if w == waits && armed { toIdle() } }
+    }
+
+    /// A tap on the armed slider: the knob hops right a little and back, to show it slides.
+    private func nudge() {
+        wait()
+        guard !calm, phase == .right else { return }
+        withAnimation(.easeOut(duration: 0.16)) { p = 0.14 }
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.16) {
+            if phase == .right && from == nil {
+                withAnimation(.spring(response: 0.3, dampingFraction: 0.6)) { p = 0 }
+            }
+        }
+    }
+
+    /// New words: the old ones fade out as the new ones fade in.
+    private func say(_ s: String?) {
+        withAnimation(calm ? nil : .easeInOut(duration: 0.18)) { title = s }
+        if let s { UIAccessibility.post(notification: .announcement, argument: s) }
     }
 }
 

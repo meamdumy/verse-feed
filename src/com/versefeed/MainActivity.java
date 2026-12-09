@@ -1858,10 +1858,10 @@ public final class MainActivity extends Activity {
         panel.addView(scrim, match());
 
         LinearLayout card = vertical();
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color(R.color.sheet));
-        bg.setCornerRadius(dp(24));
-        bg.setStroke(Math.max(1, dp(1) / 2 + 1), color(R.color.stroke));
+        // A touch of frosted glass, like the bar: the screen behind shows through, blurred.
+        NoteGlass bg = new NoteGlass(card, color(R.color.sheet), isNight() ? 0.7f : 0.74f, 0x66000000,
+                color(R.color.stroke), dp(24), Math.max(1, dp(1) / 2 + 1));
+        bg.capture(getWindow(), decor.getWidth(), decor.getHeight());
         card.setBackground(bg);
         card.setElevation(dp(18));
         card.setPadding(dp(16), dp(16), dp(16), dp(16));
@@ -2941,33 +2941,10 @@ public final class MainActivity extends Activity {
         if (algorithmStatus != null) algorithmStatus.setText(algorithmState());
     }
 
-    /** "Clear algorithm" and "Clear progress": asks once more, then clears. The saved verses stay. */
+    /** "Clear algorithm" and "Clear progress": tap, slide right, then slide back to clear. The saved verses stay. */
     private View clearButton(final String label, final Runnable clear) {
-        final TextView b = text(label, 14, color(R.color.text));
-        b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setGravity(Gravity.CENTER);
-        b.setPadding(dp(4), dp(13), dp(4), dp(13));
-        b.setBackground(ripple(color(R.color.track), dp(15), false));
-        final boolean[] sure = {false};
-        final Runnable reset = () -> {
-            sure[0] = false;
-            b.setText(label);
-        };
-        b.setOnClickListener(v -> {
-            bump(v);
-            v.removeCallbacks(reset);
-            if (sure[0]) {
-                clear.run();
-                v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
-                sure[0] = false;
-                b.setText("Cleared  ✓");
-            } else {
-                sure[0] = true;
-                b.setText("Tap again to clear");
-            }
-            v.postDelayed(reset, 3000);
-        });
-        return b;
+        return new ClearSlider(this, label, clear, color(R.color.track), color(R.color.text),
+                color(R.color.accent_a), color(R.color.accent_b));
     }
 
     private String progressState() {
@@ -3126,6 +3103,14 @@ public final class MainActivity extends Activity {
     /** A day on the calendar: what you read that day and how long you spent in the app. Again: closes. */
     private void pickDay(MonthView month, int day) {
         boolean same = pickedMonth != null && pickedDay == day;
+        if (!same && pickedMonth == month && pickedBox != null) {
+            // Another day in the same month: the open details stay put and only their numbers change.
+            // (Closing one drawer while opening another in the same card would stack both for a moment.)
+            month.setPicked(day);
+            pickedDay = day;
+            swapDay((LinearLayout) pickedBox, day);
+            return;
+        }
         if (pickedMonth != null) {
             pickedMonth.setPicked(-1);
             collapse(pickedBox);
@@ -3134,10 +3119,22 @@ public final class MainActivity extends Activity {
         pickedBox = null;
         pickedDay = -1;
         if (same) return;
-        int[] o = progress.day(day);
-        String label = LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()));
         LinearLayout box = vertical();
         box.setPadding(0, dp(12), 0, 0);
+        fillDay(box, day);
+        ((ViewGroup) month.getParent()).addView(box, matchWrap(0, 0));
+        month.setPicked(day);
+        pickedMonth = month;
+        pickedBox = box;
+        pickedDay = day;
+        expand(box);
+    }
+
+    /** A day's details: its date, then what you read and how long you were in the app. */
+    private void fillDay(LinearLayout box, int day) {
+        box.removeAllViews();
+        int[] o = progress.day(day);
+        String label = LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()));
         TextView t = text(label, 13, color(R.color.subtext));
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setPadding(dp(4), 0, dp(4), 0);
@@ -3153,7 +3150,8 @@ public final class MainActivity extends Activity {
             bg.setColor(color(R.color.track));
             bg.setCornerRadius(dp(16));
             tile.setBackground(bg);
-            TextView v = text(tiles[i][0], 20, color(R.color.text));
+            // Long values ("Under 1 min", "1 hr 20 min") get a smaller size so they fit on one line.
+            TextView v = text(tiles[i][0], tiles[i][0].length() > 7 ? 16 : 20, color(R.color.text));
             v.setTypeface(Typeface.DEFAULT_BOLD);
             v.setGravity(Gravity.CENTER);
             v.setMaxLines(1);
@@ -3169,12 +3167,60 @@ public final class MainActivity extends Activity {
         box.addView(row, matchWrap(0, 0));
         box.setContentDescription(label + ": " + o[0] + " verses read, " + Progress.percent(o[2], bible.count)
                 + " through the Bible, " + Progress.duration(o[1]) + " in the app");
-        ((ViewGroup) month.getParent()).addView(box, matchWrap(0, 0));
-        month.setPicked(day);
-        pickedMonth = month;
-        pickedBox = box;
-        pickedDay = day;
-        expand(box);
+    }
+
+    /**
+     * New day in open details: the old numbers fade out (100 ms), then the new ones fade in (200 ms). The
+     * drawer keeps its height, easing to the new one only if it differs.
+     */
+    private void swapDay(final LinearLayout box, final int day) {
+        endDrawer(box);
+        if (!transitionsOn()) {
+            fillDay(box, day);
+            return;
+        }
+        final int h0 = box.getHeight();
+        final int[] h1 = {h0};
+        final boolean[] swapped = {false};
+        final DecelerateInterpolator ease = new DecelerateInterpolator(2f), fade = new DecelerateInterpolator(1.5f);
+        ValueAnimator a = ValueAnimator.ofFloat(0f, 300f);
+        a.setDuration(300);
+        a.setInterpolator(new LinearInterpolator());
+        a.addUpdateListener(x -> {
+            float ms = (float) x.getAnimatedValue();
+            if (ms < 100f) {
+                float out = 1f - ms / 100f;
+                for (int i = 0; i < box.getChildCount(); i++) box.getChildAt(i).setAlpha(out * out);
+                return;
+            }
+            if (!swapped[0]) {
+                swapped[0] = true;
+                fillDay(box, day);
+                View parent = (View) box.getParent();
+                box.measure(View.MeasureSpec.makeMeasureSpec(parent.getWidth() - parent.getPaddingLeft()
+                        - parent.getPaddingRight(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+                h1[0] = box.getMeasuredHeight();
+            }
+            float f = Math.min(1f, (ms - 100f) / 200f), w = fade.getInterpolation(f);
+            box.getLayoutParams().height = f >= 1f ? ViewGroup.LayoutParams.WRAP_CONTENT
+                    : h0 + Math.round((h1[0] - h0) * ease.getInterpolation(f));
+            for (int i = 0; i < box.getChildCount(); i++) {
+                View c = box.getChildAt(i);
+                c.setAlpha(w);
+                c.setTranslationY((1f - w) * -dp(4));
+            }
+            box.requestLayout();
+        });
+        box.setTag(a);
+        a.start();
+    }
+
+    /** Finishes a details drawer's animation at once, if it has one running. */
+    private static void endDrawer(View v) {
+        if (!(v.getTag() instanceof ValueAnimator)) return;
+        ValueAnimator a = (ValueAnimator) v.getTag();
+        v.setTag(null);
+        a.end();
     }
 
     /**
@@ -3202,6 +3248,7 @@ public final class MainActivity extends Activity {
             v.setTranslationY((1f - w) * -dp(6));
             v.requestLayout();
         });
+        v.setTag(a);
         a.start();
     }
 
@@ -3213,6 +3260,7 @@ public final class MainActivity extends Activity {
             parent.removeView(v);
             return;
         }
+        endDrawer(v);
         final int h = v.getHeight();
         final AccelerateInterpolator shrink = new AccelerateInterpolator(1.5f);
         ValueAnimator a = ValueAnimator.ofFloat(0f, 200f);
