@@ -3482,7 +3482,7 @@ public final class MainActivity extends Activity {
         bg.setColor(color(R.color.track));
         bg.setCornerRadius(dp(16));
         tile.setBackground(bg);
-        TextView v = text(value, value.length() > 7 ? 16 : 20, color(R.color.text));
+        TextView v = text(value, value.length() > 9 ? 14 : value.length() > 7 ? 16 : 20, color(R.color.text));
         v.setTypeface(Typeface.DEFAULT_BOLD);
         v.setGravity(Gravity.CENTER);
         v.setMaxLines(1);
