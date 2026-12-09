@@ -122,13 +122,17 @@ final class StatsTests: XCTestCase {
         XCTAssertFalse(app.buttons["Notes"].exists, "no info button on Home")
         shot("home")
 
-        // The info button: next to each verse, right of Share.
+        // Next to each verse: Share, then the pencil for your own note, then the info button.
         app.buttons["Read"].firstMatch.tap(); pause(1.5)
         let info = infoButton
         let share = app.buttons.matching(NSPredicate(format: "label == 'Share'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["Share"].firstMatch
+        let pencil = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Write a note' OR label BEGINSWITH 'Your note'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["Write a note"].firstMatch
         XCTAssertTrue(info.exists)
+        XCTAssertTrue(pencil.exists)
         XCTAssertEqual(info.frame.midY, share.frame.midY, accuracy: 1.5, "in the verse's row of buttons")
-        XCTAssertEqual(info.frame.minX - share.frame.maxX, 8, accuracy: 1.5, "right of Share")
+        XCTAssertEqual(pencil.frame.midY, share.frame.midY, accuracy: 1.5, "the pencil too")
+        XCTAssertEqual(pencil.frame.minX - share.frame.maxX, 8, accuracy: 1.5, "pencil right of Share")
+        XCTAssertEqual(info.frame.minX - pencil.frame.maxX, 8, accuracy: 1.5, "info right of the pencil")
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
 
         // The streak's page.

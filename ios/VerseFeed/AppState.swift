@@ -52,6 +52,8 @@ final class AppState: ObservableObject {
     @Published var theme: ThemeStyle
     @Published var translation: Translation
     @Published var settingsOpen = false
+    /// The settings card is on screen: true from opening until its closing animation has finished.
+    @Published var settingsShown = false
     @Published var translationStatus = ""
     @Published var homeScrollToBottom = false
     @Published var homeScrollToTop = 0 // bumped when Home is tapped while already on Home
@@ -76,6 +78,8 @@ final class AppState: ObservableObject {
     let myNotes = MyNotes(defaults: .standard)
     /// The note being written, while its card is open, and what it says so far.
     @Published var noteEditing: NoteEditing?
+    /// The note card is shrinking back into its pencil (it leaves the screen once that's done).
+    @Published var noteLeaving = false
     var noteDraft = ""
     let tracker = Tracker(defaults: .standard)
     var savedOrder: [Int] = [] // the liked verses as indexes into this translation, newest first
@@ -148,7 +152,7 @@ final class AppState: ObservableObject {
         case "daily": screen = .feed(.daily, dailyIndex)
         case "books": screen = .books
         case "chapters": screen = .chapters(Bible.psalms)
-        case "settings": settingsOpen = true
+        case "settings": settingsOpen = true; settingsShown = true
         case "saved":
             if let b = bible, likes.count == 0 { for i in [0, 1, 8, 26136, 14236] { likes.add(Likes.id(b, i), time: Int64(1_700_000_000_000 + i)) } }
             screen = .saved
@@ -243,17 +247,23 @@ final class AppState: ObservableObject {
     func openNote(_ id: Int, ref: String, from: CGRect) {
         guard noteEditing == nil, !settingsOpen else { return }
         noteDraft = myNotes.text(id)
-        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .spring(response: 0.34, dampingFraction: 0.8)) {
-            noteEditing = NoteEditing(id: id, ref: ref, from: from)
-        }
+        noteLeaving = false
+        noteEditing = NoteEditing(id: id, ref: ref, from: from) // the card animates itself in
     }
 
     /// Saves the note (an empty one is deleted) and shrinks its card back into the pencil.
     func closeNote(_ text: String) {
-        guard let e = noteEditing else { return }
+        guard let e = noteEditing, !noteLeaving else { return }
         let changed = myNotes.set(e.id, text), has = myNotes.has(e.id)
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
-        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeIn(duration: 0.2)) { noteEditing = nil }
+        // The card stays on screen while it shrinks back into its pencil (a view's own removal
+        // transition is all SwiftUI animates, so the card animates itself out first).
+        noteLeaving = true
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.22) { [weak self] in
+            guard let self, self.noteLeaving else { return }
+            self.noteEditing = nil
+            self.noteLeaving = false
+        }
         NotificationCenter.default.post(name: MyNotes.closed, object: e.id)
         if changed { say(has ? "Note saved" : "Note deleted") }
     }
@@ -376,11 +386,15 @@ final class AppState: ObservableObject {
     // MARK: settings
 
     func openSettings() {
+        settingsShown = true // the card animates itself in
         withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { settingsOpen = true }
     }
 
     func closeSettings() {
-        withAnimation(.easeIn(duration: 0.18)) { settingsOpen = false }
+        withAnimation(.easeIn(duration: 0.18)) { settingsOpen = false } // the gear turns back, the card shrinks
+        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
+            if let self, !self.settingsOpen { self.settingsShown = false }
+        }
     }
 
     /// A live picture of the screen as it is right now, laid over the app (it also blocks taps).

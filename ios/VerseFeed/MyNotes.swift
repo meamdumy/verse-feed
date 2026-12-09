@@ -86,26 +86,28 @@ struct NoteOverlay: View {
     let editing: NoteEditing
     @State private var text: String
     @State private var shown = false
+    @State private var had: Bool // whether there was a note when the card opened (Delete shows then)
     @FocusState private var focused: Bool
 
     init(editing: NoteEditing, text: String) {
         self.editing = editing
         _text = State(initialValue: text)
+        _had = State(initialValue: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
+
+    private var calm: Bool { UIAccessibility.isReduceMotionEnabled }
 
     private var width: CGFloat { min(420, UIScreen.main.bounds.width - 24) }
     private static let top: CGFloat = 64 // below the verse counter
 
     var body: some View {
         let c = app.ui
-        let had = app.myNotes.has(editing.id)
         GeometryReader { g in
             let safeTop = g.safeAreaInsets.top
             ZStack(alignment: .top) {
-                Color.black.opacity(0.4)
+                Color.black.opacity(shown ? 0.4 : 0)
                     .ignoresSafeArea()
                     .onTapGesture { app.closeNote(text) }
-                    .transition(.opacity)
 
                 VStack(alignment: .leading, spacing: 0) {
                     Text("YOUR NOTE · " + editing.ref.uppercased())
@@ -158,14 +160,20 @@ struct NoteOverlay: View {
                 .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
                 .accessibilityElement(children: .contain)
                 .padding(.top, NoteOverlay.top)
-                .transition(.scale(scale: 0.4, anchor: anchor(safeTop: safeTop, screen: g.size)).combined(with: .opacity))
+                // Grows out of the pencil and shrinks back into it. The overlay stays on screen while
+                // it does: SwiftUI animates only a removed view's own transition, not those inside it.
+                .scaleEffect(shown ? 1 : 0.4, anchor: anchor(safeTop: safeTop, screen: g.size))
+                .opacity(shown ? 1 : 0)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
         }
         .ignoresSafeArea(.keyboard)
         .onAppear {
-            shown = true
+            withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.8)) { shown = true }
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focused = true }
+        }
+        .onChange(of: app.noteLeaving) { _, leaving in
+            if leaving { withAnimation(calm ? nil : .easeIn(duration: 0.2)) { shown = false } }
         }
     }
 

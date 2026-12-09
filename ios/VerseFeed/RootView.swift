@@ -67,7 +67,7 @@ struct RootView: View {
                 .zIndex(1)
             }
 
-            if app.settingsOpen {
+            if app.settingsShown {
                 SettingsOverlay()
                     .zIndex(2)
             }
@@ -181,10 +181,9 @@ struct SettingsOverlay: View {
     var body: some View {
         let c = app.ui
         ZStack(alignment: .top) {
-            Color.black.opacity(0.4)
+            Color.black.opacity(shown ? 0.4 : 0)
                 .ignoresSafeArea()
                 .onTapGesture { app.closeSettings() }
-                .transition(.opacity)
 
             VStack(alignment: .leading, spacing: 0) {
                 Text("Settings").font(.system(size: 20, weight: .bold)).foregroundStyle(c.text)
@@ -228,7 +227,6 @@ struct SettingsOverlay: View {
                 }
                 .popIn(shown, delay: 0.235)
             }
-            .onAppear { shown = true }
             .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
             .frame(width: min(360, UIScreen.main.bounds.width - 32))
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet))
@@ -237,7 +235,14 @@ struct SettingsOverlay: View {
             .accessibilityElement(children: .contain)
             .accessibilityIdentifier("SettingsCard")
             .padding(.top, 90) // below the title and the gear
-            .transition(.scale(scale: 0.55, anchor: UnitPoint(x: 0.92, y: 0)).combined(with: .opacity))
+            // Grows out of the gear and shrinks back into it. The overlay stays on screen while it
+            // does: SwiftUI animates only a removed view's own transition, not those inside it.
+            .scaleEffect(shown ? 1 : 0.55, anchor: UnitPoint(x: 0.92, y: 0))
+            .opacity(shown ? 1 : 0)
+        }
+        .onAppear { withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { shown = true } }
+        .onChange(of: app.settingsOpen) { _, open in
+            withAnimation(open ? .spring(response: 0.34, dampingFraction: 0.78) : .easeIn(duration: 0.18)) { shown = open }
         }
     }
 

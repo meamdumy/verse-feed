@@ -239,13 +239,22 @@ final class LikesTests: XCTestCase {
         point(0.5, 0.9).tap(); pause(1.5)
         XCTAssertGreaterThan(gospels(10), 5, "on again")
         app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+        // Tap, then slide the knob all the way right and all the way back.
+        func slide(_ from: CGFloat, _ to: CGFloat) {
+            let b = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Slide'")).firstMatch
+            b.coordinate(withNormalizedOffset: CGVector(dx: from, dy: 0.5))
+                .press(forDuration: 0.05, thenDragTo: b.coordinate(withNormalizedOffset: CGVector(dx: to, dy: 0.5)),
+                       withVelocity: 600, thenHoldForDuration: 0.1)
+            pause(0.8)
+        }
         app.buttons["Clear algorithm"].firstMatch.tap(); pause(1)
-        XCTAssertTrue(app.buttons["Tap again to clear"].exists, "asks"); shot("algorithm-ask")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Slide right'")).firstMatch.exists, "asks"); shot("algorithm-ask")
         XCTAssertTrue(text("Shuffle follows your likes"))
-        pause(3.5)
+        pause(5.5)
         XCTAssertTrue(app.buttons["Clear algorithm"].exists, "forgets the question")
         app.buttons["Clear algorithm"].firstMatch.tap(); pause(0.6)
-        app.buttons["Tap again to clear"].firstMatch.tap(); pause(1); shot("algorithm-cleared")
+        slide(0.08, 0.99)
+        slide(0.92, 0.01); shot("algorithm-cleared")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cleared'")).firstMatch.exists)
         point(0.5, 0.9).tap(); pause(1.5)
         XCTAssertTrue(button(containing: "8 verses").exists, "saved verses stay")
