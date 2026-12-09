@@ -16,6 +16,8 @@
   --bg: #0e0f12;
   --surface: rgba(255, 255, 255, .1216);
   --sheet: rgba(28, 29, 36, .949);
+  --notesheet: rgba(30, 31, 40, .7);
+  --notelight: rgba(255, 255, 255, .07);
   --track: rgba(0, 0, 0, .2);
   --scrim: rgba(11, 11, 14, .8);
   --scrim0: rgba(11, 11, 14, 0);
@@ -31,6 +33,8 @@
   --bg: #f4f5f7;
   --surface: rgba(255, 255, 255, .651);
   --sheet: rgba(255, 255, 255, .9686);
+  --notesheet: rgba(255, 255, 255, .74);
+  --notelight: rgba(255, 255, 255, .6);
   --track: rgba(0, 0, 0, .0784);
   --scrim: rgba(244, 245, 247, .902);
   --scrim0: rgba(244, 245, 247, 0);
@@ -124,6 +128,10 @@ body { font-family: var(--sans); color: var(--text); -webkit-text-size-adjust: 1
   transform: scale(0); transition: transform .28s cubic-bezier(.34, 1.56, .64, 1); }
 .vnote.has .ndot { transform: scale(1); }
 .notecard { display: flex; flex-direction: column; padding: 16px 16px 16px; }
+@supports ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) { /* a touch of glass, like the bar */
+  .sheet.notecard { background: var(--notesheet); -webkit-backdrop-filter: blur(24px) saturate(1.5); backdrop-filter: blur(24px) saturate(1.5);
+    box-shadow: inset 0 0 0 .76px var(--stroke), inset 0 1px 0 var(--notelight); }
+}
 .ninput { display: block; width: 100%; min-height: 96px; max-height: min(38vh, 300px); resize: none; border: 0; outline: 0; margin: 0;
   border-radius: 14px; padding: 12px 14px; background: var(--track); color: var(--text); font: 17px/1.42 var(--serif);
   caret-color: var(--text); overflow-y: auto; flex: none; }
@@ -186,6 +194,15 @@ input.search::-webkit-search-cancel-button { display: none; }
   box-shadow: inset 0 0 0 .76px var(--stroke); }
 .seg { position: relative; border-radius: 15px; padding: 4px; background: var(--track); }
 .clear { position: relative; overflow: hidden; border-radius: 15px; margin-top: 10px; padding: 13px 4px; background: var(--track); color: var(--text); }
+.clear.slide { height: 46px; padding: 0; touch-action: pan-y; -webkit-user-select: none; user-select: none; }
+.clear.armed { touch-action: none; }
+.cwords { position: absolute; inset: 0; pointer-events: none; }
+.cwords span { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; font-size: 14px; font-weight: 700; white-space: nowrap; }
+.ctrail { position: absolute; left: 4px; top: 4px; bottom: 4px; width: 0; border-radius: 19px; opacity: 0; pointer-events: none; }
+.cknob { position: absolute; left: 0; top: 4px; width: 38px; height: 38px; border-radius: 50%; opacity: 0; transform: scale(0); pointer-events: none;
+  display: flex; align-items: center; justify-content: center; background: linear-gradient(135deg, var(--accent-a), var(--accent-b)); box-shadow: 0 2px 8px rgba(0, 0, 0, .25); }
+.cwarm { position: absolute; inset: 0; border-radius: 50%; background: linear-gradient(135deg, transparent 20%, #e5484d); opacity: 0; }
+.cknob svg { position: relative; width: 18px; height: 18px; }
 .seg-row { position: relative; display: flex; }
 .seg-hl { position: absolute; left: 4px; top: 4px; border-radius: 11px; }
 .opt { flex: 1 1 0; min-width: 0; border-radius: 11px; padding: 10px 4px; text-align: center; white-space: nowrap; }
