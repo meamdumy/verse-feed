@@ -18,6 +18,7 @@ import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Insets;
 import android.graphics.Rect;
+import android.graphics.RectF;
 import android.graphics.RenderEffect;
 import android.graphics.Shader;
 import android.graphics.Typeface;
@@ -415,6 +416,8 @@ public final class MainActivity extends Activity {
                 if (pendingDaily) {
                     pendingDaily = false;
                     openDaily();
+                } else {
+                    root.postDelayed(this::maybeTutorial, transitionsOn() ? 350 : 0); // the first time only
                 }
                 if (pendingImport != null) {
                     String json = pendingImport;
@@ -509,6 +512,10 @@ public final class MainActivity extends Activity {
         }
         if (noteEditor != null) {
             closeNoteEditor(false);
+            return;
+        }
+        if (tourPanel != null) {
+            closeTutorial();
             return;
         }
         if (openNotes != null && pager != null && pager.currentPage() == openNotes.page) {
@@ -935,7 +942,8 @@ public final class MainActivity extends Activity {
                 v -> showFeed(MODE_READ, started ? readPos : 0)), matchWrap(0, dp(10)));
         col.addView(progressTile(), matchWrap(0, dp(10)));
         homeShuffle = null;
-        col.addView(action("Topics", topicsSubtitle(), v -> showTopics()), matchWrap(0, dp(10)));
+        homeTopicsRow = action("Topics", topicsSubtitle(), v -> showTopics());
+        col.addView(homeTopicsRow, matchWrap(0, dp(10)));
         int n = likes.count();
         // Saved verses and your notes, side by side.
         LinearLayout savedRow = action("Saved verses", n == 0 ? "Double-tap a verse" : countOf(n),
@@ -957,6 +965,7 @@ public final class MainActivity extends Activity {
         nl.leftMargin = dp(10);
         pair.addView(notesRow, nl);
         col.addView(pair, matchWrap(0, dp(10)));
+        homePair = pair;
 
         View spacer = new View(this);
         col.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
@@ -2977,6 +2986,26 @@ public final class MainActivity extends Activity {
         reminderStatus.setPadding(dp(4), 0, dp(4), 0);
         s5.addView(reminderStatus, matchWrap(dp(8), 0));
 
+        // The tour of Home that opens the first time, again.
+        LinearLayout s6 = vertical();
+        TextView l6 = text("HELP", 12, color(R.color.subtext));
+        l6.setTypeface(Typeface.DEFAULT_BOLD);
+        l6.setLetterSpacing(0.1f);
+        l6.setPadding(dp(4), 0, dp(4), 0);
+        s6.addView(l6, matchWrap(dp(18), dp(8)));
+        TextView replay = text("Replay tutorial", 14, color(R.color.text));
+        replay.setTypeface(Typeface.DEFAULT_BOLD);
+        replay.setGravity(Gravity.CENTER);
+        replay.setPadding(dp(4), dp(13), dp(4), dp(13));
+        replay.setBackground(ripple(color(R.color.track), dp(15), false));
+        replay.setOnClickListener(v -> {
+            bump(v);
+            closeSettings();
+            root.postDelayed(this::showTutorial, transitionsOn() ? 200 : 0);
+        });
+        s6.addView(replay, matchWrap(0, 0));
+        card.addView(s6, matchWrap(0, 0));
+
         int sw = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
         int w = Math.min(dp(360), sw - dp(24));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w,
@@ -3027,6 +3056,7 @@ public final class MainActivity extends Activity {
         popIn(s3, 190);
         popIn(s4, 235);
         popIn(s5, 280);
+        popIn(s6, 325);
     }
 
     private TextView reminderStatus;
@@ -4056,6 +4086,269 @@ public final class MainActivity extends Activity {
             closeSettingsNow();
             openSettings(false);
         }
+    }
+
+    // ------------------------------------------------------------------ the tour
+
+    // A guided tour of Home: everything around it dims, a spotlight moves to each thing in turn (the
+    // tabs, Topics, your saved verses and notes, Statistics, Settings) and a card beside it says how to
+    // use it. Swipes are shown by a finger that slides across the screen. It opens the first time the
+    // app is opened, and Settings can play it again. The same steps as on the web and iPhone.
+    private static final String[][] TOUR = {
+            {"", "Welcome to Verse Feed", "Here’s a quick look at how to get around.", ""},
+            {"tab1", "Read", "Tap Read to read the Bible from Genesis on. Swipe up for the next verse, and down to go back.", "up"},
+            {"tab2", "Shuffle", "An endless feed of verses that learns from the ones you save.", ""},
+            {"tab3", "Go to", "Jump to any book and chapter, or search for words.", ""},
+            {"", "Swipe between tabs", "Swipe left or right anywhere to move from one tab to the next.", "side"},
+            {"topics", "Topics", "Verses gathered by topic, starting with the ones you come back to most.", ""},
+            {"pair", "Saved verses and notes", "Double-tap a verse to save it, or tap its pencil to write a note. They’re all kept here.", ""},
+            {"stats", "Statistics", "Tap here for your recap, favorite topics and how much of the Bible you’ve read. The flame is your streak.", ""},
+            {"gear", "Settings", "Change the translation and look, turn on the daily reminder, or take this tour again.", ""},
+    };
+    private FrameLayout tourPanel;
+    private View homeTopicsRow, homePair;
+
+    /** The first time the app opens (not after an update): the tour. Settings can play it again. */
+    private void maybeTutorial() {
+        if (prefs.getInt("tutorial_seen", 0) != 0) return;
+        // Someone already using the app (from before there was a tutorial) doesn't need it.
+        if (progress.firstDay() < Progress.today() || likes.count() > 0 || myNotes.count() > 0 || prefs.contains("read_pos")) {
+            prefs.edit().putInt("tutorial_seen", 1).apply();
+            return;
+        }
+        showTutorial();
+    }
+
+    private View tourTarget(String key) {
+        if (key.startsWith("tab")) return (View) navIcons[key.charAt(3) - '0'].getParent();
+        switch (key) {
+            case "gear": return gearButton;
+            case "stats": return homeProgressTile;
+            case "topics": return homeTopicsRow;
+            case "pair": return homePair;
+            default: return null;
+        }
+    }
+
+    private void showTutorial() {
+        if (tourPanel != null || bible == null) return;
+        if (settingsPanel != null) closeSettingsNow();
+        if (screen != SCREEN_HOME) {
+            navDir = 0;
+            showHome();
+            root.postDelayed(this::showTutorial, transitionsOn() ? 380 : 0);
+            return;
+        }
+        if (homeScroll != null) homeScroll.scrollTo(0, 0);
+        final boolean anim = transitionsOn();
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        final FrameLayout panel = new FrameLayout(this);
+        panel.setClickable(true); // nothing underneath can be tapped during the tour
+        final TourSpot spot = new TourSpot(this);
+        panel.addView(spot, match());
+        final View finger = new View(this);
+        GradientDrawable fg = new GradientDrawable();
+        fg.setShape(GradientDrawable.OVAL);
+        fg.setColor(0xE6FFFFFF);
+        fg.setStroke(dp(8), 0x40FFFFFF);
+        finger.setBackground(fg);
+        finger.setElevation(dp(6));
+        finger.setAlpha(0f);
+        panel.addView(finger, new FrameLayout.LayoutParams(dp(56), dp(56)));
+
+        final LinearLayout card = vertical();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color(R.color.sheet));
+        bg.setCornerRadius(dp(24));
+        bg.setStroke(Math.max(1, dp(1) / 2 + 1), color(R.color.stroke));
+        card.setBackground(bg);
+        card.setElevation(dp(18));
+        card.setPadding(dp(18), dp(18), dp(18), dp(14));
+        final LinearLayout body = vertical();
+        final TextView title = text("", 20, color(R.color.text));
+        title.setTypeface(Typeface.DEFAULT_BOLD);
+        body.addView(title);
+        final TextView words = text("", 15, color(R.color.subtext));
+        words.setLineSpacing(0, 1.15f);
+        body.addView(words, matchWrap(dp(6), 0));
+        card.addView(body, matchWrap(0, 0));
+        final LinearLayout dots = horizontal();
+        final View[] dot = new View[TOUR.length];
+        for (int i = 0; i < TOUR.length; i++) {
+            dot[i] = new View(this);
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(6), dp(6));
+            if (i > 0) lp.leftMargin = dp(6);
+            dots.addView(dot[i], lp);
+        }
+        card.addView(dots, matchWrap(dp(14), 0));
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        final TextView skip = pill("Skip", Color.TRANSPARENT, color(R.color.subtext), v -> closeTutorial());
+        skip.setContentDescription("Skip the tour");
+        row.addView(skip);
+        row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        final int[] step = {0};
+        final TextView[] next = new TextView[1];
+        final Runnable[] goRef = new Runnable[1];
+        next[0] = pill("Next", color(R.color.text), color(R.color.bg), v -> {
+            if (step[0] + 1 < TOUR.length) {
+                step[0]++;
+                goRef[0].run();
+            } else {
+                closeTutorial();
+            }
+        });
+        row.addView(next[0]);
+        card.addView(row, matchWrap(dp(16), 0));
+        int sw = decor.getWidth() > 0 ? decor.getWidth() : getResources().getDisplayMetrics().widthPixels;
+        FrameLayout.LayoutParams clp = new FrameLayout.LayoutParams(Math.min(dp(420), sw - dp(32)),
+                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        panel.addView(card, clp);
+        decor.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        tourPanel = panel;
+
+        final ValueAnimator[] gesture = new ValueAnimator[1];
+        final Runnable fill = () -> {
+            String[] s = TOUR[step[0]];
+            title.setText(s[1]);
+            words.setText(s[2]);
+            boolean last = step[0] == TOUR.length - 1;
+            next[0].setText(last ? "Done" : "Next");
+            skip.setVisibility(last ? View.INVISIBLE : View.VISIBLE);
+            card.setContentDescription("Tour, " + (step[0] + 1) + " of " + TOUR.length + ": " + s[1] + ". " + s[2]);
+            for (int i = 0; i < TOUR.length; i++) {
+                GradientDrawable d = i == step[0]
+                        ? new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, new int[]{color(R.color.accent_a), color(R.color.accent_b)})
+                        : new GradientDrawable();
+                if (i != step[0]) d.setColor((color(R.color.text) & 0xFFFFFF) | 0x40000000);
+                d.setCornerRadius(dp(3));
+                dot[i].setBackground(d);
+                ViewGroup.LayoutParams lp = dot[i].getLayoutParams();
+                lp.width = dp(i == step[0] ? 18 : 6);
+                dot[i].setLayoutParams(lp);
+            }
+        };
+        // The spotlight goes to the step's target and the card sits beside it; a finger shows swipes.
+        final java.util.function.Consumer<Boolean> place = moving -> {
+            String[] s = TOUR[step[0]];
+            View t = tourTarget(s[0]);
+            RectF r = null;
+            if (t != null && t.isAttachedToWindow() && t.getWidth() > 0) {
+                int[] at = new int[2];
+                t.getLocationInWindow(at);
+                int pad = dp(6);
+                r = new RectF(at[0] - pad, at[1] - pad, at[0] + t.getWidth() + pad, at[1] + t.getHeight() + pad);
+            }
+            spot.moveTo(r, dp(t != null && t.getParent() instanceof LinearLayout && s[0].startsWith("tab") ? 20 : 22), moving && anim);
+            int h = panel.getHeight() > 0 ? panel.getHeight() : getResources().getDisplayMetrics().heightPixels;
+            card.measure(View.MeasureSpec.makeMeasureSpec(clp.width, View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
+            int ch = card.getMeasuredHeight(), gap = dp(14);
+            float top = r == null ? (h - ch) / 2f : r.centerY() < h / 2f ? r.bottom + gap : r.top - gap - ch;
+            top = Math.max(insetTop + dp(12), Math.min(h - ch - dp(12), top));
+            if (moving && anim && card.getTop() > 0) {
+                card.animate().translationY(top - card.getTop()).setDuration(320).setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+            } else {
+                clp.topMargin = (int) top;
+                card.setLayoutParams(clp);
+                card.setTranslationY(0);
+            }
+            if (gesture[0] != null) gesture[0].cancel();
+            finger.setAlpha(0f);
+            if (!s[3].isEmpty()) {
+                final boolean up = s[3].equals("up");
+                final float cx = panel.getWidth() / 2f - dp(28);
+                final float cy = (r == null ? h * 0.3f : Math.min(r.top, h * 0.62f)) - dp(90);
+                if (!anim) {
+                    finger.setTranslationX(cx);
+                    finger.setTranslationY(cy);
+                    finger.setAlpha(1f);
+                    return;
+                }
+                ValueAnimator g = ValueAnimator.ofFloat(0f, 1f);
+                g.setDuration(1300);
+                g.setRepeatCount(ValueAnimator.INFINITE);
+                g.setInterpolator(new PathInterpolator(0.4f, 0f, 0.2f, 1f));
+                g.addUpdateListener(a -> {
+                    float k = (float) a.getAnimatedValue();
+                    float travel = dp(up ? 60 : 90);
+                    if (up) {
+                        finger.setTranslationX(cx);
+                        finger.setTranslationY(cy + travel - 2 * travel * k);
+                    } else {
+                        finger.setTranslationX(cx + travel - 2 * travel * k);
+                        finger.setTranslationY(cy);
+                    }
+                    finger.setAlpha(k < 0.2f ? k / 0.2f : k > 0.75f ? (1f - k) / 0.25f : 1f);
+                });
+                g.start();
+                gesture[0] = g;
+            }
+        };
+        panel.setTag(gesture); // closeTutorial stops the finger
+        goRef[0] = () -> {
+            // Home's rows may be below the fold: bring them up first.
+            View t = tourTarget(TOUR[step[0]][0]);
+            int wait = 0;
+            if (t != null && homeScroll != null && isInside(t, homeScroll)) {
+                int[] at = new int[2], sv = new int[2];
+                t.getLocationInWindow(at);
+                homeScroll.getLocationInWindow(sv);
+                int bottom = sv[1] + homeScroll.getHeight() - dp(190), top = sv[1] + dp(80);
+                int dy = at[1] + t.getHeight() > bottom ? at[1] + t.getHeight() - bottom : at[1] < top ? at[1] - top : 0;
+                if (dy != 0) {
+                    if (anim) homeScroll.smoothScrollBy(0, dy); else homeScroll.scrollBy(0, dy);
+                    wait = anim ? 320 : 0;
+                }
+            }
+            if (!anim) {
+                fill.run();
+                place.accept(true);
+                return;
+            }
+            final long delay = Math.max(0, wait - 120);
+            body.animate().alpha(0f).setDuration(120).withEndAction(() -> body.postDelayed(() -> {
+                if (tourPanel != panel) return;
+                fill.run();
+                place.accept(true);
+                body.setTranslationY(dp(4));
+                body.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(new DecelerateInterpolator()).start();
+            }, delay)).start();
+        };
+        fill.run();
+        panel.post(() -> place.accept(false));
+        if (!anim) return;
+        panel.setAlpha(0f);
+        panel.animate().alpha(1f).setDuration(260).start();
+        card.setScaleX(0.9f);
+        card.setScaleY(0.9f);
+        card.animate().scaleX(1f).scaleY(1f).setDuration(380).setInterpolator(new OvershootInterpolator(1.2f)).start();
+    }
+
+    private static boolean isInside(View v, View parent) {
+        for (Object p = v.getParent(); p instanceof View; p = ((View) p).getParent()) if (p == parent) return true;
+        return false;
+    }
+
+    private void closeTutorial() {
+        final FrameLayout panel = tourPanel;
+        if (panel == null) return;
+        tourPanel = null;
+        prefs.edit().putInt("tutorial_seen", 1).apply();
+        if (panel.getTag() instanceof ValueAnimator[]) {
+            ValueAnimator g = ((ValueAnimator[]) panel.getTag())[0];
+            if (g != null) g.cancel();
+        }
+        Runnable remove = () -> {
+            ViewGroup parent = (ViewGroup) panel.getParent();
+            if (parent != null) parent.removeView(panel);
+        };
+        if (!transitionsOn()) {
+            remove.run();
+            return;
+        }
+        panel.setClickable(false);
+        panel.animate().alpha(0f).setDuration(220).withEndAction(remove).start();
     }
 
     private static void grow(Meter m, float share, long delay) {
