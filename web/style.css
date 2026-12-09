@@ -236,12 +236,16 @@ body.framed { background: #000; }
 body.framed #app { inset: 0; margin: auto; width: min(412px, 100%); height: min(892px, 100%); border-radius: 28px; }
 @media (prefers-reduced-motion: reduce) { .bob, .spin svg, .spin circle { animation: none; } }
 
-/* The tutorial: a glass card in the middle, its pages sliding through, dots for where you are. */
-.sheet.tutorial { left: 50%; right: auto; top: 50%; transform: translate(-50%, -50%); width: min(340px, calc(100% - 32px));
-  padding: 28px 22px 18px; overflow: visible; }
-.tbody { display: flex; flex-direction: column; align-items: center; min-height: 196px; }
-.tbadge { width: 64px; height: 64px; border-radius: 20px; display: flex; align-items: center; justify-content: center; color: #fff; flex: none; }
-.tbadge svg { width: 32px; height: 32px; fill: currentColor; }
-.tdots { display: flex; justify-content: center; gap: 6px; margin-top: 18px; }
+/* The tour: the screen dims around a spotlight (a hole whose shadow is the dimming), and a glass card says
+   what's in it. A finger shows the swipes. */
+.tour { z-index: 5; }
+.thole { position: absolute; box-shadow: 0 0 0 200vmax rgba(0, 0, 0, .62); pointer-events: none; }
+.thole.moving { transition: left .32s cubic-bezier(.2, 0, 0, 1), top .32s cubic-bezier(.2, 0, 0, 1), width .32s cubic-bezier(.2, 0, 0, 1),
+  height .32s cubic-bezier(.2, 0, 0, 1), border-radius .32s; }
+.tfinger { position: absolute; left: 0; top: 0; width: 44px; height: 44px; border-radius: 22px; background: rgba(255, 255, 255, .9);
+  box-shadow: 0 0 0 8px rgba(255, 255, 255, .25), 0 4px 16px rgba(0, 0, 0, .3); opacity: 0; pointer-events: none; }
+.sheet.tutorial { left: 16px; right: 16px; width: auto; max-width: 420px; margin: 0 auto; padding: 18px 18px 14px; overflow: visible;
+  transition: top .32s cubic-bezier(.2, 0, 0, 1); }
+.tdots { display: flex; gap: 6px; margin-top: 14px; }
 .tdot { width: 6px; height: 6px; border-radius: 3px; background: var(--text); opacity: .25; transition: width .25s, opacity .25s; }
 .tdot.on { width: 18px; opacity: 1; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); }

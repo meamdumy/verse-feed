@@ -1135,14 +1135,17 @@ function showHome() {
     started ? bible.ref(pos) : 'Genesis 1:1, one verse at a time', () => showFeed(READ, started ? pos : 0)));
   col.appendChild(progressTile());
   homeShuffle = null;
-  col.appendChild(action('Topics', topicsSubtitle(), () => showTopics()));
+  const topicsRow = action('Topics', topicsSubtitle(), () => showTopics());
+  col.appendChild(topicsRow);
   // Saved verses and your notes, side by side.
   const n = likes.count();
   const savedRow = action('Saved verses', n ? countOf(n) : 'Double-tap a verse', () => { savedTop = -1; showSaved(); });
   const notes = myNotes.count();
   const notesRow = action('Your notes', notes ? noteCount(notes) : 'Tap the pencil', () => { notesTop = -1; notesQuery = ''; showNotes(); });
   for (const r of [savedRow, notesRow]) Object.assign(r.style, { flex: '1 1 0', minWidth: '0', marginBottom: '0' });
-  col.appendChild(el('row', [savedRow, notesRow], { gap: '10px', alignItems: 'stretch', marginBottom: '10px', flex: 'none' }));
+  const pair = el('row', [savedRow, notesRow], { gap: '10px', alignItems: 'stretch', marginBottom: '10px', flex: 'none' });
+  col.appendChild(pair);
+  homeTour = { topics: topicsRow, pair };
   col.appendChild(el('grow'));
 
   const IDLE = 'Swipe up to read today’s verse in context';
@@ -3155,7 +3158,7 @@ function openSettings(anim) {
   const s5 = el('', [text('HELP', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 }),
     tap(el('clear', [text('Replay tutorial', 14, { bold: true, center: true })]), 'Replay tutorial', () => {
       closeSettings();
-      setTimeout(() => showTutorial(true), transitionsOn() ? 200 : 0);
+      setTimeout(() => showTutorial(true), transitionsOn() ? 200 : 0); // the tour of Home
     })], { paddingTop: '18px' });
   card.append(s1, s2, s3, s4, s5);
   const sw = root.clientWidth, w = Math.min(360, sw - 24), o = app.getBoundingClientRect(), g = gear.getBoundingClientRect();
@@ -3184,15 +3187,24 @@ function openSettings(anim) {
 
 // ---------------------------------------------------------------- tutorial
 
-const TUTORIAL = [
-  ['read', 'Welcome to Verse Feed', 'The Bible, one verse at a time. Swipe up for the next verse and down to go back.'],
-  ['heart', 'Save what speaks to you', 'Double-tap a verse, or tap its heart, to save it. Your saved verses wait on Home.'],
-  ['note', 'Write your own notes', 'Tap the pencil beside a verse to write about it. Find and search them all in Your notes.'],
-  ['topics', 'Explore by topic', 'Topics on Home gathers verses on what you come back to most, like peace, prayer and hope.'],
-  ['shuffle', 'Shuffle and Go to', 'Shuffle brings verses that fit what you like. Go to finds any book, chapter or words.'],
-  ['flame', 'Keep it going', 'Open the app each day to build a streak. Statistics shows your week, month, year and all time.'],
+/**
+ * A guided tour of Home: everything around it dims, a spotlight moves to each thing in turn (the tabs,
+ * Topics, your saved verses and notes, Statistics, Settings) and a card beside it says how to use it.
+ * Swipes are shown by a finger that slides across the screen. It opens the first time the app is
+ * opened, and Settings can play it again.
+ */
+const TOUR = [
+  [null, 'Welcome to Verse Feed', 'Here’s a quick look at how to get around.', null],
+  ['tab1', 'Read', 'Tap Read to read the Bible from Genesis on. Swipe up for the next verse, and down to go back.', 'up'],
+  ['tab2', 'Shuffle', 'An endless feed of verses that learns from the ones you save.', null],
+  ['tab3', 'Go to', 'Jump to any book and chapter, or search for words.', null],
+  [null, 'Swipe between tabs', 'Swipe left or right anywhere to move from one tab to the next.', 'side'],
+  ['topics', 'Topics', 'Verses gathered by topic, starting with the ones you come back to most.', null],
+  ['pair', 'Saved verses and notes', 'Double-tap a verse to save it, or tap its pencil to write a note. They’re all kept here.', null],
+  ['stats', 'Statistics', 'Tap here for your recap, favorite topics and how much of the Bible you’ve read. The flame is your streak.', null],
+  ['gear', 'Settings', 'Change the translation and look, turn on the daily reminder, or take this tour again.', null],
 ];
-let tutorial = null;
+let tutorial = null, homeTour = null; // homeTour: Home's Topics row and the Saved/Notes pair
 
 /** The first time the app opens (not after an update): the tour. Settings can play it again. */
 function maybeTutorial() {
@@ -3204,59 +3216,111 @@ function maybeTutorial() {
   showTutorial(true);
 }
 
+/** What a step points at, on screen. */
+function tourTarget(key) {
+  if (!key) return null;
+  if (key.startsWith('tab')) return nav.cells[+key.slice(3)];
+  if (key === 'gear') return gear;
+  if (key === 'stats') return homeStats && homeStats.pr;
+  return homeTour && homeTour[key];
+}
+
 function showTutorial(anim) {
   if (tutorial || !bible) return;
   if (settings) closeSettings();
+  if (screen !== HOME) { navDir = 0; showHome(); setTimeout(() => showTutorial(anim), transitionsOn() ? 380 : 0); return; }
   anim = anim && transitionsOn();
-  const panel = el('fill'), dim = el('fill dim'), card = el('tutorial sheet notecard');
+  if (homeScroll) homeScroll.scrollTop = 0;
+  const panel = el('fill tour'), hole = el('thole'), finger = el('tfinger'), card = el('tutorial sheet notecard');
   card.setAttribute('role', 'dialog');
-  card.setAttribute('aria-label', 'Tutorial');
   const body = el('tbody'), dots = el('tdots');
-  const dotEls = TUTORIAL.map(() => { const d = el('tdot'); dots.appendChild(d); return d; });
-  const skip = tap(el('pill', [text('Skip', 14, { bold: true, color: C.sub })]), 'Skip the tutorial', () => closeTutorial());
+  const dotEls = TOUR.map(() => { const d = el('tdot'); dots.appendChild(d); return d; });
+  const skip = tap(el('pill', [text('Skip', 14, { bold: true, color: C.sub })]), 'Skip the tour', () => closeTutorial());
   const nextLabel = text('Next', 14, { bold: true, color: 'var(--bg)' });
   const next = tap(el('pill', [nextLabel], { background: 'var(--text)' }), 'Next', () => {
-    if (tutorial.step + 1 < TUTORIAL.length) go(tutorial.step + 1, 1); else closeTutorial();
+    if (tutorial.step + 1 < TOUR.length) go(tutorial.step + 1); else closeTutorial();
   });
-  card.append(body, dots, el('row', [skip, el('grow'), next], { marginTop: '18px', alignItems: 'center' }));
-  panel.append(dim, card);
+  card.append(body, dots, el('row', [skip, el('grow'), next], { marginTop: '16px', alignItems: 'center' }));
+  panel.append(hole, finger, card);
   panels.appendChild(panel);
-  tutorial = { panel, dim, card, step: 0 };
+  tutorial = { panel, hole, finger, card, step: 0, gesture: null };
+
   const fill = (i) => {
-    const [icon, title, words] = TUTORIAL[i];
-    const badge = diagonal(el('tbadge'));
-    badge.innerHTML = svg(icon);
-    body.replaceChildren(badge, text(title, 22, { color: C.text, bold: true, center: true, mt: 16 }),
-      text(words, 15, { color: C.sub, center: true, mt: 8, spacing: 1.2 }));
+    const [, title, words] = TOUR[i];
+    body.replaceChildren(text(title, 20, { color: C.text, bold: true }), text(words, 15, { color: C.sub, mt: 6, spacing: 1.2 }));
     dotEls.forEach((d, k) => d.classList.toggle('on', k === i));
-    const last = i === TUTORIAL.length - 1;
-    nextLabel.set(last ? 'Start' : 'Next');
-    next.setAttribute('aria-label', last ? 'Start' : 'Next');
+    const last = i === TOUR.length - 1;
+    nextLabel.set(last ? 'Done' : 'Next');
+    next.setAttribute('aria-label', last ? 'Done' : 'Next');
     skip.style.visibility = last ? 'hidden' : '';
-    card.setAttribute('aria-label', 'Tutorial, ' + (i + 1) + ' of ' + TUTORIAL.length + ': ' + title);
+    card.setAttribute('aria-label', 'Tour, ' + (i + 1) + ' of ' + TOUR.length + ': ' + title + '. ' + words);
   };
-  // The page's words slide out one way as the next ones slide in from the other.
-  function go(i, dir) {
+
+  // The spotlight goes to the step's target (scrolled into view first) and the card sits beside it.
+  const place = (i, moving) => {
+    const t = tourTarget(TOUR[i][0]), box = app.getBoundingClientRect(), pad = 6;
+    let r = null;
+    if (t && t.isConnected) {
+      const b = t.getBoundingClientRect();
+      r = { x: b.left - box.left - pad, y: b.top - box.top - pad, w: b.width + 2 * pad, h: b.height + 2 * pad };
+    }
+    const radius = t && t.closest && t.closest('.nav-row') ? 20 : 22;
+    Object.assign(hole.style, r ? { left: r.x + 'px', top: r.y + 'px', width: r.w + 'px', height: r.h + 'px', borderRadius: radius + 'px', opacity: 1 }
+      : { left: box.width / 2 + 'px', top: box.height / 2 + 'px', width: '0px', height: '0px', borderRadius: '0px', opacity: 1 });
+    hole.classList.toggle('moving', !!moving);
+    // Below the spotlight if it's in the top half, above it otherwise; in the middle when there's none.
+    const ch = card.offsetHeight, gap = 14, top = r ? (r.y + r.h / 2 < box.height / 2 ? r.y + r.h + gap : r.y - gap - ch) : (box.height - ch) / 2;
+    card.style.top = Math.max(12, Math.min(box.height - ch - 12, top)) + 'px';
+    // A finger shows the swipe.
+    if (tutorial.gesture) { tutorial.gesture.cancel(); tutorial.gesture = null; }
+    const g = TOUR[i][3];
+    finger.style.opacity = g ? 1 : 0;
+    if (g && transitionsOn()) {
+      const cx = box.width / 2 - 22, cy = (r ? Math.min(r.y, box.height * .62) : box.height * .3) - 70;
+      const k = g === 'up'
+        ? [{ transform: `translate(${cx}px, ${cy + 60}px)`, opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .75 }, { transform: `translate(${cx}px, ${cy - 60}px)`, opacity: 0 }]
+        : [{ transform: `translate(${cx + 90}px, ${cy}px)`, opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .75 }, { transform: `translate(${cx - 90}px, ${cy}px)`, opacity: 0 }];
+      tutorial.gesture = finger.animate(k, { duration: 1300, easing: 'cubic-bezier(.4,0,.2,1)', iterations: Infinity });
+    } else if (g) {
+      finger.style.transform = `translate(${box.width / 2 - 22}px, ${box.height * .3 - 70}px)`;
+    }
+  };
+
+  const reveal = (i) => {
+    const t = tourTarget(TOUR[i][0]);
+    // Home's rows may be below the fold: bring them up first.
+    if (t && homeScroll && homeScroll.contains(t)) {
+      const b = t.getBoundingClientRect(), view = homeScroll.getBoundingClientRect(), roomBelow = 190;
+      const over = b.bottom - (view.bottom - roomBelow), under = view.top + 80 - b.top;
+      const dy = over > 0 ? over : under > 0 ? -under : 0;
+      if (dy) {
+        homeScroll.scrollBy({ top: dy, behavior: transitionsOn() ? 'smooth' : 'auto' });
+        return transitionsOn() ? 320 : 0;
+      }
+    }
+    return 0;
+  };
+
+  function go(i) {
     tutorial.step = i;
-    if (!transitionsOn()) { fill(i); return; }
-    const out = body.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-28 * dir}px)` }],
-      { duration: 140, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
-    out.onfinish = () => {
+    const wait = reveal(i);
+    if (!transitionsOn()) { fill(i); place(i, true); return; }
+    const out = body.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 120, easing: 'ease-in', fill: 'forwards' });
+    setTimeout(() => {
       if (!tutorial) return;
       fill(i);
       out.cancel();
-      body.animate([{ opacity: 0, transform: `translateX(${28 * dir}px)` }, { opacity: 1, transform: 'none' }],
-        { duration: 220, easing: 'cubic-bezier(0,0,.2,1)' });
-      const badge = body.firstChild;
-      badge.animate([{ transform: 'scale(.6)' }, { transform: 'scale(1)' }], { duration: 360, easing: 'cubic-bezier(.34,1.56,.64,1)' });
-    };
+      place(i, true);
+      body.animate([{ opacity: 0, transform: 'translateY(4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
+    }, Math.max(120, wait));
   }
+
   fill(0);
+  place(0, false);
   syncHistory();
   if (!anim) return;
-  animate(dim, (t) => ({ opacity: t }), 260, (t) => Math.cos((t + 1) * Math.PI) / 2 + .5);
-  animate(card, (t) => ({ opacity: clamp01(t * 1.4), transform: `translate(-50%, -50%) scale(${.88 + .12 * t})` }), 380, overshoot(1.2));
-  popIn(body.firstChild, 120);
+  panel.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 260, easing: 'ease-out' });
+  animate(card, (t) => ({ opacity: clamp01(t * 1.4), transform: `scale(${.9 + .1 * t})` }), 380, overshoot(1.2));
 }
 
 function closeTutorial() {
@@ -3265,13 +3329,11 @@ function closeTutorial() {
   tutorial = null;
   prefs.put({ tutorial_seen: 1 });
   syncHistory();
+  if (t.gesture) t.gesture.cancel();
   if (!transitionsOn()) { t.panel.remove(); return; }
   t.panel.style.pointerEvents = 'none';
   t.panel.inert = true;
-  t.dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
-  const a = animate(t.card, (k) => ({ opacity: 1 - k, transform: `translate(-50%, -50%) scale(${1 - .06 * k})` }), 200, accel(1.6));
-  a.effect.updateTiming({ fill: 'both' });
-  a.onfinish = () => t.panel.remove();
+  t.panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-in', fill: 'forwards' }).onfinish = () => t.panel.remove();
 }
 
 function closeSettings() {
