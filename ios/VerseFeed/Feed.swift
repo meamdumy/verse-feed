@@ -339,6 +339,11 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     private let metrics = PageMetrics()
     private var drag: CGFloat = 0
     private var dragStart: CGFloat = 0
+    // A swipe that starts on a button (Share sits right where thumbs start) mustn't also press it:
+    // the buttons ignore presses during a swipe and just after one, as on the web.
+    private var swiping = false
+    private var swipeEnded: CFTimeInterval = 0
+    private var buttonsReady: Bool { !swiping && CACurrentMediaTime() - swipeEnded > 0.3 }
     private var travel = 0
     private let haptic = UIImpactFeedbackGenerator(style: .light)
     /// Only the feed on screen drives the shared background (not one sliding away).
@@ -477,10 +482,16 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
                               showContext: source.mode == .shuffle || source.mode == .saved,
                               showWrite: source.mode != .shuffle && source.mode != .saved,
                               bottomInset: bottomInset, light: light,
-                              onShare: { [weak self] in self?.onShare(v) },
-                              onContext: { [weak self] in self?.onContext(v) },
+                              onShare: { [weak self] in
+                                  guard let self, self.buttonsReady else { return }
+                                  self.onShare(v)
+                              },
+                              onContext: { [weak self] in
+                                  guard let self, self.buttonsReady else { return }
+                                  self.onContext(v)
+                              },
                               onLike: { [weak self, weak model] in
-                                  guard let self, let model else { return }
+                                  guard let self, let model, self.buttonsReady else { return }
                                   if !model.liked { self.likeHaptic.impactOccurred(intensity: 0.6) }
                                   self.setLiked(v, !model.liked)
                               },
@@ -494,11 +505,11 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
                                   self.setLiked(v, true) // like TikTok: a double tap only ever likes
                               },
                               onInfo: { [weak self, weak model] in
-                                  guard let self, let model else { return }
+                                  guard let self, let model, self.buttonsReady else { return }
                                   self.toggleNotes(model)
                               },
                               onWrite: { [weak self, weak model] in
-                                  guard let self, let model else { return }
+                                  guard let self, let model, self.buttonsReady else { return }
                                   if model.notesOpen { self.toggleNotes(model) }
                                   model.writing = true
                                   self.onWrite(noteId, model.ref, model.writeFrame)
@@ -630,12 +641,15 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     @objc private func panned(_ g: UIPanGestureRecognizer) {
         switch g.state {
         case .began:
+            swiping = true
             finishSettle() // swiping again mid-animation chains straight on
             stopIntro()
             dragStart = drag
         case .changed:
             applyDrag(dragStart + g.translation(in: view).y)
         case .ended, .cancelled, .failed:
+            swiping = false
+            swipeEnded = CACurrentMediaTime()
             release(velocity: g.velocity(in: view).y)
         default:
             break
