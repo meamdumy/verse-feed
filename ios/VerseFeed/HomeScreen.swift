@@ -45,6 +45,7 @@ struct HomeScreen: View {
                             }
                             .buttonStyle(BounceStyle())
                             .accessibilityLabel("Settings")
+                            .tourTarget("gear")
                         }
                         .padding(.bottom, 8)
 
@@ -57,7 +58,10 @@ struct HomeScreen: View {
                             row("Start reading", "Genesis 1:1, one verse at a time") { app.go(.feed(.read, 0), from: .trailing) }
                         }
                         ProgressTile(tracker: app.tracker, bible: bible)
+                            .tourTarget("stats")
                         row("Topics", app.topicsSubtitle(bible)) { app.go(.topics, from: .trailing) }
+                            .tourTarget("topics")
+                            .id("tourTopics")
                         // Saved verses and your notes, side by side.
                         HStack(alignment: .top, spacing: 10) {
                             row("Saved verses", likes.count == 0 ? "Double-tap a verse" : Likes.countText(likes.count)) {
@@ -72,6 +76,8 @@ struct HomeScreen: View {
                             }
                         }
                         .fixedSize(horizontal: false, vertical: true)
+                        .tourTarget("pair")
+                        .id("tourPair")
 
                         Spacer(minLength: 28)
 
@@ -127,6 +133,11 @@ struct HomeScreen: View {
                 })
                 .onChange(of: app.homeScrollToTop) { _, _ in
                     withAnimation(.snappy) { proxy.scrollTo("top", anchor: .top) }
+                }
+                // The tour brings what it points at into view.
+                .onChange(of: app.tourScroll) { _, id in
+                    guard let id else { return }
+                    withAnimation(.snappy) { proxy.scrollTo(id, anchor: id == "top" ? .top : .center) }
                 }
                 .onAppear {
                     if app.homeScrollToBottom {

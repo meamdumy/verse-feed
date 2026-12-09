@@ -107,6 +107,11 @@ final class AppState: ObservableObject {
     var notesQuery = "" // the search on Your notes
     var notesTop: Int? // where the notes list was scrolled to
     let topicViews = TopicViews(defaults: .standard)
+    /// The guided tour of Home: on screen, on its way out, where its targets are, and where Home should scroll.
+    @Published var tourOn = false
+    @Published var tourLeaving = false
+    let tourFrames = TourFrames()
+    @Published var tourScroll: String?
     let reminder = Reminder()
     var savedTop: Int? // where the saved list was scrolled to
     private var toastGen = 0
@@ -159,6 +164,7 @@ final class AppState: ObservableObject {
                 self.backdrop.animate(to: Palettes.forVerse(self.dailyIndex))
                 self.applyLaunchScreen()
                 if self.reminder.takePending() { self.openDaily() } // opened by a tap on the daily notification
+                else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.maybeTour() } } // the first time only
                 #if DEBUG
                 if self.uiTest {
                     DispatchQueue.global().async {
@@ -258,6 +264,7 @@ final class AppState: ObservableObject {
         finishSwipe()
         if settingsOpen { closeSettings(); return }
         if noteEditing != nil { closeNote(noteDraft); return }
+        if tourOn { closeTour(); return }
         switch screen {
         case .feed(let m, _):
             if m == .linked { leaveLinked() }

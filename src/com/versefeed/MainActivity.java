@@ -2980,7 +2980,7 @@ public final class MainActivity extends Activity {
         card.addView(s4, matchWrap(0, 0));
 
         // A notification with the verse of the day each morning (off until turned on).
-        LinearLayout s5 = settingSection(card, "Daily reminder", new String[]{"Off", "On"}, new int[]{0, 1},
+        LinearLayout s5 = settingSection(card, "Daily reminder", new String[]{"On", "Off"}, new int[]{1, 0},
                 ReminderJob.ON, 0, this::reminderChanged);
         reminderStatus = text(reminderState(), 13, color(R.color.subtext));
         reminderStatus.setPadding(dp(4), 0, dp(4), 0);

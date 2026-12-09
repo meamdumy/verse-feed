@@ -73,6 +73,11 @@ struct RootView: View {
                     .zIndex(2)
             }
 
+            if app.tourOn {
+                TourOverlay()
+                    .zIndex(2)
+            }
+
             if let e = app.noteEditing {
                 NoteOverlay(editing: e, text: app.myNotes.text(e.id))
                     .id(e.id)
@@ -153,6 +158,7 @@ struct BottomBar: View {
                 .buttonStyle(BounceStyle())
                 .accessibilityLabel(names[i])
                 .accessibilityAddTraits(i == active ? .isSelected : [])
+                .tourTarget("tab\(i)")
             }
         }
         .overlay(alignment: .top) {
@@ -233,12 +239,13 @@ struct SettingsOverlay: View {
                 // A notification with the verse of the day each morning (off until turned on).
                 VStack(alignment: .leading, spacing: 0) {
                     label("Daily reminder")
-                    Segmented(options: ["Off", "On"], selected: reminderOn ? 1 : 0) { i in
-                        reminderOn = i == 1
+                    Segmented(options: ["On", "Off"], selected: reminderOn ? 0 : 1) { i in
+                        let on = i == 0
+                        reminderOn = on
                         guard let b = app.bible else { return }
-                        app.reminder.set(i == 1, b) { ok in
+                        app.reminder.set(on, b) { ok in
                             reminderOn = ok
-                            if i == 1 && !ok { app.say("Allow notifications for Verse Feed to get the daily reminder") }
+                            if on && !ok { app.say("Allow notifications for Verse Feed to get the daily reminder") }
                         }
                     }
                     Text(reminderOn ? "The verse of the day, each morning" : "Get the verse of the day as a notification")
@@ -246,6 +253,24 @@ struct SettingsOverlay: View {
                         .padding(.horizontal, 4).padding(.top, 8)
                 }
                 .popIn(shown, delay: 0.28)
+
+                // The tour of Home that opens the first time, again.
+                VStack(alignment: .leading, spacing: 0) {
+                    label("Help")
+                    Button {
+                        app.closeSettings()
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { app.showTour() }
+                    } label: {
+                        Text("Replay tutorial")
+                            .font(.system(size: 14, weight: .bold))
+                            .foregroundStyle(c.text)
+                            .frame(maxWidth: .infinity)
+                            .padding(.vertical, 13)
+                            .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(c.track))
+                    }
+                    .buttonStyle(BounceStyle())
+                }
+                .popIn(shown, delay: 0.325)
             }
             .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
             }

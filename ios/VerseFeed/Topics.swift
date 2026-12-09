@@ -49,11 +49,17 @@ final class TopicViews {
         defaults.set(s, forKey: TopicViews.key)
     }
 
+    /// The most first; ties in tag order.
+    static func order(_ a: (tag: Int, count: Int), _ b: (tag: Int, count: Int)) -> Bool {
+        if a.count != b.count { return a.count > b.count }
+        return a.tag < b.tag
+    }
+
     /// (tag, views) from that day on, the most first.
     func since(_ from: Int) -> [(tag: Int, count: Int)] {
         var c: [Int: Int] = [:]
         for (day, d) in days where day >= from { for (t, n) in d { c[t, default: 0] += n } }
-        return c.map { (tag: $0.key, count: $0.value) }.sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag < $1.tag }
+        return c.map { (tag: $0.key, count: $0.value) }.sorted(by: TopicViews.order)
     }
 }
 
@@ -153,7 +159,7 @@ extension AppState {
                 if t < tags.messages { c[t, default: 0] += 1 }
             }
         }
-        return c.map { (tag: $0.key, count: $0.value) }.sorted { $0.count != $1.count ? $0.count > $1.count : $0.tag < $1.tag }
+        return c.map { (tag: $0.key, count: $0.value) }.sorted(by: TopicViews.order)
     }
 
     /// The ten topics on the Topics page: yours first, then the Bible's most common ones.
@@ -161,8 +167,9 @@ extension AppState {
         var top = Array(topicCounts(b).prefix(10))
         if top.count < 10 {
             let have = Set(top.map(\.tag)), tags = b.tags
-            let common = (0..<tags.messages).filter { !have.contains($0) }
-                .sorted { tags.lists[$0].count != tags.lists[$1].count ? tags.lists[$0].count > tags.lists[$1].count : $0 < $1 }
+            let size: [Int] = tags.lists.map { $0.count }
+            var common: [Int] = Array(0..<tags.messages).filter { !have.contains($0) }
+            common.sort { (x: Int, y: Int) -> Bool in size[x] != size[y] ? size[x] > size[y] : x < y }
             for t in common.prefix(10 - top.count) { top.append((tag: t, count: 0)) }
         }
         return top
