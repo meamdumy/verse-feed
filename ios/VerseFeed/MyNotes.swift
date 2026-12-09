@@ -15,6 +15,8 @@ final class MyNotes {
         if let s = defaults.string(forKey: MyNotes.key), let d = s.data(using: .utf8),
            let o = try? JSONSerialization.jsonObject(with: d) as? [String: [String: Any]] {
             notes = o
+        } else if let o = defaults.dictionary(forKey: MyNotes.key) as? [String: [String: Any]] {
+            notes = o // given as a dictionary (UI tests' launch arguments)
         }
     }
 

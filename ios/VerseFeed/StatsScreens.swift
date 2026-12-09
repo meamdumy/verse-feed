@@ -436,6 +436,7 @@ struct StatsScreen: View {
         .onAppear {
             let saved = app.defaults.object(forKey: "recap_days") == nil ? 7 : app.defaults.integer(forKey: "recap_days")
             range = StatsScreen.days.firstIndex(of: saved) ?? 0
+            tracker.flush() // today's time so far (once: it updates the tracker, which redraws this page)
             shown = true
         }
     }
@@ -474,7 +475,6 @@ struct Recap {
     init(app: AppState, bible: Bible, days n0: Int) {
         days = n0
         let t = app.tracker, today = Tracker.today
-        t.flush() // today's time so far
         let all = n0 == 0
         let n = all ? today - min(t.firstDay, t.firstLogDay) + 1 : n0
         let first = today - n + 1

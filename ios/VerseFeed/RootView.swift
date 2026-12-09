@@ -275,7 +275,7 @@ struct SettingsOverlay: View {
             .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
             }
             .frame(width: min(360, UIScreen.main.bounds.width - 32))
-            .frame(maxHeight: UIScreen.main.bounds.height - 200) // scrolls on a short screen
+            .frame(maxHeight: UIScreen.main.bounds.height - 300) // clear of the bottom bar; scrolls on a short screen
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(c.stroke, lineWidth: 1))
             .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
