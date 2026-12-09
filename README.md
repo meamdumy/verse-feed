@@ -21,6 +21,7 @@ This is the alternative to BibleScroll that helps you to get back into your bibl
 - **Browse**: you can look stuff up
 - **Streak**: see how long you spend on the app, which days, and how many days in a row
 - **Footnotes**: Tyndale Open Study Notes, WEB footnotes, and BSB footnotes. All human written
+- **Notes**: You can take notes
 - **Progress Tracker**: Track your progress, down to the very book
 - **Settings**: Dark/Light/Colorful(my fav) Mode, change translation, clear/remove algorithm
 - **Translation**: WEB or BSB. (NIV ripoffs that are open source)
