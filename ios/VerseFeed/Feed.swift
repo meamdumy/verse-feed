@@ -58,7 +58,8 @@ final class FeedSession: ObservableObject {
     @Published var counterVerse: Int
 
     init(app: AppState, bible: Bible, mode: FeedMode, start: Int, textWidth: CGFloat) {
-        let order: [Int]? = mode == .saved ? (app.savedOrder.isEmpty ? [0] : app.savedOrder) : nil // fixed while you swipe through it
+        let list = app.order(mode)
+        let order: [Int]? = mode.isList ? (list.isEmpty ? [0] : list) : nil // fixed while you swipe through it
         let shuffle = mode == .shuffle ? app.shuffleFeed(bible) : nil
         let src = FeedSource(bible: bible, mode: mode, order: order, shuffle: shuffle, textWidth: textWidth)
         let d = app.defaults
@@ -479,8 +480,8 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
         let noteId = Likes.id(source.bible, v)
         model.hasNote = myNotes.has(noteId)
         return PageController(model: model, metrics: metrics, colors: colors,
-                              showContext: source.mode == .shuffle || source.mode == .saved,
-                              showWrite: source.mode != .shuffle && source.mode != .saved,
+                              showContext: source.mode == .shuffle || source.mode == .saved || source.mode == .topic,
+                              showWrite: source.mode != .shuffle && source.mode != .saved && source.mode != .topic,
                               bottomInset: bottomInset, light: light,
                               onShare: { [weak self] in
                                   guard let self, self.buttonsReady else { return }
@@ -854,10 +855,13 @@ struct FeedScreen: View {
                       }
                       session.counterVerse = session.source.verse(key)
                       app.feedShows(session.counterVerse, layer: layer)
-                      if layer == app.screenID { app.tracker.mark(session.source.bible, session.counterVerse) }
+                      if layer == app.screenID {
+                          app.tracker.mark(session.source.bible, session.counterVerse)
+                          if FeedSource.part(key) == 0 { app.topicViews.saw(session.source.bible, session.counterVerse) }
+                      }
                   },
                   onShare: { app.share($0) },
-                  onContext: { v in app.go(.feed(.read, v), from: mode == .saved ? .trailing : .leading) },
+                  onContext: { v in app.go(.feed(.read, v), from: mode.isList ? .trailing : .leading) },
                   onOpenVerse: { v in app.openLinked(v) },
                   myNotes: app.myNotes,
                   onWrite: { id, ref, from in app.openNote(id, ref: ref, from: from) },
@@ -869,7 +873,10 @@ struct FeedScreen: View {
             .ignoresSafeArea()
             .onAppear {
                 // A verse counts as read once it's on screen; not while the feed is only peeked at in a swipe.
-                if layer == app.screenID { app.tracker.mark(session.source.bible, session.counterVerse) }
+                if layer == app.screenID {
+                    app.tracker.mark(session.source.bible, session.counterVerse)
+                    app.topicViews.saw(session.source.bible, session.counterVerse)
+                }
                 if layer == app.screenID, app.counterVerse == nil {
                     // Arriving from another tab: the counter slides in with the feed.
                     withAnimation(AppState.slide) { app.counterVerse = session.counterVerse }

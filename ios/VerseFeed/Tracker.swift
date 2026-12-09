@@ -79,6 +79,15 @@ final class Tracker: ObservableObject {
     var daysOpened: Int { days.count }
     var firstDay: Int { days.min() ?? Tracker.today }
 
+    /// The first day the day log counted anything (today if nothing yet).
+    var firstLogDay: Int { log.keys.min() ?? Tracker.today }
+
+    /// Midnight at the start of a day number, on the phone's own calendar.
+    static func date(_ day: Int) -> Date {
+        let p = parts(day)
+        return Calendar.current.date(from: DateComponents(year: p.year, month: p.month, day: p.day)) ?? Date()
+    }
+
     /// Days in a row up to today (or up to yesterday, until today is counted).
     var streak: Int {
         var d = Tracker.today, n = 0

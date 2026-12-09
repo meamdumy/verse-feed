@@ -57,11 +57,21 @@ struct HomeScreen: View {
                             row("Start reading", "Genesis 1:1, one verse at a time") { app.go(.feed(.read, 0), from: .trailing) }
                         }
                         ProgressTile(tracker: app.tracker, bible: bible)
-                        row("Shuffle", app.shuffleSubtitle) { app.selectTab(2) }
-                        row("Saved verses", likes.count == 0 ? "Double-tap a verse to save it" : Likes.countText(likes.count)) {
-                            app.savedTop = nil
-                            app.go(.saved, from: .trailing)
+                        row("Topics", app.topicsSubtitle(bible)) { app.go(.topics, from: .trailing) }
+                        // Saved verses and your notes, side by side.
+                        HStack(alignment: .top, spacing: 10) {
+                            row("Saved verses", likes.count == 0 ? "Double-tap a verse" : Likes.countText(likes.count)) {
+                                app.savedTop = nil
+                                app.go(.saved, from: .trailing)
+                            }
+                            let notes = app.myNotes.count
+                            row("Your notes", notes == 0 ? "Tap the pencil" : MyNotes.countText(notes)) {
+                                app.notesTop = nil
+                                app.notesQuery = ""
+                                app.go(.notes, from: .trailing)
+                            }
                         }
+                        .fixedSize(horizontal: false, vertical: true)
 
                         Spacer(minLength: 28)
 
@@ -207,7 +217,7 @@ struct HomeScreen: View {
                 Text(subtitle).font(.system(size: 14)).foregroundStyle(c.subtext)
             }
             .padding(.horizontal, 18).padding(.vertical, 15)
-            .frame(maxWidth: .infinity, alignment: .leading)
+            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
             .background(RoundedRectangle(cornerRadius: 18, style: .continuous).fill(c.surface))
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(c.stroke, lineWidth: 1))
         }

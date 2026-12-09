@@ -16,6 +16,7 @@ struct VerseFeedApp: App {
                 // The time just spent goes into the day's total.
                 .onReceive(NotificationCenter.default.publisher(for: UIApplication.willResignActiveNotification)) { _ in
                     app.tracker.exit()
+                    app.topicViews.flush()
                 }
         }
     }
@@ -177,6 +178,7 @@ struct BottomBar: View {
 struct SettingsOverlay: View {
     @EnvironmentObject var app: AppState
     @State private var shown = false
+    @State private var reminderOn = UserDefaults.standard.integer(forKey: Reminder.key) != 0
 
     var body: some View {
         let c = app.ui
@@ -185,6 +187,7 @@ struct SettingsOverlay: View {
                 .ignoresSafeArea()
                 .onTapGesture { app.closeSettings() }
 
+            FitOrScroll {
             VStack(alignment: .leading, spacing: 0) {
                 Text("Settings").font(.system(size: 20, weight: .bold)).foregroundStyle(c.text)
                     .popIn(shown, delay: 0.06)
@@ -226,9 +229,28 @@ struct SettingsOverlay: View {
                         .padding(.top, 10)
                 }
                 .popIn(shown, delay: 0.235)
+
+                // A notification with the verse of the day each morning (off until turned on).
+                VStack(alignment: .leading, spacing: 0) {
+                    label("Daily reminder")
+                    Segmented(options: ["Off", "On"], selected: reminderOn ? 1 : 0) { i in
+                        reminderOn = i == 1
+                        guard let b = app.bible else { return }
+                        app.reminder.set(i == 1, b) { ok in
+                            reminderOn = ok
+                            if i == 1 && !ok { app.say("Allow notifications for Verse Feed to get the daily reminder") }
+                        }
+                    }
+                    Text(reminderOn ? "The verse of the day, each morning" : "Get the verse of the day as a notification")
+                        .font(.system(size: 13)).foregroundStyle(c.subtext)
+                        .padding(.horizontal, 4).padding(.top, 8)
+                }
+                .popIn(shown, delay: 0.28)
             }
             .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
+            }
             .frame(width: min(360, UIScreen.main.bounds.width - 32))
+            .frame(maxHeight: UIScreen.main.bounds.height - 200) // scrolls on a short screen
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(c.stroke, lineWidth: 1))
             .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
@@ -251,6 +273,18 @@ struct SettingsOverlay: View {
             .font(.system(size: 12, weight: .bold)).tracking(1.2)
             .foregroundStyle(app.ui.subtext)
             .padding(.top, 18).padding(.bottom, 8).padding(.leading, 4)
+    }
+}
+
+/// Its content as it is if it fits, otherwise in a scroll view.
+struct FitOrScroll<Content: View>: View {
+    @ViewBuilder let content: () -> Content
+
+    var body: some View {
+        ViewThatFits(in: .vertical) {
+            content()
+            ScrollView(showsIndicators: false) { content() }
+        }
     }
 }
 

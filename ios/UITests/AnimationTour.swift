@@ -174,7 +174,7 @@ final class AnimationTour: XCTestCase {
             dayB.tap(); step("day-close"); pause(1.5)
         } else { XCTFail("no day to pick") }
         tap("Back", "streak-back"); pause(1.5)
-        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Progress'")).firstMatch.tap(); step("progress-open"); pause(2.5)
+        app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Statistics'")).firstMatch.tap(); step("progress-open"); pause(2.5)
         tap("Back", "progress-back"); pause(1.5)
 
         // Go to: push, tile cascade, then search results popping in.

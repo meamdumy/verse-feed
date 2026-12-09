@@ -79,7 +79,7 @@ final class Likes: ObservableObject {
     }
 
     /// Highest verse number a chapter has in either translation (they differ only in Romans 14 and 16).
-    private static func lastVerse(_ b: Bible, _ book: Int, _ ch: Int) -> Int {
+    static func lastVerse(_ b: Bible, _ book: Int, _ ch: Int) -> Int {
         let last = b.lastVerseNumber(book, ch)
         return book == 44 ? max(last, ch == 14 ? 26 : ch == 16 ? 27 : 0) : last
     }

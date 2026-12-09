@@ -8,9 +8,17 @@ enum FeedMode: Int {
     case daily = 2 // today's verse in context: part of Home, keeps its own place
     case saved = 3 // swiping through the liked verses: part of Home
     case linked = 4 // a verse a note links to, in context: keeps its own place, Back returns to the note's feed
+    case topic = 5 // a topic's verses: part of Home
+    case noted = 6 // the verses you've written notes on: part of Home
 
-    var posKey: String { ["read_pos", "shuffle_pos", "daily_pos", "saved_pos", "linked_pos"][rawValue] }
-    var partKey: String { ["read_part", "shuffle_part", "daily_part", "saved_part", "linked_part"][rawValue] }
+    var posKey: String { ["read_pos", "shuffle_pos", "daily_pos", "saved_pos", "linked_pos", "topic_pos", "noted_pos"][rawValue] }
+    var partKey: String { ["read_part", "shuffle_part", "daily_part", "saved_part", "linked_part", "topic_part", "noted_part"][rawValue] }
+
+    /// The feeds over a list of verses, each opened from a page off Home.
+    var isList: Bool { self == .saved || self == .topic || self == .noted }
+
+    /// The page a feed over a list is opened from.
+    var listPage: Screen { self == .topic ? .topics : self == .noted ? .notes : .saved }
 
     /// The feed a note's link was followed from (what `.linked` belongs to).
     static var linkedFrom: FeedMode = .read
@@ -24,7 +32,18 @@ enum Screen: Equatable {
     case verses(Int, Int)
     case saved // the list of liked verses (part of Home)
     case streak // the calendar of days opened (part of Home)
-    case progress // how much of each book you've read (part of Home)
+    case stats // your recap, favourite topics and Bible progress (part of Home)
+    case testament(Int) // a testament's books, from Statistics
+    case notes // your notes (part of Home)
+    case topics // your top ten topics (part of Home)
+
+    /// The pages off Home: Back (or a swipe to the right) returns to it.
+    var isHomePage: Bool {
+        switch self {
+        case .saved, .streak, .stats, .testament, .notes, .topics: return true
+        default: return false
+        }
+    }
 
     var isFeed: Bool {
         if case .feed = self { return true }
@@ -34,7 +53,7 @@ enum Screen: Equatable {
     /// Which bottom-bar tab this screen belongs to.
     var tab: Int {
         switch self {
-        case .home, .saved, .streak, .progress: return 0
+        case .home, .saved, .streak, .stats, .testament, .notes, .topics: return 0
         case .feed(let m0, _):
             let m = m0 == .linked ? FeedMode.linkedFrom : m0
             return m == .read ? 1 : m == .shuffle ? 2 : 0
@@ -83,6 +102,12 @@ final class AppState: ObservableObject {
     var noteDraft = ""
     let tracker = Tracker(defaults: .standard)
     var savedOrder: [Int] = [] // the liked verses as indexes into this translation, newest first
+    var topicOrder: [Int] = [] // the verses of the topic last opened
+    var notedOrder: [Int] = [] // the verses of the notes listed (as searched)
+    var notesQuery = "" // the search on Your notes
+    var notesTop: Int? // where the notes list was scrolled to
+    let topicViews = TopicViews(defaults: .standard)
+    let reminder = Reminder()
     var savedTop: Int? // where the saved list was scrolled to
     private var toastGen = 0
     private var themeCovers: [UIView] = []
@@ -127,9 +152,13 @@ final class AppState: ObservableObject {
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { _ = Notes.load(codes: b.codes) }
             DispatchQueue.main.async {
                 self.bible = b
+                self.topicOrder = self.topicTag.map { b.tags.lists[$0].map(Int.init) } ?? []
+                self.reminder.app = self
+                self.reminder.schedule(b)
                 self.translationStatus = b.translation.title
                 self.backdrop.animate(to: Palettes.forVerse(self.dailyIndex))
                 self.applyLaunchScreen()
+                if self.reminder.takePending() { self.openDaily() } // opened by a tap on the daily notification
                 #if DEBUG
                 if self.uiTest {
                     DispatchQueue.global().async {
@@ -158,7 +187,9 @@ final class AppState: ObservableObject {
             screen = .saved
         case "saved-empty": screen = .saved
         case "streak": screen = .streak
-        case "progress": screen = .progress
+        case "progress", "stats": screen = .stats
+        case "notes": screen = .notes
+        case "topics": screen = .topics
         default: break
         }
         screenID = UUID()
@@ -197,7 +228,7 @@ final class AppState: ObservableObject {
             if case .feed(.linked, _) = screen { leaveLinked() } // back to the feed its note was in
             else if tab == 0 {
                 if case .feed(.daily, _) = screen { leaveDaily(toBottom: false) }
-                else if case .feed = screen { go(.saved, from: .leading) } // the saved feed steps back to its list
+                else if case .feed(let m, _) = screen { go(m.listPage, from: .leading) } // a list's feed steps back to its page
                 else if screen != .home { go(.home, from: .leading) }
                 else { homeScrollToTop += 1 }
             }
@@ -231,8 +262,9 @@ final class AppState: ObservableObject {
         case .feed(let m, _):
             if m == .linked { leaveLinked() }
             else if m == .daily { leaveDaily(toBottom: true) }
-            else { go(m == .saved ? .saved : .home, from: .leading) }
-        case .saved, .streak, .progress: go(.home, from: .leading)
+            else { go(m.isList ? m.listPage : .home, from: .leading) }
+        case .testament: go(.stats, from: .leading)
+        case .saved, .streak, .stats, .notes, .topics: go(.home, from: .leading)
         case .books: go(browseReturn, from: .leading)
         case .chapters: go(.books, from: .leading)
         case .verses(let b, _):
@@ -282,7 +314,29 @@ final class AppState: ObservableObject {
     /// Back from a linked verse to the feed its note was in, at the verse it was on.
     func leaveLinked() {
         let m = FeedMode.linkedFrom
-        go(m == .saved && savedOrder.isEmpty ? .saved : .feed(m, -1), from: .leading)
+        go(m.isList && order(m).isEmpty ? m.listPage : .feed(m, -1), from: .leading)
+    }
+
+    /// The verses a feed over a list runs through.
+    func order(_ m: FeedMode) -> [Int] { m == .topic ? topicOrder : m == .noted ? notedOrder : savedOrder }
+
+    /// A topic's verses as a feed, in Bible order; it keeps your place while it's the last one you opened.
+    func openTopic(_ t: Int) {
+        guard let bible else { return }
+        let same = t == topicTag
+        topicOrder = bible.tags.lists[t].map(Int.init)
+        if !same {
+            defaults.set(t, forKey: "topic_tag")
+            defaults.set(0, forKey: "topic_pos")
+            defaults.set(0, forKey: "topic_part")
+        }
+        go(.feed(.topic, same ? -1 : 0), from: .trailing)
+    }
+
+    var topicTag: Int? {
+        guard defaults.object(forKey: "topic_tag") != nil else { return nil }
+        let t = defaults.integer(forKey: "topic_tag")
+        return t >= 0 ? t : nil
     }
 
     func leaveDaily(toBottom: Bool) {
@@ -531,6 +585,9 @@ final class AppState: ObservableObject {
                 self.defaults.set(0, forKey: "shuffle_part")
                 self.shuffle = nil
                 self.savedOrder = self.savedIndexes(nb)
+                self.topicOrder = self.topicTag.map { nb.tags.lists[$0].map(Int.init) } ?? []
+                self.notedOrder = self.matchingNotes.compactMap { Likes.index(nb, $0.id) }
+                self.reminder.schedule(nb)
                 let cover = self.coverScreen()
                 var tx = Transaction()
                 tx.disablesAnimations = true

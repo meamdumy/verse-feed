@@ -111,14 +111,14 @@ final class StatsTests: XCTestCase {
     func test1Home() {
         launch(days: [40, 39, 38, 20, 6, 5, 4, 3, 2, 1])
         XCTAssertTrue(button("Streak: 7 days").exists, "opening counts today: 7 in a row")
-        XCTAssertTrue(button("Progress: 0% of the Bible read").exists)
-        let st = button("Streak"), pr = button("Progress"), gear = app.buttons["Settings"].firstMatch
+        XCTAssertTrue(button("Statistics: 0% of the Bible read").exists)
+        let st = button("Streak"), pr = button("Statistics"), gear = app.buttons["Settings"].firstMatch
         XCTAssertEqual(st.frame.midY, gear.frame.midY, accuracy: 1, "the streak sits beside the gear")
         XCTAssertEqual(gear.frame.minX - st.frame.maxX, 10, accuracy: 1.5)
         XCTAssertEqual(st.frame.height, 44, accuracy: 1)
         let start = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Continue reading' OR label BEGINSWITH 'Start reading'")).firstMatch
         XCTAssertEqual(pr.frame.minY - start.frame.maxY, 10, accuracy: 1.5, "progress right under Start reading")
-        XCTAssertLessThan(pr.frame.maxY, button("Shuffle").frame.minY)
+        XCTAssertLessThan(pr.frame.maxY, button("Topics").frame.minY)
         XCTAssertFalse(app.buttons["Notes"].exists, "no info button on Home")
         shot("home")
 
@@ -159,32 +159,34 @@ final class StatsTests: XCTestCase {
         XCTAssertTrue(text("GENESIS 1:1").exists, "Read")
         for _ in 0..<3 { app.windows.firstMatch.swipeUp(velocity: .fast); pause(1) }
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
-        button("Progress").tap(); pause(2)
-        XCTAssertTrue(text("4 verses of").exists, "four verses read")
-        XCTAssertTrue(app.otherElements["Genesis: 0.2% read"].exists || text("0.2%").exists)
-        shot("progress-4")
+        button("Statistics").tap(); pause(2)
+        XCTAssertTrue(text("4 of ").exists, "four verses read")
+        shot("stats-4")
         flick(-1); XCTAssertTrue(onHome)
 
         // Peeking at Read without going there counts nothing.
         launch(days: [], read: "")
         point(0.8, 0.45).press(forDuration: 0.02, thenDragTo: point(0.65, 0.45), withVelocity: 300, thenHoldForDuration: 0.4); pause(1)
         XCTAssertTrue(onHome, "a short drag goes back")
-        button("Progress").tap(); pause(1.5)
-        XCTAssertTrue(text("0 verses of").exists, "peeking counts nothing")
+        button("Statistics").tap(); pause(1.5)
+        XCTAssertTrue(text("0 of ").exists, "peeking counts nothing")
 
         // Counted by book, chapter and verse; the bars fill to each book's share.
         launch(days: [], read: "0.1=ffffffff;42.3=ffff;65.22=fffffff")
-        XCTAssertTrue(button("Progress: 0.2% of the Bible read").exists)
-        button("Progress").tap(); pause(2.5)
-        XCTAssertTrue(text("68 verses of").exists)
+        XCTAssertTrue(button("Statistics: 0.2% of the Bible read").exists)
+        button("Statistics").tap(); pause(2.5)
+        XCTAssertTrue(text("68 of ").exists)
+        app.swipeUp(); pause(1)
+        button("Old Testament").tap(); pause(2)
         XCTAssertTrue(app.descendants(matching: .any)["Genesis: 2% read"].exists, "Genesis")
         XCTAssertTrue(app.descendants(matching: .any)["Exodus: 0% read"].exists, "Exodus")
-        shot("progress")
-        app.swipeUp(); app.swipeUp(); pause(1)
+        shot("old-testament")
+        app.buttons["Back"].firstMatch.tap(); pause(1.5)
+        button("New Testament").tap(); pause(2)
         XCTAssertTrue(app.descendants(matching: .any)["John: 1.8% read"].exists, "John")
         app.swipeUp(); app.swipeUp(); pause(1)
         XCTAssertTrue(app.descendants(matching: .any)["Revelation: 5.1% read"].exists, "Revelation")
-        shot("progress-end")
+        shot("new-testament")
     }
 
     func test3ClearProgress() {
@@ -227,7 +229,7 @@ final class StatsTests: XCTestCase {
         pause(2.5)
         XCTAssertTrue(button("Clear progress").exists, "a button again")
         point(0.5, 0.92).tap(); pause(1.5)
-        XCTAssertTrue(button("Progress: 0% of the Bible read").exists)
+        XCTAssertTrue(button("Statistics: 0% of the Bible read").exists)
     }
 
     func test5Day() {
@@ -251,13 +253,59 @@ final class StatsTests: XCTestCase {
         XCTAssertEqual(app.buttons.matching(NSPredicate(format: "label == %@", label(-3))).count, 0, "days not opened aren't buttons")
     }
 
+    /// Your notes (search, a note's verse), Topics and a topic's feed, the recap, and Home's paired tiles.
+    func test7NotesTopicsStats() {
+        let id = { (b: Int, c: Int, v: Int) in (b << 16) | (c << 8) | v }
+        let notes = "{\"\(id(42, 3, 16))\":{\"t\":\"God so loved the world\",\"at\":1796670370907},"
+            + "\"\(id(18, 23, 1))\":{\"t\":\"The Lord is my shepherd: peace\",\"at\":1796000000000}}"
+        launch(days: [1], extra: ["-my_notes", notes, "-likes", "\(id(18, 23, 2))=1796000000000"])
+        let saved = button("Saved verses"), mine = button("Your notes")
+        XCTAssertTrue(saved.exists && mine.exists)
+        XCTAssertEqual(saved.frame.midY, mine.frame.midY, accuracy: 1, "side by side")
+        XCTAssertGreaterThan(mine.frame.minX, saved.frame.maxX, "notes right of saved")
+        XCTAssertTrue(text("2 notes").exists)
+        shot("home-tiles")
+
+        mine.tap(); pause(1.5)
+        XCTAssertTrue(text("John 3:16").exists && text("Psalm 23:1").exists, "both notes")
+        let search = app.textFields["Search your notes"].firstMatch
+        XCTAssertTrue(search.exists)
+        search.tap(); search.typeText("peace"); pause(1)
+        XCTAssertFalse(text("John 3:16").exists, "searched away")
+        shot("notes-search")
+        button("Psalm 23:1").tap(); pause(2)
+        XCTAssertTrue(text("PSALM 23:1").exists, "the note's verse")
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Your note'")).firstMatch.exists, "its pencil, written")
+        flick(-1) // a swipe to the right: back to the list
+        pause(1)
+        XCTAssertTrue(text("Your notes").exists, "back to the list")
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+
+        button("Topics").tap(); pause(1.5)
+        XCTAssertTrue(text("Your top 10").exists)
+        let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'of yours'")).firstMatch
+        XCTAssertTrue(first.exists, "a topic of yours")
+        shot("topics")
+        first.tap(); pause(2)
+        XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'Read in context'")).firstMatch.exists, "a topic's feed")
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+
+        button("Statistics").tap(); pause(2)
+        XCTAssertTrue(text("RECAP").exists || text("Recap").exists)
+        app.buttons["All time"].firstMatch.tap(); pause(1)
+        XCTAssertTrue(text("notes written").exists)
+        XCTAssertTrue(text("MOST VIEWED TOPICS").exists)
+        shot("stats-all-time")
+    }
+
     func test4Looks() {
         for t in ["0", "1", "2"] {
             launch(days: [30, 29, 9, 8, 7, 2, 1], read: "0.1=ffffffff;0.2=ffffff;18.23=3f;42.3=ffff", theme: t)
             shot("home-\(t)")
             button("Streak").tap(); pause(2); shot("streak-\(t)")
             app.buttons["Back"].firstMatch.tap(); pause(1.5)
-            button("Progress").tap(); pause(2.5); shot("progress-\(t)")
+            button("Statistics").tap(); pause(2.5); shot("stats-\(t)")
         }
     }
 }

@@ -71,7 +71,7 @@ struct ProgressTile: View {
     var body: some View {
         let c = app.ui
         let read = tracker.total(bible), p = Tracker.percent(read, bible.count)
-        Button { app.go(.progress, from: .trailing) } label: {
+        Button { app.go(.stats, from: .trailing) } label: {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
                     Text(p).font(.system(size: 22, weight: .bold)).foregroundStyle(c.text)
@@ -85,7 +85,7 @@ struct ProgressTile: View {
             .overlay(RoundedRectangle(cornerRadius: 18, style: .continuous).stroke(c.stroke, lineWidth: 1))
         }
         .buttonStyle(BounceStyle())
-        .accessibilityLabel("Progress: \(p) of the Bible read")
+        .accessibilityLabel("Statistics: \(p) of the Bible read")
     }
 }
 
@@ -343,69 +343,251 @@ private struct DayDetails: View {
     }
 }
 
-/// How much of each book you've read. The bars fill as the page opens.
-struct ProgressScreen: View {
+/// Your recap (a week up to all time), your favourite topics, and how much of the Bible you've read.
+struct StatsScreen: View {
     @EnvironmentObject var app: AppState
     @ObservedObject var tracker: Tracker
     let bible: Bible
     @State private var shown = false
+    @State private var range = 0 // which of StatsScreen.days
+
+    static let days = [7, 30, 182, 365, 0] // 0: all time
+    static let names = ["Week", "Month", "6 months", "Year", "All time"]
 
     var body: some View {
-        let c = app.ui
+        let c = app.ui, tags = bible.tags
         let total = tracker.total(bible), per = tracker.books(bible)
-        let sum = { (r: Range<Int>) -> (Int, Int) in
-            per[r].reduce((0, 0)) { (acc: (Int, Int), o: (read: Int, all: Int)) in (acc.0 + o.read, acc.1 + o.all) }
-        }
-        let ot = sum(0..<Bible.oldTestamentCount), nt = sum(Bible.oldTestamentCount..<Bible.names.count)
+        let fav = Array(app.topicCounts(bible).prefix(5))
         ScrollView {
             VStack(alignment: .leading, spacing: 0) {
-                BrowseHeader(title: "Progress", subtitle: "\(Tracker.verses(total)) of \(bible.count.formatted()) read", showBack: true)
+                BrowseHeader(title: "Statistics", subtitle: "What you\u{2019}ve read, saved and written", showBack: true)
+
+                section("Recap")
+                Card {
+                    VStack(alignment: .leading, spacing: 0) {
+                        Segmented(options: StatsScreen.names, selected: range) { i in
+                            range = i
+                            app.defaults.set(StatsScreen.days[i], forKey: "recap_days")
+                        }
+                        RecapBody(recap: Recap(app: app, bible: bible, days: StatsScreen.days[range]))
+                            .id(range)
+                            .transition(.opacity.combined(with: .offset(y: -4)))
+                    }
+                    .padding(12)
+                }
+                .padding(.vertical, 6)
+                .popIn(shown, delay: 0.07)
+
+                section("Favorite topics")
+                if fav.isEmpty {
+                    Text("Save verses or write notes, and the topics you come back to most show here.")
+                        .font(.system(size: 14)).foregroundStyle(c.subtext)
+                        .padding(.horizontal, 4)
+                        .popIn(shown, delay: 0.1)
+                }
+                ForEach(Array(fav.enumerated()), id: \.offset) { k, f in
+                    Button { app.openTopic(f.tag) } label: {
+                        barRow(tags.names[f.tag], value: f.count.formatted(), strong: true, more: false,
+                               share: Double(f.count) / Double(fav[0].count), delay: 0.18 + Double(k) * 0.03)
+                    }
+                    .buttonStyle(BounceStyle())
+                    .padding(.vertical, 4)
+                    .popIn(shown, delay: 0.1 + Double(k) * 0.03)
+                    .accessibilityLabel("\(tags.names[f.tag]): \(Tracker.verses(f.count))")
+                }
+
+                section("Bible progress")
                 Card {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
                             Text(Tracker.percent(total, bible.count)).font(.system(size: 34, weight: .bold)).foregroundStyle(c.text)
                             Text("of the Bible").font(.system(size: 14, weight: .bold)).foregroundStyle(c.subtext)
                         }
-                        MeterBar(share: Double(total) / Double(bible.count), height: 10, delay: 0.15)
+                        MeterBar(share: Double(total) / Double(bible.count), height: 10, delay: 0.3)
                             .padding(.top, 12)
-                        HStack {
-                            Text("Old Testament  " + Tracker.percent(ot.0, ot.1))
-                            Spacer()
-                            Text("New Testament  " + Tracker.percent(nt.0, nt.1))
-                        }
-                        .font(.system(size: 13, weight: .bold)).foregroundStyle(c.subtext)
-                        .padding(.top, 10)
+                        Text("\(total.formatted()) of \(bible.count.formatted()) verses read")
+                            .font(.system(size: 13, weight: .bold)).foregroundStyle(c.subtext)
+                            .padding(.top, 10)
                     }
                     .padding(.horizontal, 12).padding(.top, 16).padding(.bottom, 12)
                     .frame(maxWidth: .infinity, alignment: .leading)
                 }
                 .padding(.vertical, 6)
-                .popIn(shown, delay: 0.07)
+                .popIn(shown, delay: 0.25)
                 ForEach(0..<2, id: \.self) { t in
-                    Text((t == 0 ? "Old Testament" : "New Testament").uppercased())
-                        .font(.system(size: 12, weight: .bold)).tracking(1.2)
-                        .foregroundStyle(c.subtext)
-                        .padding(.top, 16).padding(.bottom, 8).padding(.leading, 4)
-                    ForEach(t == 0 ? Array(0..<Bible.oldTestamentCount) : Array(Bible.oldTestamentCount..<Bible.names.count), id: \.self) { b in
-                        let k = b, r = per[b].read, all = per[b].all, p = Tracker.percent(r, all)
-                        let delay = 0.11 + Double(min(k, 14)) * 0.022
-                        Card(radius: 16) {
-                            VStack(alignment: .leading, spacing: 9) {
-                                HStack {
-                                    Text(Bible.names[b]).font(.system(size: 15, weight: .bold)).foregroundStyle(c.text)
-                                    Spacer()
-                                    Text(p).font(.system(size: 14, weight: r > 0 ? .bold : .regular))
-                                        .foregroundStyle(r > 0 ? c.text : c.subtext)
-                                }
-                                MeterBar(share: all > 0 ? Double(r) / Double(all) : 0, height: 6, delay: k < 15 ? delay + 0.08 : 0)
-                            }
-                            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 13)
-                        }
-                        .padding(.vertical, 4)
-                        .popIn(shown || k >= 15, delay: delay)
-                        .accessibilityElement(children: .ignore)
-                        .accessibilityLabel("\(Bible.names[b]): \(p) read")
+                    let r = t == 0 ? 0..<Bible.oldTestamentCount : Bible.oldTestamentCount..<Bible.names.count
+                    let s = per[r].reduce((0, 0)) { (acc: (Int, Int), o: (read: Int, all: Int)) in (acc.0 + o.read, acc.1 + o.all) }
+                    let label = t == 0 ? "Old Testament" : "New Testament", p = Tracker.percent(s.0, s.1)
+                    Button { app.go(.testament(t), from: .trailing) } label: {
+                        barRow(label, value: p, strong: s.0 > 0, more: true, share: s.1 > 0 ? Double(s.0) / Double(s.1) : 0,
+                               delay: 0.36 + Double(t) * 0.03)
                     }
+                    .buttonStyle(BounceStyle())
+                    .padding(.vertical, 4)
+                    .popIn(shown, delay: 0.28 + Double(t) * 0.03)
+                    .accessibilityLabel("\(label): \(p) read")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 6)
+            .padding(.bottom, BottomBar.contentInset + 16)
+        }
+        .scrollIndicators(.hidden)
+        .onAppear {
+            let saved = app.defaults.object(forKey: "recap_days") == nil ? 7 : app.defaults.integer(forKey: "recap_days")
+            range = StatsScreen.days.firstIndex(of: saved) ?? 0
+            shown = true
+        }
+    }
+
+    private func section(_ s: String) -> some View {
+        Text(s.uppercased())
+            .font(.system(size: 12, weight: .bold)).tracking(1.2)
+            .foregroundStyle(app.ui.subtext)
+            .padding(.top, 16).padding(.bottom, 8).padding(.leading, 4)
+    }
+
+    private func barRow(_ name: String, value: String, strong: Bool, more: Bool, share: Double, delay: Double) -> some View {
+        let c = app.ui
+        return Card(radius: 16) {
+            VStack(alignment: .leading, spacing: 9) {
+                HStack {
+                    Text(name).font(.system(size: 15, weight: .bold)).foregroundStyle(c.text)
+                    Spacer()
+                    Text(value).font(.system(size: 14, weight: strong ? .bold : .regular))
+                        .foregroundStyle(strong ? c.text : c.subtext)
+                    if more { Text("\u{203A}").font(.system(size: 20)).foregroundStyle(c.subtext).padding(.leading, 10) }
+                }
+                MeterBar(share: share, height: 6, delay: delay)
+            }
+            .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 13)
+        }
+    }
+}
+
+/// What you did in the last n days, today included (0: since you started).
+struct Recap {
+    var opened = 0, read = 0, seconds = 0, best = 0, saved = 0, notes = 0
+    var topics: [(tag: Int, count: Int)] = []
+    let days: Int
+
+    init(app: AppState, bible: Bible, days n0: Int) {
+        days = n0
+        let t = app.tracker, today = Tracker.today
+        t.flush() // today's time so far
+        let all = n0 == 0
+        let n = all ? today - min(t.firstDay, t.firstLogDay) + 1 : n0
+        let first = today - n + 1
+        var run = 0
+        for d in first...today {
+            let o = t.dayStats(d)
+            read += o.verses
+            seconds += o.seconds
+            if t.opened(d) { opened += 1; run += 1; best = max(best, run) } else { run = 0 }
+        }
+        let from: Int64 = all ? 0 : Int64(Tracker.date(first).timeIntervalSince1970 * 1000)
+        saved = app.likes.saved.values.filter { $0 >= from }.count
+        notes = app.myNotes.all.filter { $0.at >= from }.count
+        topics = Array(app.topicViews.since(all ? 0 : first).prefix(3))
+    }
+}
+
+/// The recap's numbers; a new pick fades them in.
+private struct RecapBody: View {
+    @EnvironmentObject var app: AppState
+    let recap: Recap
+
+    var body: some View {
+        let c = app.ui, r = recap, tags = app.bible?.tags
+        VStack(alignment: .leading, spacing: 8) {
+            HStack(spacing: 8) {
+                tile(r.opened.formatted(), r.opened == 1 ? "day opened" : "days opened")
+                tile(r.read.formatted(), r.read == 1 ? "verse read" : "verses read")
+                tile(Tracker.duration(r.seconds), "in the app")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            .padding(.top, 12)
+            HStack(spacing: 8) {
+                tile(r.saved.formatted(), r.saved == 1 ? "verse saved" : "verses saved")
+                tile(r.notes.formatted(), r.notes == 1 ? "note written" : "notes written")
+                tile(Tracker.days(r.best), "best streak")
+            }
+            .fixedSize(horizontal: false, vertical: true)
+            Text("MOST VIEWED TOPICS")
+                .font(.system(size: 12, weight: .bold)).tracking(1.2)
+                .foregroundStyle(c.subtext)
+                .padding(.top, 6).padding(.leading, 4)
+            if r.topics.isEmpty || tags == nil {
+                Text("Read a few verses, and the topics you see most show here.")
+                    .font(.system(size: 13)).foregroundStyle(c.subtext).padding(.horizontal, 4)
+            } else if let tags {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 8) {
+                        ForEach(r.topics, id: \.tag) { t in
+                            Button { app.openTopic(t.tag) } label: {
+                                Text(tags.names[t.tag])
+                                    .font(.system(size: 14, weight: .bold)).foregroundStyle(c.text)
+                                    .padding(.horizontal, 16).padding(.vertical, 9)
+                                    .background(Capsule().fill(c.surface))
+                                    .overlay(Capsule().stroke(c.stroke, lineWidth: 1))
+                            }
+                            .buttonStyle(BounceStyle())
+                        }
+                    }
+                }
+            }
+        }
+        .accessibilityElement(children: .contain)
+    }
+
+    private func tile(_ value: String, _ label: String) -> some View {
+        VStack(spacing: 2) {
+            Text(value).font(.system(size: value.count > 7 ? 16 : 20, weight: .bold)).foregroundStyle(app.ui.text)
+                .lineLimit(1).minimumScaleFactor(0.7)
+            Text(label).font(.system(size: 12, weight: .bold)).foregroundStyle(app.ui.subtext).multilineTextAlignment(.center)
+        }
+        .padding(.vertical, 14).padding(.horizontal, 4)
+        .frame(maxWidth: .infinity, maxHeight: .infinity)
+        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(app.ui.track))
+        .accessibilityElement(children: .combine)
+    }
+}
+
+/// A testament's books, each with how much of it you've read.
+struct TestamentScreen: View {
+    @EnvironmentObject var app: AppState
+    @ObservedObject var tracker: Tracker
+    let bible: Bible
+    let which: Int
+    @State private var shown = false
+
+    var body: some View {
+        let c = app.ui, per = tracker.books(bible)
+        let r = which == 0 ? 0..<Bible.oldTestamentCount : Bible.oldTestamentCount..<Bible.names.count
+        let s = per[r].reduce((0, 0)) { (acc: (Int, Int), o: (read: Int, all: Int)) in (acc.0 + o.read, acc.1 + o.all) }
+        ScrollView {
+            VStack(alignment: .leading, spacing: 0) {
+                BrowseHeader(title: which == 0 ? "Old Testament" : "New Testament",
+                             subtitle: "\(Tracker.percent(s.0, s.1)) read \u{00B7} \(s.0.formatted()) of \(s.1.formatted()) verses", showBack: true)
+                ForEach(Array(r), id: \.self) { b in
+                    let k = b - r.lowerBound, read = per[b].read, all = per[b].all, p = Tracker.percent(read, all)
+                    let delay = 0.07 + Double(min(k, 14)) * 0.022
+                    Card(radius: 16) {
+                        VStack(alignment: .leading, spacing: 9) {
+                            HStack {
+                                Text(Bible.names[b]).font(.system(size: 15, weight: .bold)).foregroundStyle(c.text)
+                                Spacer()
+                                Text(p).font(.system(size: 14, weight: read > 0 ? .bold : .regular))
+                                    .foregroundStyle(read > 0 ? c.text : c.subtext)
+                            }
+                            MeterBar(share: all > 0 ? Double(read) / Double(all) : 0, height: 6, delay: k < 15 ? delay + 0.08 : 0)
+                        }
+                        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 13)
+                    }
+                    .padding(.vertical, 4)
+                    .popIn(shown || k >= 15, delay: delay)
+                    .accessibilityElement(children: .ignore)
+                    .accessibilityLabel("\(Bible.names[b]): \(p) read")
                 }
             }
             .padding(.horizontal, 16)

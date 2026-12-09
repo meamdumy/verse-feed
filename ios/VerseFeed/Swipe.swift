@@ -32,11 +32,12 @@ extension AppState {
     private func target(dir: Int, edge: Bool) -> Screen? {
         if dir < 0 {
             switch screen {
-            case .saved, .streak, .progress: return .home
-            case .feed(.saved, _): return .saved
+            case .saved, .streak, .stats, .notes, .topics: return .home
+            case .testament: return .stats
+            case .feed(let m, _) where m.isList: return m.listPage
             case .feed(.linked, _):
                 let m = FeedMode.linkedFrom
-                return m == .saved && savedOrder.isEmpty ? .saved : .feed(m, -1)
+                return m.isList && order(m).isEmpty ? m.listPage : .feed(m, -1)
             case .chapters where edge: return .books
             case .verses(let b, _) where edge:
                 return bible?.chapterCount(b) == 1 ? .books : .chapters(b)

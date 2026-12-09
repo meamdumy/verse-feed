@@ -116,7 +116,7 @@ jobs:
             xcrun simctl io "$DEVICE" screenshot "shots/$1.png" > /dev/null
           }
           for theme in 0 1 2; do
-            for screen in home read shuffle daily books chapters settings saved streak progress; do
+            for screen in home read shuffle daily books chapters settings saved streak stats notes topics; do
               shoot "t${theme}-${screen}" "$theme" "$screen"
             done
           done

@@ -22,6 +22,65 @@ final class MyNotes {
 
     func has(_ id: Int) -> Bool { !text(id).trimmingCharacters(in: .whitespacesAndNewlines).isEmpty }
 
+    /// A note: its verse, when it was written, and what it says.
+    struct Note {
+        let id: Int
+        let at: Int64
+        let text: String
+    }
+
+    /// Every note, the newest first.
+    var all: [Note] {
+        notes.compactMap { k, v -> Note? in
+            guard let id = Int(k), let t = v["t"] as? String,
+                  !t.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return nil }
+            return Note(id: id, at: (v["at"] as? NSNumber)?.int64Value ?? 0, text: t)
+        }
+        .sorted { $0.at != $1.at ? $0.at > $1.at : $0.id < $1.id }
+    }
+
+    var count: Int { all.count }
+
+    /// Your notes as a file, newest first. The same format on Android, iPhone and the web.
+    func export() -> Data {
+        let list: [[String: Any]] = all.map { n in
+            ["ref": Likes.ref(n.id), "book": (n.id >> 16) + 1, "chapter": (n.id >> 8) & 0xFF, "verse": n.id & 0xFF,
+             "text": n.text, "written": n.at]
+        }
+        let o: [String: Any] = ["app": "Verse Feed", "type": "notes", "version": 1, "notes": list]
+        return (try? JSONSerialization.data(withJSONObject: o, options: [.prettyPrinted, .sortedKeys])) ?? Data()
+    }
+
+    /// Adds the notes in an exported file; a note you already have on a verse is kept as it is.
+    /// (added, kept), or nil if this isn't a notes file.
+    func importFile(_ data: Data, _ b: Bible, now: Int64) -> (added: Int, kept: Int)? {
+        guard let o = (try? JSONSerialization.jsonObject(with: data)) as? [String: Any],
+              o["type"] as? String == "notes", let list = o["notes"] as? [Any] else { return nil }
+        var added = 0, kept = 0
+        for item in list {
+            guard let v = item as? [String: Any], var text = v["text"] as? String,
+                  let n = v["book"] as? Int, let ch = v["chapter"] as? Int, let vs = v["verse"] as? Int else { continue }
+            while let last = text.last, last.isWhitespace { text.removeLast() }
+            if text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty { continue }
+            let book = n - 1
+            guard book >= 0, book < Bible.names.count, ch >= 1, ch <= b.chapterCount(book),
+                  vs >= 1, vs <= Likes.lastVerse(b, book, ch) else { continue }
+            let id = Likes.id(book, ch, vs)
+            if has(id) { kept += 1; continue }
+            let t = (v["written"] as? NSNumber)?.int64Value ?? 0
+            notes[String(id)] = ["t": String(text.prefix(20_000)), "at": t > 0 && t <= now ? t : now]
+            added += 1
+        }
+        if added > 0 { store() }
+        return (added, kept)
+    }
+
+    private func store() {
+        if let d = try? JSONSerialization.data(withJSONObject: notes), let s = String(data: d, encoding: .utf8) {
+            defaults.set(s, forKey: MyNotes.key)
+        }
+    }
+
     /// Saves a note (an empty one removes it). Whether anything changed.
     @discardableResult
     func set(_ id: Int, _ text: String) -> Bool {
@@ -34,9 +93,7 @@ final class MyNotes {
         } else {
             notes[String(id)] = ["t": t, "at": Likes.now]
         }
-        if let d = try? JSONSerialization.data(withJSONObject: notes), let s = String(data: d, encoding: .utf8) {
-            defaults.set(s, forKey: MyNotes.key)
-        }
+        store()
         return true
     }
 }
