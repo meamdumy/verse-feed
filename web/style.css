@@ -170,6 +170,7 @@ input.search::-webkit-search-cancel-button { display: none; }
 .pop { position: absolute; width: 76px; height: 76px; pointer-events: none; will-change: transform, opacity; }
 .pop svg { overflow: visible; }
 .tools { display: flex; gap: 8px; padding: 0 4px; margin: 1.9px 0 8px; }
+.chips { display: flex; flex-wrap: wrap; gap: 8px; }
 .saved { display: flex; align-items: center; border-radius: 16px; padding: 12.19px 6px 12.19px 16px; margin: 4.19px 0; }
 .saved .grow { transition: opacity 200ms; }
 .rowheart { width: 48px; height: 48px; border-radius: 24px; flex: none; display: flex; align-items: center; justify-content: center; color: var(--text); }

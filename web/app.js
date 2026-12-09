@@ -4,8 +4,9 @@
 
 // ---------------------------------------------------------------- constants
 
-const HOME = 0, FEED = 1, BOOKS = 2, CHAPTERS = 3, VERSES = 4, SAVED = 5, STREAK = 6, PROGRESS = 7, LOADING = -1;
-const READ = 0, SHUFFLE = 1, DAILY = 2, MY_SAVED = 3, LINKED = 4; // LINKED: a verse a note links to, in context (own place)
+const HOME = 0, FEED = 1, BOOKS = 2, CHAPTERS = 3, VERSES = 4, SAVED = 5, STREAK = 6, STATS = 7, TESTAMENT = 8, NOTES = 9, TOPICS = 10, LOADING = -1;
+const READ = 0, SHUFFLE = 1, DAILY = 2, MY_SAVED = 3, LINKED = 4, TOPIC = 5, NOTED = 6; // LINKED: a verse a note links to, in context (own place)
+const LIST_FEEDS = [MY_SAVED, TOPIC, NOTED]; // feeds over a list of verses, each opened from a page off Home
 const COLORFUL = 0, BLUR_LIGHT = 1, BLUR_DARK = 2;
 const NAV_NONE = 2;
 const NONE = -1;
@@ -571,6 +572,38 @@ const myNotes = (() => {
       prefs.put({ my_notes: JSON.stringify(m) });
       return true;
     },
+    count: () => Object.keys(m).filter((k) => m[k] && m[k].t).length,
+    /** [id, written (ms), text] for every note, the newest first. */
+    all: () => Object.keys(m).filter((k) => m[k] && m[k].t).map((k) => [+k, +m[k].at || 0, m[k].t])
+      .sort((a, b) => b[1] - a[1] || a[0] - b[0]),
+    export() {
+      return JSON.stringify({
+        app: 'Verse Feed', type: 'notes', version: 1,
+        notes: this.all().map(([k, at, t]) => ({ ref: likes.ref(k), book: (k >> 16) + 1, chapter: k >> 8 & 255, verse: k & 255, text: t, written: at })),
+      }, null, 2);
+    },
+    /** Adds a file's notes; a note you already have on a verse is kept as it is. [added, kept], or null if it isn't one. */
+    import(json, B, now) {
+      let o;
+      try { o = JSON.parse(json); } catch (e) { return null; }
+      if (!o || o.type !== 'notes' || !Array.isArray(o.notes)) return null;
+      let added = 0, kept = 0;
+      const int = (v) => (Number.isInteger(v) ? v : 0);
+      for (const v of o.notes) {
+        if (!v || typeof v !== 'object' || typeof v.text !== 'string' || !v.text.trim()) continue;
+        const b = int(v.book) - 1, c = int(v.chapter), n = int(v.verse);
+        if (b < 0 || b >= NAMES.length || c < 1 || c > B.chapterCount(b) || n < 1) continue;
+        let last = B.lastVerseNumber(b, c); // the translations differ only in Romans 14 and 16
+        if (b === 44) last = Math.max(last, c === 14 ? 26 : c === 16 ? 27 : 0);
+        if (n > last) continue;
+        const k = b << 16 | c << 8 | n;
+        if (m[k] && m[k].t) { kept++; continue; }
+        m[k] = { t: v.text.slice(0, 20000).replace(/\s+$/, ''), at: v.written > 0 && v.written <= now ? Math.floor(v.written) : now };
+        added++;
+      }
+      if (added) prefs.put({ my_notes: JSON.stringify(m) });
+      return [added, kept];
+    },
   };
 })();
 
@@ -708,6 +741,8 @@ const dayLog = (() => {
     verse(all) { const o = at(dayNumber(new Date())); o[0]++; o[2] = all; store(); },
     /** Reading progress was cleared: from today it counts from nothing. */
     cleared() { at(dayNumber(new Date()))[2] = 0; store(); },
+    /** The first day anything was counted (today if nothing was yet). */
+    first: () => (m.size ? Math.min(...m.keys()) : dayNumber(new Date())),
     enter() { if (!since) since = Date.now(); },
     exit,
     /** Counts the time so far (to show it) and carries on. */
@@ -1054,12 +1089,14 @@ function showHome() {
   col.appendChild(action(started ? 'Continue reading' : 'Start reading',
     started ? bible.ref(pos) : 'Genesis 1:1, one verse at a time', () => showFeed(READ, started ? pos : 0)));
   col.appendChild(progressTile());
-  const shuffleRow = action('Shuffle', shuffleSubtitle(), () => showFeed(SHUFFLE, -1));
-  homeShuffle = shuffleRow.children[1];
-  col.appendChild(shuffleRow);
+  homeShuffle = null;
+  col.appendChild(action('Topics', topicsSubtitle(), () => showTopics()));
   const n = likes.count();
   const savedRow = action('Saved verses', n ? countOf(n) : 'Double-tap a verse to save it', () => { savedTop = -1; showSaved(); });
   col.appendChild(savedRow);
+  const notes = myNotes.count();
+  col.appendChild(action('Your notes', notes ? noteCount(notes) : 'Tap the pencil beside a verse to write one',
+    () => { notesTop = -1; notesQuery = ''; showNotes(); }));
   col.appendChild(el('grow'));
 
   const IDLE = 'Swipe up to read today’s verse in context';
@@ -1236,15 +1273,16 @@ const key = (seq, part) => seq * 256 + part, seqOf = (k) => Math.floor(k / 256),
 
 function showFeed(mode, start) {
   finishSwipe();
-  if (mode === MY_SAVED && !(savedOrder && savedOrder.length)) { showSaved(); return; }
+  if (LIST_FEEDS.includes(mode) && !listOf(mode).length) { showListPage(mode); return; }
   screen = FEED;
   feedMode = mode;
   clearScreen();
-  const n = mode === MY_SAVED ? savedOrder.length : bible.count;
-  const posKey = ['read_pos', 'shuffle_pos', 'daily_pos', 'saved_pos', 'linked_pos'][mode], partKey = ['read_part', 'shuffle_part', 'daily_part', 'saved_part', 'linked_part'][mode];
+  const list = LIST_FEEDS.includes(mode) ? listOf(mode) : null, n = list ? list.length : bible.count;
+  const posKey = ['read_pos', 'shuffle_pos', 'daily_pos', 'saved_pos', 'linked_pos', 'topic_pos', 'noted_pos'][mode];
+  const partKey = ['read_part', 'shuffle_part', 'daily_part', 'saved_part', 'linked_part', 'topic_part', 'noted_part'][mode];
   if (mode === SHUFFLE) ensureShuffle();
   // The verse at each place of this feed, and the places it runs between (Shuffle never ends).
-  const sh = shuffle, saved = savedOrder, verseAt = mode === SHUFFLE ? sh.at : mode === MY_SAVED ? (s) => saved[s] : (s) => s;
+  const sh = shuffle, verseAt = mode === SHUFFLE ? sh.at : list ? (s) => list[s] : (s) => s;
   const firstPlace = mode === SHUFFLE ? sh.first : 0, lastPlace = mode === SHUFFLE ? Infinity : n - 1;
   const col = feedColors();
   feedWidth = root.getBoundingClientRect().width;
@@ -1338,7 +1376,7 @@ function createPage(col) {
   const dots = text('', 11, { color: col.sub, ls: .25, mt: 14 });
   const box = el('vbox', [ref, verse, dots], { background: col.fill, boxShadow: `inset 0 0 0 1.14px ${col.stroke}` });
   const page = { el: null, box, ref, verse, dots, shown: -1, words: [], intro: null, idx: 0, id: 0, liked: false };
-  page.context = pill('Read in context', col.pill, col.text, () => { navDir = feedMode === MY_SAVED ? 1 : -1; navKeepBar = true; showFeed(READ, page.idx); });
+  page.context = pill('Read in context', col.pill, col.text, () => { navDir = LIST_FEEDS.includes(feedMode) ? 1 : -1; navKeepBar = true; showFeed(READ, page.idx); });
   page.share = pill('Share', col.pill, col.text, () => share(page.idx));
   page.heart = heartIcon(21);
   page.like = tap(el('like', [page.heart.el], { background: col.pill, color: col.text }), 'Like', () => {
@@ -1387,9 +1425,9 @@ function bindPage(pg, pag, idx, part, mode) {
   pg.last = -1;
   pg.dots.hidden = parts <= 1;
   if (parts > 1) pg.dots.set(Array.from({ length: parts }, (_, i) => (i === part ? '●' : '○')).join(''));
-  pg.context.hidden = mode !== SHUFFLE && mode !== MY_SAVED;
+  pg.context.hidden = mode !== SHUFFLE && mode !== MY_SAVED && mode !== TOPIC;
   pg.id = likes.idOf(bible, idx);
-  pg.write.hidden = pg.writeGap.hidden = mode === SHUFFLE || mode === MY_SAVED;
+  pg.write.hidden = pg.writeGap.hidden = mode === SHUFFLE || mode === MY_SAVED || mode === TOPIC;
   showHasNote(pg);
   for (const h of pg.el.querySelectorAll('.pop')) h.remove(); // from the last verse shown here
   showLiked(pg, !!likes.time(pg.id), false);
@@ -1620,7 +1658,7 @@ function openRef(ref) {
 /** Back from a linked verse to the feed its note was in, at the verse it was on. */
 function leaveLinked() {
   navDir = -1;
-  navKeepBar = linkedFrom !== MY_SAVED || !!(savedOrder && savedOrder.length);
+  navKeepBar = !LIST_FEEDS.includes(linkedFrom) || listOf(linkedFrom).length > 0;
   showFeed(linkedFrom, -1);
 }
 
@@ -1973,7 +2011,7 @@ function startSwipe(dir) {
   finishSwipe();
   if (outgoing) { outgoing.remove(); outgoing = null; } // a screen was still sliding: straight to where it was going
   for (const v of [current.view, current.bar]) if (v) for (const a of v.getAnimations()) a.cancel();
-  const from = currentTab(), back = dir < 0 && (homePage() || (screen === FEED && (feedMode === MY_SAVED || feedMode === LINKED)));
+  const from = currentTab(), back = dir < 0 && (homePage() || (screen === FEED && (LIST_FEEDS.includes(feedMode) || feedMode === LINKED)));
   const s = {
     dir, from, back, // from Saved verses and its feed there's no tab to the left: a step back
     real: back || (from + dir >= 0 && from + dir < 4), // false at the ends, where there is nothing to swipe to
@@ -1990,7 +2028,7 @@ function startSwipe(dir) {
   else {
     navDir = dir;
     if (screen === FEED && feedMode === LINKED) { navKeepBar = true; showFeed(linkedFrom, -1); }
-    else if (screen === FEED) showSaved(); else showHome();
+    else stepBack();
   }
 }
 
@@ -2437,7 +2475,7 @@ function savedRow(id, times, scroll) {
 
 // ---------------------------------------------------------------- streak and progress
 
-const homePage = () => screen === SAVED || screen === STREAK || screen === PROGRESS;
+const homePage = () => [SAVED, STREAK, STATS, TESTAMENT, NOTES, TOPICS].includes(screen);
 const days = (n) => (n === 1 ? '1 day' : n.toLocaleString() + ' days');
 
 /** The streak, beside the gear: a flame and the days in a row. */
@@ -2458,7 +2496,7 @@ function progressTile() {
   const fill = el('meter-fill');
   fill.style.transform = `scaleX(${shown(read / bible.count)})`;
   const pr = tap(el('stat frost', [el('grow', [el('row', [pct, text('of the Bible', 12, { color: C.sub, bold: true, pad: '0 0 0 6px' })],
-    { alignItems: 'baseline' }), el('meter', [fill])])]), 'Progress: ' + percent(read, bible.count) + ' of the Bible read', () => { bump(pr); showProgress(); });
+    { alignItems: 'baseline' }), el('meter', [fill])])]), 'Statistics: ' + percent(read, bible.count) + ' of the Bible read', () => { bump(pr); showStats(); });
   pr.style.marginBottom = '10px';
   pr.style.flex = 'none';
   homeStats = Object.assign(homeStats || {}, { pct, fill, pr });
@@ -2473,7 +2511,7 @@ function refreshStats(grow) {
   h.num.set(String(n));
   h.st.setAttribute('aria-label', 'Streak: ' + days(n));
   h.pct.set(p);
-  h.pr.setAttribute('aria-label', 'Progress: ' + p + ' of the Bible read');
+  h.pr.setAttribute('aria-label', 'Statistics: ' + p + ' of the Bible read');
   h.fill.style.transform = `scaleX(${shown(read / bible.count)})`;
   if (grow && transitionsOn()) bump(h.flame);
 }
@@ -2618,43 +2656,334 @@ function closeDay(p) {
 }
 
 /** How much of each book you've read. The bars fill as the page opens. */
-function showProgress() {
+/** Fills a bar to its share, growing it in as the page opens. */
+function growBar(fill, share, delay) {
+  share = shown(share);
+  fill.style.transform = `scaleX(${share})`;
+  if (transitionsOn() && share > 0) animate(fill, (t) => ({ transform: `scaleX(${share * t})` }), 520, decel(1.6), delay);
+}
+
+/** A stat in a tile: the number, and what it counts under it. Long values get a smaller size. */
+function statTile(value, label) {
+  return el('stat tall dtile', [text(value, value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true }),
+    text(label, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
+}
+
+const plural = (n, one, many) => (n === 1 ? '1 ' + one : n.toLocaleString() + ' ' + many);
+
+// ---------------------------------------------------------------- statistics
+
+const RECAP_DAYS = [7, 30, 182, 365, 0], RECAP_NAMES = ['Week', 'Month', '6 months', 'Year', 'All time']; // 0: all time
+let testament = 0; // the testament whose books are open
+
+/** What you did in the last n days, today included (n = 0: since you started). */
+function recapOf(n) {
+  dayLog.flush(); // today's time so far
+  const today = dayNumber(new Date()), start = new Date();
+  const all = !n;
+  if (all) n = today - Math.min(streak.first(), dayLog.first()) + 1;
+  start.setHours(0, 0, 0, 0);
+  start.setDate(start.getDate() - n + 1);
+  const from = all ? 0 : start.getTime();
+  let opened = 0, read = 0, secs = 0, run = 0, best = 0;
+  for (let d = today - n + 1; d <= today; d++) {
+    const o = dayLog.get(d);
+    read += o[0];
+    secs += o[1];
+    if (streak.has(d)) { opened++; run++; best = Math.max(best, run); } else run = 0;
+  }
+  const saved = likes.newestFirst().filter((k) => likes.time(k) >= from).length;
+  const notes = myNotes.all().filter(([, at]) => at >= from).length;
+  return { opened, read, secs, best, saved, notes, topics: topicCounts(from).slice(0, 3) };
+}
+
+/** Your recap (a week up to a year), your favorite topics, and how much of the Bible you've read. */
+function showStats() {
   finishSwipe();
-  screen = PROGRESS;
-  const total = reading.total(bible), per = reading.books(bible);
-  const col = browseScaffold('Progress', (total === 1 ? '1 verse' : total.toLocaleString() + ' verses') + ' of ' + bible.count.toLocaleString() + ' read');
-  const grow = (fill, share, delay) => {
-    share = shown(share);
-    fill.style.transform = `scaleX(${share})`;
-    if (transitionsOn() && share > 0) animate(fill, (t) => ({ transform: `scaleX(${share * t})` }), 520, decel(1.6), delay);
-  };
-  const sum = (a, b) => per.slice(a, b).reduce((s, o) => [s[0] + o[0], s[1] + o[1]], [0, 0]);
-  const ot = sum(0, OT), nt = sum(OT, NAMES.length);
-  const big = el('meter big', [el('meter-fill')]);
-  const head = el('month frost', [
-    el('row', [text(percent(total, bible.count), 34, { color: C.text, bold: true }), text('of the Bible', 14, { color: C.sub, bold: true, pad: '0 0 0 8px' })], { alignItems: 'baseline' }),
-    big,
-    el('row', [text('Old Testament  ' + percent(ot[0], ot[1]), 13, { color: C.sub, bold: true, cls: 'grow' }),
-      text('New Testament  ' + percent(nt[0], nt[1]), 13, { color: C.sub, bold: true })], { marginTop: '10px' }),
-  ]);
-  col.appendChild(head);
-  popIn(head, 70);
-  grow(big.firstChild, total / bible.count, 150);
+  screen = STATS;
+  const T = bible.tags, total = reading.total(bible), per = reading.books(bible);
+  const col = browseScaffold('Statistics', 'What you’ve read, saved and written');
   let k = 0;
-  for (const [label, a, b] of [['Old Testament', 0, OT], ['New Testament', OT, NAMES.length]]) {
-    sectionLabel(col, label);
-    for (let i = a; i < b; i++) {
-      const [r, all] = per[i], fill = el('meter-fill');
-      const row = el('book frost', [el('row', [text(NAMES[i], 15, { color: C.text, bold: true, cls: 'grow' }), text(percent(r, all), 14, { color: r ? C.text : C.sub, bold: !!r })]),
-        el('meter', [fill])]);
-      row.setAttribute('aria-label', NAMES[i] + ': ' + percent(r, all) + ' read');
-      col.appendChild(row);
-      const delay = 110 + Math.min(k, 14) * 22;
-      if (k < 15) popIn(row, delay);
-      grow(fill, all ? r / all : 0, k < 15 ? delay + 80 : 0);
-      k++;
+  const next = () => 70 + Math.min(k++, 14) * 30;
+
+  // The recap, for the time picked above it.
+  sectionLabel(col, 'Recap');
+  const body = el('');
+  const seg = segmented(RECAP_NAMES, RECAP_DAYS, 'recap_days', 7, (n) => fillRecap(n, true), 13);
+  const recap = el('month frost', [seg, body], { padding: '12px' });
+  col.appendChild(recap);
+  popIn(recap, next());
+  requestAnimationFrame(() => seg.place());
+  function fillRecap(n, anim) {
+    const r = recapOf(n);
+    const rows = [
+      el('row', [statTile(r.opened.toLocaleString(), r.opened === 1 ? 'day opened' : 'days opened'),
+        statTile(r.read.toLocaleString(), r.read === 1 ? 'verse read' : 'verses read'), statTile(duration(r.secs), 'in the app')],
+      { gap: '8px', marginTop: '12px' }),
+      el('row', [statTile(r.saved.toLocaleString(), r.saved === 1 ? 'verse saved' : 'verses saved'),
+        statTile(r.notes.toLocaleString(), r.notes === 1 ? 'note written' : 'notes written'), statTile(plural(r.best, 'day', 'days'), 'best streak')],
+      { gap: '8px', marginTop: '8px' }),
+      text('TOP TOPICS', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mt: 14, mb: 8 }),
+      r.topics.length ? el('chips', r.topics.map(([t]) => tap(el('pill frost', [text(T.names[t], 14, { bold: true, color: C.text })]),
+        T.names[t], () => openTopic(t))))
+        : text('Save verses or write notes, and their topics show here.', 13, { color: C.sub, pad: '0 4px' }),
+    ];
+    body.replaceChildren(...rows);
+    body.setAttribute('aria-label', RECAP_NAMES[RECAP_DAYS.indexOf(n)] + ': ' + plural(r.opened, 'day', 'days') + ' opened, '
+      + plural(r.read, 'verse', 'verses') + ' read, ' + duration(r.secs) + ' in the app, ' + plural(r.saved, 'verse', 'verses') + ' saved, '
+      + plural(r.notes, 'note', 'notes') + ' written, best streak ' + plural(r.best, 'day', 'days'));
+    if (anim && transitionsOn()) {
+      body.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 220, easing: 'ease-out' });
     }
   }
+  fillRecap(RECAP_DAYS.includes(prefs.get('recap_days', 7)) ? prefs.get('recap_days', 7) : 7, false);
+
+  // The topics you come back to most, over everything you've saved and written.
+  sectionLabel(col, 'Favorite topics');
+  const fav = topicCounts().slice(0, 5);
+  if (!fav.length) {
+    const none = text('Save verses or write notes, and the topics you come back to most show here.', 14, { color: C.sub, pad: '0 4px' });
+    col.appendChild(none);
+    popIn(none, next());
+  }
+  for (const [t, c] of fav) {
+    const fill = el('meter-fill');
+    const row = tap(el('book frost', [el('row', [text(T.names[t], 15, { color: C.text, bold: true, cls: 'grow' }),
+      text(c.toLocaleString(), 14, { color: C.text, bold: true })]), el('meter', [fill])]), T.names[t] + ': ' + plural(c, 'verse', 'verses'),
+    () => openTopic(t));
+    col.appendChild(row);
+    const delay = next();
+    popIn(row, delay);
+    growBar(fill, c / fav[0][1], delay + 80);
+  }
+
+  // How much of the Bible you've read; each testament's books are a page of their own.
+  sectionLabel(col, 'Bible progress');
+  const big = el('meter big', [el('meter-fill')]);
+  const head = el('month frost', [
+    el('row', [text(percent(total, bible.count), 34, { color: C.text, bold: true }), text('of the Bible', 14, { color: C.sub, bold: true, pad: '0 0 0 8px' })],
+      { alignItems: 'baseline' }),
+    big,
+    text(total.toLocaleString() + ' of ' + bible.count.toLocaleString() + ' verses read', 13, { color: C.sub, bold: true, mt: 10 }),
+  ]);
+  col.appendChild(head);
+  let d = next();
+  popIn(head, d);
+  growBar(big.firstChild, total / bible.count, d + 80);
+  for (const [label, a, b, which] of [['Old Testament', 0, OT, 0], ['New Testament', OT, NAMES.length, 1]]) {
+    const s = per.slice(a, b).reduce((x, o) => [x[0] + o[0], x[1] + o[1]], [0, 0]), fill = el('meter-fill');
+    const row = tap(el('book frost', [el('row', [text(label, 15, { color: C.text, bold: true, cls: 'grow' }),
+      text(percent(s[0], s[1]), 14, { color: s[0] ? C.text : C.sub, bold: !!s[0] }), text('›', 20, { color: C.sub, pad: '0 0 0 10px' })]),
+    el('meter', [fill])]), label + ': ' + percent(s[0], s[1]) + ' read', () => { navDir = 1; showTestament(which); });
+    col.appendChild(row);
+    d = next();
+    popIn(row, d);
+    growBar(fill, s[1] ? s[0] / s[1] : 0, d + 80);
+  }
+}
+
+/** A testament's books, each with how much of it you've read. */
+function showTestament(which) {
+  finishSwipe();
+  screen = TESTAMENT;
+  testament = which;
+  const [a, b] = which ? [OT, NAMES.length] : [0, OT], per = reading.books(bible);
+  const s = per.slice(a, b).reduce((x, o) => [x[0] + o[0], x[1] + o[1]], [0, 0]);
+  const col = browseScaffold(which ? 'New Testament' : 'Old Testament',
+    percent(s[0], s[1]) + ' read · ' + s[0].toLocaleString() + ' of ' + s[1].toLocaleString() + ' verses');
+  for (let i = a, k = 0; i < b; i++, k++) {
+    const [r, all] = per[i], fill = el('meter-fill');
+    const row = el('book frost', [el('row', [text(NAMES[i], 15, { color: C.text, bold: true, cls: 'grow' }), text(percent(r, all), 14, { color: r ? C.text : C.sub, bold: !!r })]),
+      el('meter', [fill])]);
+    row.setAttribute('aria-label', NAMES[i] + ': ' + percent(r, all) + ' read');
+    col.appendChild(row);
+    const delay = 70 + Math.min(k, 14) * 22;
+    if (k < 15) popIn(row, delay);
+    growBar(fill, all ? r / all : 0, k < 15 ? delay + 80 : 0);
+  }
+}
+
+// ---------------------------------------------------------------- topics
+
+let topicTag = prefs.get('topic_tag', -1), topicOrder = null;
+
+/**
+ * How often each topic (the tags that are messages, not speakers) comes up in the verses you've saved
+ * and written notes on, the most first: [[tag, count]]. Only what you did from `from` (ms), if given.
+ */
+function topicCounts(from = 0) {
+  const T = bible.tags, c = new Map();
+  const add = (k) => {
+    const i = likes.indexIn(bible, k);
+    if (i < 0) return;
+    for (let j = 0; j < PER_VERSE; j++) {
+      const t = T.get(i, j);
+      if (t < 0) break;
+      if (t < T.messages) c.set(t, (c.get(t) || 0) + 1);
+    }
+  };
+  for (const k of likes.newestFirst()) if (likes.time(k) >= from) add(k);
+  for (const [k, at] of myNotes.all()) if (at >= from) add(k);
+  return [...c].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+}
+
+/** The ten topics on the Topics page: yours first, then the Bible's most common ones. [[tag, your count]]. */
+function topTopics() {
+  const T = bible.tags, top = topicCounts().slice(0, 10);
+  if (top.length < 10) {
+    const have = new Set(top.map((x) => x[0]));
+    const common = [...Array(T.messages).keys()].filter((t) => !have.has(t)).sort((a, b) => T.lists[b].length - T.lists[a].length || a - b);
+    for (const t of common) { if (top.length >= 10) break; top.push([t, 0]); }
+  }
+  return top;
+}
+
+const topicsSubtitle = () => topTopics().slice(0, 3).map(([t]) => bible.tags.names[t]).join(', ') + ' and more';
+
+function showTopics() {
+  finishSwipe();
+  screen = TOPICS;
+  const T = bible.tags, top = topTopics(), yours = top.some((x) => x[1] > 0);
+  const col = browseScaffold('Topics', yours ? 'Your top 10, from the verses you save and write about' : 'Save verses or write notes to make these yours');
+  const most = Math.max(1, ...top.map((x) => x[1]));
+  top.forEach(([t, n], k) => {
+    const sub = plural(T.lists[t].length, 'verse', 'verses') + (n ? ' · ' + n.toLocaleString() + ' of yours' : '');
+    const fill = el('meter-fill');
+    const row = tap(el('book frost', [
+      el('row', [text(T.names[t], 16, { color: C.text, bold: true, cls: 'grow' }), text('›', 20, { color: C.sub, pad: '0 0 0 10px' })]),
+      text(sub, 13, { color: C.sub, mt: 2 }),
+      n ? el('meter', [fill]) : null,
+    ]), T.names[t] + ', ' + sub, () => openTopic(t));
+    col.appendChild(row);
+    const delay = 70 + k * 30;
+    popIn(row, delay);
+    if (n) growBar(fill, n / most, delay + 80);
+  });
+}
+
+/** A topic's verses as a feed, in Bible order; it keeps your place while it's the last one you opened. */
+function openTopic(t) {
+  const same = t === prefs.get('topic_tag', -1);
+  topicTag = t;
+  topicOrder = bible.tags.lists[t];
+  if (!same) prefs.put({ topic_tag: t, topic_pos: 0, topic_part: 0 });
+  navDir = 1;
+  showFeed(TOPIC, same ? -1 : 0);
+}
+
+// ---------------------------------------------------------------- your notes
+
+let notedOrder = null, notesQuery = '', notesTop = -1;
+const noteCount = (n) => plural(n, 'note', 'notes');
+
+/** Your notes that match the search (in the note or its reference), the newest first. */
+function matchingNotes() {
+  const q = normalizeText(notesQuery.trim());
+  return myNotes.all().filter(([k, , t]) => !q || normalizeText(t).includes(q) || normalizeText(likes.ref(k)).includes(q));
+}
+
+/** The verses of a feed over a list, and the page it's opened from. */
+const listOf = (m) => (m === MY_SAVED ? savedOrder : m === TOPIC ? topicOrder : notedOrder) || [];
+function showListPage(m) {
+  if (m === MY_SAVED) showSaved(); else if (m === TOPIC) showTopics(); else showNotes();
+}
+
+function showNotes() {
+  finishSwipe();
+  screen = NOTES;
+  clearScreen();
+  const all = myNotes.count();
+  const scroll = el('scroll'), col = el('browse');
+  scroll.appendChild(col);
+  addHeader(col, 'Your notes', all ? noteCount(all) : 'What you write about verses is kept here');
+  const tools = el('tools', [all ? glassPill('Export', exportNotes) : null, glassPill('Import', importNotes)]);
+  col.appendChild(tools);
+  popIn(tools, 70);
+  const list = el('stack');
+  let rows = [], shown = 0, needle = '';
+  const more = (to, pop) => {
+    const f = document.createDocumentFragment();
+    for (; shown < Math.min(rows.length, to); shown++) {
+      const row = noteRow(rows[shown], needle, scroll);
+      f.appendChild(row);
+      if (pop && shown < 12) popIn(row, 110 + shown * 24);
+    }
+    list.appendChild(f);
+  };
+  const fill = (fresh, pop) => {
+    if (fresh) {
+      rows = matchingNotes();
+      needle = normalizeText(notesQuery.trim());
+      notedOrder = rows.map(([k]) => likes.indexIn(bible, k)).filter((i) => i >= 0);
+      shown = 0;
+      list.replaceChildren();
+      if (all && !rows.length) list.appendChild(text('No notes match', 13, { color: C.sub, pad: '0 4px', mt: 12 }));
+      more(16, pop);
+    }
+    while (shown < rows.length && scroll.scrollTop + 2.5 * scroll.clientHeight > scroll.scrollHeight) more(shown + 30);
+  };
+  if (all) {
+    const input = document.createElement('input');
+    input.className = 'search';
+    input.type = 'search';
+    input.placeholder = 'Search your notes';
+    input.setAttribute('aria-label', 'Search your notes');
+    input.enterKeyHint = 'search';
+    input.autocomplete = 'off';
+    input.value = notesQuery;
+    input.addEventListener('input', () => { notesQuery = input.value; fill(true, false); });
+    input.addEventListener('keydown', (e) => { if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+    col.appendChild(input);
+    popIn(input, 90);
+  } else {
+    const icon = el('', null, { width: '56px', height: '56px', margin: '0 auto', color: C.sub });
+    icon.innerHTML = svg('note');
+    const empty = el('', [icon, text('No notes yet', 17, { color: C.text, bold: true, center: true, mt: 16 }),
+      text('Tap the pencil beside a verse while you read, and what you write is kept here.', 14, { color: C.sub, center: true, mt: 4 })],
+    { padding: '72px 24px 0' });
+    col.appendChild(empty);
+    popIn(empty, 110);
+  }
+  col.appendChild(list);
+  current.view.appendChild(scroll);
+  fill(true, notesTop < 0);
+  if (notesTop > 0) {
+    while (shown < rows.length && scroll.scrollHeight < notesTop + 2 * scroll.clientHeight) more(shown + 60);
+    scroll.scrollTop = notesTop;
+  }
+  notesTop = -1;
+  scroll.addEventListener('scroll', () => fill(false), { passive: true });
+  requestAnimationFrame(() => fill(false));
+  addStatusScrim();
+  runTransition();
+}
+
+/** A note in the list: its verse, when you wrote it, and the note (the search's matches marked). */
+function noteRow([k, at, t], needle, scroll) {
+  const idx = likes.indexIn(bible, k), flat = t.replace(/\s+/g, ' ').trim();
+  const d = new Date(at), when = d.toLocaleDateString(undefined, d.getFullYear() === new Date().getFullYear()
+    ? { month: 'short', day: 'numeric' } : { month: 'short', day: 'numeric', year: 'numeric' });
+  const marks = [];
+  if (needle) {
+    const norm = normalizeText(flat);
+    if (norm.length === flat.length) {
+      for (let a = norm.indexOf(needle); a >= 0; a = norm.indexOf(needle, a + needle.length)) marks.push([a, a + needle.length]);
+    }
+  }
+  const body = clippedText(flat, 14, root.getBoundingClientRect().width - 2 * 16 - 2 * 16, 3, marks);
+  body.style.color = C.text;
+  const row = el('frost', [el('row', [text(likes.ref(k), 16, { color: C.text, bold: true, cls: 'grow' }), text(when, 12, { color: C.sub })]), body],
+    { borderRadius: '16px', padding: '12.28px 16px', margin: '4.19px 0' });
+  if (idx >= 0) {
+    tap(row, likes.ref(k) + ': ' + flat, () => {
+      const i = notedOrder.indexOf(idx);
+      if (i < 0) return;
+      notesTop = scroll.scrollTop;
+      navDir = 1;
+      showFeed(NOTED, i);
+    });
+  } else row.style.opacity = .6; // a verse this translation doesn't have
+  return row;
 }
 
 function glassPill(label, fn) {
@@ -2662,19 +2991,20 @@ function glassPill(label, fn) {
   return p;
 }
 
-function exportLikes() {
+/** Saves a JSON file named "verse-feed-<what>-<date>.json". */
+function downloadJson(json, what) {
   const d = new Date(), two = (v) => String(v).padStart(2, '0');
   const a = document.createElement('a');
-  a.href = URL.createObjectURL(new Blob([likes.export()], { type: 'application/json' }));
-  a.download = 'verse-feed-saved-' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '.json';
+  a.href = URL.createObjectURL(new Blob([json], { type: 'application/json' }));
+  a.download = 'verse-feed-' + what + '-' + d.getFullYear() + '-' + two(d.getMonth() + 1) + '-' + two(d.getDate()) + '.json';
   document.body.appendChild(a);
   a.click();
   a.remove();
   setTimeout(() => URL.revokeObjectURL(a.href), 60000);
-  toast('Exported ' + verses(likes.count()));
 }
 
-function importLikes() {
+/** Lets you pick a file and hands over its text (null if it can't be read). */
+function pickJson(done) {
   const input = document.createElement('input');
   input.type = 'file';
   input.accept = '.json,application/json,text/plain';
@@ -2685,10 +3015,37 @@ function importLikes() {
     if (!f) return;
     let json = null;
     if (f.size <= 8 << 20) { try { json = await f.text(); } catch (e) { /* unreadable */ } }
-    finishImport(json);
+    done(json);
   };
   document.body.appendChild(input); // some browsers drop a picker whose input isn't in the page
   input.click();
+}
+
+function exportLikes() {
+  downloadJson(likes.export(), 'saved');
+  toast('Exported ' + verses(likes.count()));
+}
+
+function importLikes() { pickJson(finishImport); }
+
+function exportNotes() {
+  downloadJson(myNotes.export(), 'notes');
+  toast('Exported ' + noteCount(myNotes.count()));
+}
+
+function importNotes() { pickJson(finishNotesImport); }
+
+function finishNotesImport(json) {
+  const r = json === null ? null : myNotes.import(json.replace(/^﻿/, ''), bible, Date.now());
+  if (!r) { toast('That isn’t a Verse Feed notes file'); return; }
+  toast(!r[0] ? (r[1] ? 'You already have notes on ' + verses(r[1]) : 'No notes in that file')
+    : 'Added ' + noteCount(r[0]) + (r[1] ? ', ' + r[1] + ' kept as they were' : ''));
+  finishSwipe();
+  if (r[0] && screen === NOTES) {
+    navDir = 0; // crossfade to the longer list
+    notesTop = -1;
+    showNotes();
+  }
 }
 
 function finishImport(json) {
@@ -2988,12 +3345,12 @@ function section(label, labels, values, prefKey, def, onPick) {
   return s;
 }
 
-function segmented(labels, values, prefKey, def, onPick) {
+function segmented(labels, values, prefKey, def, onPick, size) {
   const hl = diagonal(el('seg-hl')), row = el('seg-row'), seg = el('seg', [hl, row]);
   let sel = Math.max(0, values.indexOf(prefs.get(prefKey, def)));
   const opts = labels.map((l, i) => {
-    const t = text(l, 14, { bold: true });
-    const o = tap(el('opt', [t]), l, () => {
+    const t = text(l, size || 14, { bold: true });
+    const o = tap(el('opt', [t], size ? { padding: '10px 1px' } : null), l, () => {
       bump(o);
       if (i === sel) return;
       const from = opts[sel];
@@ -3052,6 +3409,8 @@ async function switchTranslation(target) {
   bible = nb;
   shuffle = null;
   savedOrder = savedIndexes();
+  topicOrder = topicTag >= 0 ? bible.tags.lists[topicTag] : null;
+  if (notedOrder) notedOrder = matchingNotes().map(([k]) => likes.indexIn(bible, k)).filter((i) => i >= 0);
   if (translationStatus) {
     const t = translationStatus;
     t.set(nb.title + '  ✓');
@@ -3068,7 +3427,10 @@ function refreshScreen() {
   else if (screen === BOOKS || screen === VERSES) showBooks();
   else if (screen === SAVED) showSaved();
   else if (screen === STREAK) showStreak();
-  else if (screen === PROGRESS) showProgress();
+  else if (screen === STATS) showStats();
+  else if (screen === TESTAMENT) showTestament(testament);
+  else if (screen === NOTES) showNotes();
+  else if (screen === TOPICS) showTopics();
   else if (screen === CHAPTERS) { if (browseBook >= 0) showChapters(browseBook); else showBooks(); }
   else { pendingHomeScroll = homeScroll ? homeScroll.scrollTop : 0; showHome(); }
 }
@@ -3151,7 +3513,17 @@ function handleBack() {
   if (noteEditor) { closeNoteEditor(false); return; }
   if (openNotes && feed && feed.current() === openNotes) { closeNotes(openNotes, true); return; }
   navDir = -1;
-  if (screen === FEED) { if (feedMode === LINKED) leaveLinked(); else if (feedMode === DAILY) leaveDaily(true); else if (feedMode === MY_SAVED) showSaved(); else showHome(); }
+  stepBack();
+}
+
+/** One step back from the screen (its overlays already closed): to the page it came from. */
+function stepBack() {
+  if (screen === FEED) {
+    if (feedMode === LINKED) leaveLinked();
+    else if (feedMode === DAILY) leaveDaily(true);
+    else if (LIST_FEEDS.includes(feedMode)) showListPage(feedMode);
+    else showHome();
+  } else if (screen === TESTAMENT) showStats();
   else if (homePage()) showHome();
   else if (screen === BOOKS) { if (browseReturn === FEED) showFeed(feedMode, -1); else showHome(); }
   else if (screen === CHAPTERS) showBooks();
@@ -3180,7 +3552,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && deep()) handleBac
 // Like onSaveInstanceState: a reload (or a tab the phone dropped) comes back to the same screen.
 function saveScreen() {
   if (!bible) return;
-  try { sessionStorage.setItem('versefeed', JSON.stringify({ screen, feedMode, linkedFrom, browseBook, browseReturn })); } catch (e) { /* fine */ }
+  try { sessionStorage.setItem('versefeed', JSON.stringify({ screen, feedMode, linkedFrom, browseBook, browseReturn, testament, notesQuery })); } catch (e) { /* fine */ }
   syncHistory();
 }
 
@@ -3188,15 +3560,20 @@ function restore() {
   let s = null;
   try { s = JSON.parse(sessionStorage.getItem('versefeed')); } catch (e) { /* fine */ }
   if (!s || typeof s.screen !== 'number') { showHome(); return; }
-  feedMode = [READ, SHUFFLE, DAILY, LINKED].includes(s.feedMode) ? s.feedMode : READ;
-  linkedFrom = [READ, SHUFFLE, DAILY, MY_SAVED].includes(s.linkedFrom) ? s.linkedFrom : READ;
+  feedMode = [READ, SHUFFLE, DAILY, LINKED, TOPIC].includes(s.feedMode) ? s.feedMode : READ;
+  linkedFrom = [READ, SHUFFLE, DAILY, MY_SAVED, TOPIC, NOTED].includes(s.linkedFrom) ? s.linkedFrom : READ;
+  testament = s.testament === 1 ? 1 : 0;
+  notesQuery = typeof s.notesQuery === 'string' ? s.notesQuery : '';
   browseBook = NAMES[s.browseBook] ? s.browseBook : -1;
   browseReturn = s.browseReturn === FEED ? FEED : HOME;
   const vb = prefs.get('browse_verses_book', -1), vc = prefs.get('browse_verses_chapter', -1);
   if (s.screen === SAVED || (s.screen === FEED && s.feedMode === MY_SAVED)) showSaved();
+  else if (s.screen === NOTES || (s.screen === FEED && s.feedMode === NOTED)) showNotes();
+  else if (s.screen === TOPICS) showTopics();
   else if (s.screen === FEED) showFeed(feedMode, -1);
   else if (s.screen === STREAK) showStreak();
-  else if (s.screen === PROGRESS) showProgress();
+  else if (s.screen === STATS) showStats();
+  else if (s.screen === TESTAMENT) showTestament(testament);
   else if (s.screen === BOOKS) showBooks();
   else if (s.screen === CHAPTERS && browseBook >= 0) showChapters(browseBook);
   else if (s.screen === VERSES && vb >= 0 && vc > 0) showVerses(vb, vc);
