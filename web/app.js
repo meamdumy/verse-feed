@@ -2665,7 +2665,7 @@ function pickDay(card, cell, day, label) {
 function dayInner(day, label) {
   const [v, s, all] = dayLog.get(day);
   // Long values ("Under 1 min") get a smaller size so they fit on one line.
-  const tile = (value, sub) => el('stat tall dtile', [text(value, value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true }), text(sub, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
+  const tile = (value, sub) => el('stat tall dtile', [text(value, value.length > 9 ? 14 : value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true, cls: 'one' }), text(sub, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
   return el('', [text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8 }),
     el('row', [tile(v.toLocaleString(), v === 1 ? 'verse read' : 'verses read'), tile(percent(all, bible.count), 'through the Bible'),
       tile(duration(s), 'in the app')], { gap: '8px' })],
@@ -2721,7 +2721,7 @@ function growBar(fill, share, delay) {
 
 /** A stat in a tile: the number, and what it counts under it. Long values get a smaller size. */
 function statTile(value, label) {
-  return el('stat tall dtile', [text(value, value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true }),
+  return el('stat tall dtile', [text(value, value.length > 9 ? 14 : value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true, cls: 'one' }),
     text(label, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
 }
 

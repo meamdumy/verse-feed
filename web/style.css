@@ -207,6 +207,8 @@ input.search::-webkit-search-cancel-button { display: none; }
 .seg-row { position: relative; display: flex; }
 .seg-hl { position: absolute; left: 4px; top: 4px; border-radius: 11px; }
 .opt { flex: 1 1 0; min-width: 0; border-radius: 11px; padding: 10px 4px; text-align: center; white-space: nowrap; }
+.opt .ti, .one .ti { white-space: nowrap; } /* one line; a five-option switch shrinks its words on a narrow phone */
+@media (max-width: 359px) { .opt .ti { font-size: 11.5px !important; } }
 
 .cover { overflow: hidden; }
 .cover .snap { position: absolute; inset: 0; will-change: filter; }
