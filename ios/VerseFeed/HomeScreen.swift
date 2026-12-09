@@ -12,6 +12,8 @@ struct HomeScreen: View {
     @State private var pull: CGFloat = 0
     @State private var opened = false
     @State private var bob = false
+    @State private var pops: [Int] = [] // double-tap hearts on today's verse, in flight
+    @State private var popCount = 0
 
     private let trigger: CGFloat = 90
 
@@ -143,6 +145,18 @@ struct HomeScreen: View {
             Text(bible.ref(i)).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
             HStack(spacing: 8) {
                 cardPill("Read in context") { app.openDaily() }
+                // Today's verse can be liked here too: with its heart, or a double tap anywhere on the card.
+                let liked = likes.has(bible, i)
+                Button {
+                    if !liked { UIImpactFeedbackGenerator(style: .medium).impactOccurred(intensity: 0.6) }
+                    setDailyLiked(i, !liked)
+                } label: {
+                    HeartIcon(on: liked, size: 21, color: .white)
+                        .frame(width: 52, height: 35)
+                        .background(Capsule().fill(Color.white.opacity(0.2)))
+                }
+                .buttonStyle(BounceStyle())
+                .accessibilityLabel(liked ? "Unlike" : "Like")
                 cardPill("Share") { app.share(i) }
             }
             .padding(.top, 4)
@@ -151,6 +165,27 @@ struct HomeScreen: View {
         .padding(.vertical, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(Accent.gradient))
+        .overlay(alignment: .topTrailing) {
+            ForEach(pops, id: \.self) { n in
+                PopHeart(light: false, lean: 7 + Double(n * 5 % 9)) { pops.removeAll { $0 == n } }
+                    .offset(x: 16, y: -32) // centred on the corner
+            }
+        }
+        .contentShape(RoundedRectangle(cornerRadius: 24, style: .continuous))
+        .onTapGesture(count: 2) {
+            UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+            if !UIAccessibility.isReduceMotionEnabled {
+                popCount += 1
+                pops.append(popCount)
+            }
+            setDailyLiked(i, true) // like the feed: a double tap only ever likes
+        }
+        .accessibilityAction(named: "Like") { setDailyLiked(i, true) }
+    }
+
+    private func setDailyLiked(_ i: Int, _ on: Bool) {
+        let id = Likes.id(bible, i)
+        if on { if !likes.has(bible, i) { likes.add(id, time: Likes.now) } } else { likes.remove(id) }
     }
 
     private func cardPill(_ label: String, action: @escaping () -> Void) -> some View {

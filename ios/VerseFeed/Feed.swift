@@ -93,6 +93,10 @@ final class PageModel: ObservableObject {
     @Published var notes: Notes.Result?
     /// False while they fold away (and once they're gone).
     @Published var notesOpen = false
+    /// Your own note on the verse: whether there is one, and whether its card is open.
+    @Published var hasNote = false
+    @Published var writing = false
+    var writeFrame: CGRect = .zero // where the pencil is (the card grows out of it)
     /// Where the open notes are on screen, and whether they scroll (then a swipe on them is theirs).
     var notesFrame: CGRect = .zero
     var notesScroll = false
@@ -126,12 +130,14 @@ struct PageView: View {
     @ObservedObject var metrics: PageMetrics
     let colors: FeedColors
     let showContext: Bool
+    let showWrite: Bool
     let bottomInset: CGFloat
     let onShare: () -> Void
     let onContext: () -> Void
     let onLike: () -> Void
     let onDoubleTap: () -> Void
     let onInfo: () -> Void
+    let onWrite: () -> Void
     let onLink: (URL) -> Void
     let light: Bool
 
@@ -210,6 +216,14 @@ struct PageView: View {
                 .buttonStyle(BounceStyle())
                 .accessibilityLabel(model.liked ? "Unlike" : "Like")
                 pill("Share", action: onShare)
+                if showWrite {
+                    NoteButton(colors: colors, light: light, on: model.writing, has: model.hasNote, action: onWrite)
+                        .background(GeometryReader { g in
+                            Color.clear
+                                .onAppear { model.writeFrame = g.frame(in: .global) }
+                                .onChange(of: g.frame(in: .global)) { _, f in model.writeFrame = f }
+                        })
+                }
                 VerseInfoButton(colors: colors, light: light, open: model.notesOpen, action: onInfo)
             }
             .background(GeometryReader { g in
@@ -272,14 +286,15 @@ struct PageView: View {
 final class PageController: UIHostingController<PageView> {
     let model: PageModel
 
-    init(model: PageModel, metrics: PageMetrics, colors: FeedColors, showContext: Bool, bottomInset: CGFloat,
+    init(model: PageModel, metrics: PageMetrics, colors: FeedColors, showContext: Bool, showWrite: Bool, bottomInset: CGFloat,
          light: Bool, onShare: @escaping () -> Void, onContext: @escaping () -> Void,
          onLike: @escaping () -> Void, onDoubleTap: @escaping () -> Void, onInfo: @escaping () -> Void,
-         onLink: @escaping (URL) -> Void) {
+         onWrite: @escaping () -> Void, onLink: @escaping (URL) -> Void) {
         self.model = model
         super.init(rootView: PageView(model: model, metrics: metrics, colors: colors, showContext: showContext,
-                                      bottomInset: bottomInset, onShare: onShare, onContext: onContext,
-                                      onLike: onLike, onDoubleTap: onDoubleTap, onInfo: onInfo, onLink: onLink, light: light))
+                                      showWrite: showWrite, bottomInset: bottomInset, onShare: onShare, onContext: onContext,
+                                      onLike: onLike, onDoubleTap: onDoubleTap, onInfo: onInfo, onWrite: onWrite,
+                                      onLink: onLink, light: light))
         safeAreaRegions = []
         view.backgroundColor = .clear
     }
@@ -310,6 +325,9 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     private let onShare: (Int) -> Void
     private let onContext: (Int) -> Void
     private let onOpenVerse: (Int) -> Void
+    private let onWrite: (Int, String, CGRect) -> Void // verse id, reference, where its pencil is
+    private let myNotes: MyNotes
+    private var noteObserver: NSObjectProtocol?
     private let likes: Likes
     private let onLikes: () -> Void
     private let light: Bool
@@ -339,8 +357,10 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     init(source: FeedSource, startKey: Int, colors: FeedColors, bottomInset: CGFloat, backdrop: Backdrop,
          likes: Likes, light: Bool, onLikes: @escaping () -> Void,
          onPageChanged: @escaping (Int) -> Void, onShare: @escaping (Int) -> Void, onContext: @escaping (Int) -> Void,
-         onOpenVerse: @escaping (Int) -> Void) {
+         onOpenVerse: @escaping (Int) -> Void, myNotes: MyNotes, onWrite: @escaping (Int, String, CGRect) -> Void) {
         self.source = source
+        self.myNotes = myNotes
+        self.onWrite = onWrite
         self.likes = likes
         self.light = light
         self.onLikes = onLikes
@@ -357,9 +377,21 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
 
     @MainActor required dynamic init?(coder: NSCoder) { fatalError("not used") }
 
+    deinit {
+        if let o = noteObserver { NotificationCenter.default.removeObserver(o) }
+    }
+
     override func viewDidLoad() {
         super.viewDidLoad()
         view.backgroundColor = .clear
+        // A note's card closed: every page showing that verse shows whether it has a note now.
+        noteObserver = NotificationCenter.default.addObserver(forName: MyNotes.closed, object: nil, queue: .main) { [weak self] n in
+            guard let self, let id = n.object as? Int else { return }
+            for pc in self.pages.compactMap({ $0 }) where Likes.id(self.source.bible, pc.model.verseIndex) == id {
+                pc.model.hasNote = self.myNotes.has(id)
+                pc.model.writing = false
+            }
+        }
         view.clipsToBounds = true
         keys[0] = keys[1].flatMap { source.prev($0) }
         keys[2] = keys[1].flatMap { source.next($0) }
@@ -439,8 +471,11 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
         let model = PageModel(key: key, source: source, progress: 0)
         let v = model.verseIndex
         model.liked = likes.has(source.bible, v)
+        let noteId = Likes.id(source.bible, v)
+        model.hasNote = myNotes.has(noteId)
         return PageController(model: model, metrics: metrics, colors: colors,
                               showContext: source.mode == .shuffle || source.mode == .saved,
+                              showWrite: source.mode != .shuffle && source.mode != .saved,
                               bottomInset: bottomInset, light: light,
                               onShare: { [weak self] in self?.onShare(v) },
                               onContext: { [weak self] in self?.onContext(v) },
@@ -461,6 +496,12 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
                               onInfo: { [weak self, weak model] in
                                   guard let self, let model else { return }
                                   self.toggleNotes(model)
+                              },
+                              onWrite: { [weak self, weak model] in
+                                  guard let self, let model else { return }
+                                  if model.notesOpen { self.toggleNotes(model) }
+                                  model.writing = true
+                                  self.onWrite(noteId, model.ref, model.writeFrame)
                               },
                               onLink: { [weak self] url in
                                   guard let self, let i = Notes.verse(url, in: self.source.bible) else { return }
@@ -749,12 +790,14 @@ struct FeedPager: UIViewControllerRepresentable {
     let onShare: (Int) -> Void
     let onContext: (Int) -> Void
     let onOpenVerse: (Int) -> Void
+    let myNotes: MyNotes
+    let onWrite: (Int, String, CGRect) -> Void
     let onMake: (FeedController) -> Void
 
     func makeUIViewController(context: Context) -> FeedController {
         let vc = FeedController(source: session.source, startKey: session.startKey, colors: colors, bottomInset: bottomInset,
                        backdrop: backdrop, likes: likes, light: light, onLikes: onLikes, onPageChanged: onPageChanged, onShare: onShare,
-                       onContext: onContext, onOpenVerse: onOpenVerse)
+                       onContext: onContext, onOpenVerse: onOpenVerse, myNotes: myNotes, onWrite: onWrite)
         onMake(vc)
         return vc
     }
@@ -801,7 +844,9 @@ struct FeedScreen: View {
                   },
                   onShare: { app.share($0) },
                   onContext: { v in app.go(.feed(.read, v), from: mode == .saved ? .trailing : .leading) },
-                  onOpenVerse: { v in app.go(.feed(.read, v), from: .trailing) },
+                  onOpenVerse: { v in app.openLinked(v) },
+                  myNotes: app.myNotes,
+                  onWrite: { id, ref, from in app.openNote(id, ref: ref, from: from) },
                   onMake: { vc in
                       guard layer == app.beside?.id else { return }
                       vc.startArriving()

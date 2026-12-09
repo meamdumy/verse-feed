@@ -7,9 +7,13 @@ enum FeedMode: Int {
     case shuffle = 1
     case daily = 2 // today's verse in context: part of Home, keeps its own place
     case saved = 3 // swiping through the liked verses: part of Home
+    case linked = 4 // a verse a note links to, in context: keeps its own place, Back returns to the note's feed
 
-    var posKey: String { ["read_pos", "shuffle_pos", "daily_pos", "saved_pos"][rawValue] }
-    var partKey: String { ["read_part", "shuffle_part", "daily_part", "saved_part"][rawValue] }
+    var posKey: String { ["read_pos", "shuffle_pos", "daily_pos", "saved_pos", "linked_pos"][rawValue] }
+    var partKey: String { ["read_part", "shuffle_part", "daily_part", "saved_part", "linked_part"][rawValue] }
+
+    /// The feed a note's link was followed from (what `.linked` belongs to).
+    static var linkedFrom: FeedMode = .read
 }
 
 enum Screen: Equatable {
@@ -31,7 +35,9 @@ enum Screen: Equatable {
     var tab: Int {
         switch self {
         case .home, .saved, .streak, .progress: return 0
-        case .feed(let m, _): return m == .read ? 1 : m == .shuffle ? 2 : 0
+        case .feed(let m0, _):
+            let m = m0 == .linked ? FeedMode.linkedFrom : m0
+            return m == .read ? 1 : m == .shuffle ? 2 : 0
         case .books, .chapters, .verses: return 3
         }
     }
@@ -67,6 +73,10 @@ final class AppState: ObservableObject {
     var swipeSeconds: Double = 0
 
     let likes = Likes(defaults: .standard)
+    let myNotes = MyNotes(defaults: .standard)
+    /// The note being written, while its card is open, and what it says so far.
+    @Published var noteEditing: NoteEditing?
+    var noteDraft = ""
     let tracker = Tracker(defaults: .standard)
     var savedOrder: [Int] = [] // the liked verses as indexes into this translation, newest first
     var savedTop: Int? // where the saved list was scrolled to
@@ -180,7 +190,8 @@ final class AppState: ObservableObject {
         if settingsOpen { closeSettings() }
         let cur = screen.tab
         if tab == cur {
-            if tab == 0 {
+            if case .feed(.linked, _) = screen { leaveLinked() } // back to the feed its note was in
+            else if tab == 0 {
                 if case .feed(.daily, _) = screen { leaveDaily(toBottom: false) }
                 else if case .feed = screen { go(.saved, from: .leading) } // the saved feed steps back to its list
                 else if screen != .home { go(.home, from: .leading) }
@@ -211,9 +222,11 @@ final class AppState: ObservableObject {
     func back() {
         finishSwipe()
         if settingsOpen { closeSettings(); return }
+        if noteEditing != nil { closeNote(noteDraft); return }
         switch screen {
         case .feed(let m, _):
-            if m == .daily { leaveDaily(toBottom: true) }
+            if m == .linked { leaveLinked() }
+            else if m == .daily { leaveDaily(toBottom: true) }
             else { go(m == .saved ? .saved : .home, from: .leading) }
         case .saved, .streak, .progress: go(.home, from: .leading)
         case .books: go(browseReturn, from: .leading)
@@ -225,6 +238,42 @@ final class AppState: ObservableObject {
     }
 
     func openDaily() { go(.feed(.daily, dailyIndex), from: .bottom) }
+
+    /// Opens the card for your note on a verse, grown out of its pencil.
+    func openNote(_ id: Int, ref: String, from: CGRect) {
+        guard noteEditing == nil, !settingsOpen else { return }
+        noteDraft = myNotes.text(id)
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .spring(response: 0.34, dampingFraction: 0.8)) {
+            noteEditing = NoteEditing(id: id, ref: ref, from: from)
+        }
+    }
+
+    /// Saves the note (an empty one is deleted) and shrinks its card back into the pencil.
+    func closeNote(_ text: String) {
+        guard let e = noteEditing else { return }
+        let changed = myNotes.set(e.id, text), has = myNotes.has(e.id)
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .easeIn(duration: 0.2)) { noteEditing = nil }
+        NotificationCenter.default.post(name: MyNotes.closed, object: e.id)
+        if changed { say(has ? "Note saved" : "Note deleted") }
+    }
+
+    /// A verse a note links to, in context. Like today's verse it keeps its own place: the place in Read
+    /// stays where it was, and Back returns to the feed the link was in.
+    func openLinked(_ verse: Int) {
+        if case .feed(let m, _) = screen {
+            if m != .linked { FeedMode.linkedFrom = m }
+        } else {
+            FeedMode.linkedFrom = .read
+        }
+        go(.feed(.linked, verse), from: .trailing)
+    }
+
+    /// Back from a linked verse to the feed its note was in, at the verse it was on.
+    func leaveLinked() {
+        let m = FeedMode.linkedFrom
+        go(m == .saved && savedOrder.isEmpty ? .saved : .feed(m, -1), from: .leading)
+    }
 
     func leaveDaily(toBottom: Bool) {
         homeScrollToBottom = toBottom

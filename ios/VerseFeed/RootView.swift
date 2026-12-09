@@ -72,6 +72,12 @@ struct RootView: View {
                     .zIndex(2)
             }
 
+            if let e = app.noteEditing {
+                NoteOverlay(editing: e, text: app.myNotes.text(e.id))
+                    .id(e.id)
+                    .zIndex(2)
+            }
+
             if app.uiTest { // test runs only: lines the recorded video up with the test's steps
                 Button("SyncFlash") { app.flashForSync() }
                     .frame(width: 44, height: 44)

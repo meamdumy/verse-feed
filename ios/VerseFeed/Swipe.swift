@@ -34,6 +34,9 @@ extension AppState {
             switch screen {
             case .saved, .streak, .progress: return .home
             case .feed(.saved, _): return .saved
+            case .feed(.linked, _):
+                let m = FeedMode.linkedFrom
+                return m == .saved && savedOrder.isEmpty ? .saved : .feed(m, -1)
             case .chapters where edge: return .books
             case .verses(let b, _) where edge:
                 return bible?.chapterCount(b) == 1 ? .books : .chapters(b)

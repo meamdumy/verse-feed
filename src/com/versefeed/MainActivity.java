@@ -102,6 +102,7 @@ public final class MainActivity extends Activity {
     private static final int MODE_SHUFFLE = 1;
     private static final int MODE_DAILY = 2; // today's verse in context (part of Home; own position)
     private static final int MODE_SAVED = 3; // swiping through the liked verses (part of Home)
+    private static final int MODE_LINKED = 4; // a verse a note links to, in context (own position)
 
     private static final int REQUEST_EXPORT = 1;
     private static final int REQUEST_IMPORT = 2;
@@ -129,11 +130,13 @@ public final class MainActivity extends Activity {
 
     private int screen = SCREEN_HOME;
     private int feedMode = MODE_READ;
+    private int linkedFrom = MODE_READ; // the feed a note's link was followed from: Back returns to it
     private int browseBook = -1;
     private int browseReturn = SCREEN_HOME;
     private ShuffleFeed shuffle;
     private TextView homeShuffle; // Home's line about Shuffle, which says if the algorithm is on
     private Likes likes;
+    private MyNotes myNotes;
     private Progress progress;
     private Runnable feedSeen; // counts the verse on screen as read
     private TextView homeStreak, homePercent, progressStatus;
@@ -175,6 +178,10 @@ public final class MainActivity extends Activity {
 
     // Settings card (lives in the window's decor view so it survives screen rebuilds)
     private FrameLayout settingsPanel;
+    private FrameLayout noteEditor; // the card for writing your note, while it's open
+    private EditText noteInput;
+    private PageHolder notePage;
+    private int noteId;
     private ImageView gearButton;
     private TextView translationStatus;
     private int translationGen;
@@ -226,6 +233,12 @@ public final class MainActivity extends Activity {
         View page;
         ImageView info;
         GradientDrawable infoBg;
+        // Your own note (Read, today's verse and linked verses): a dot shows there is one.
+        FrameLayout write;
+        ImageView writeIcon;
+        GradientDrawable writeBg;
+        View writeDot, writeGap;
+        ValueAnimator writeAnim;
         ValueAnimator infoAnim;
         LinearLayout notes;
         View notesSep;
@@ -278,6 +291,7 @@ public final class MainActivity extends Activity {
         themed = getResources(); // already in the chosen theme (see attachBaseContext)
         prefs = getSharedPreferences("state", MODE_PRIVATE);
         likes = new Likes(prefs);
+        myNotes = new MyNotes(prefs);
         progress = new Progress(prefs);
         pendingState = saved;
         setupWindow();
@@ -327,7 +341,8 @@ public final class MainActivity extends Activity {
                 nav = insets.getStableInsetBottom();
                 ime = Math.max(0, insets.getSystemWindowInsetBottom() - nav);
             }
-            boolean keyboard = ime > nav;
+            // The note card floats above the keyboard on its own: the screen behind it stays still.
+            boolean keyboard = ime > nav && noteEditor == null;
             showNavBar(!keyboard);
             navBottomInset = nav;
             navBar.setPadding(0, 0, 0, nav);
@@ -389,6 +404,7 @@ public final class MainActivity extends Activity {
         }
         out.putInt("screen", screen);
         out.putInt("feedMode", feedMode);
+        out.putInt("linkedFrom", linkedFrom);
         out.putInt("browseBook", browseBook);
         out.putInt("browseReturn", browseReturn);
     }
@@ -399,6 +415,7 @@ public final class MainActivity extends Activity {
             return;
         }
         feedMode = s.getInt("feedMode", MODE_READ);
+        linkedFrom = s.getInt("linkedFrom", MODE_READ);
         browseBook = s.getInt("browseBook", -1);
         browseReturn = s.getInt("browseReturn", SCREEN_HOME);
         int sc = s.getInt("screen");
@@ -437,6 +454,10 @@ public final class MainActivity extends Activity {
             closeSettings();
             return;
         }
+        if (noteEditor != null) {
+            closeNoteEditor(false);
+            return;
+        }
         if (openNotes != null && pager != null && pager.currentPage() == openNotes.page) {
             closeNotes(openNotes, true);
             return;
@@ -448,7 +469,8 @@ public final class MainActivity extends Activity {
                 showHome();
                 break;
             case SCREEN_FEED:
-                if (feedMode == MODE_DAILY) leaveDaily(true);
+                if (feedMode == MODE_LINKED) leaveLinked();
+                else if (feedMode == MODE_DAILY) leaveDaily(true);
                 else if (feedMode == MODE_SAVED) showSaved();
                 else showHome();
                 break;
@@ -754,13 +776,71 @@ public final class MainActivity extends Activity {
         ref.setTypeface(Typeface.DEFAULT_BOLD);
         card.addView(ref, matchWrap(0, dp(16)));
 
+        // Today's verse can be liked here too: with its heart, or a double tap anywhere on the card.
+        final int dailyId = Likes.idOf(bible, daily);
+        final ImageView like = new ImageView(this);
+        final HeartDrawable heart = new HeartDrawable(Color.WHITE);
+        like.setImageDrawable(heart);
+        like.setPadding(dp(15), dp(8), dp(15), dp(8));
+        like.setScaleType(ImageView.ScaleType.FIT_XY);
+        like.setBackground(ripple(0x33FFFFFF, dp(20), false));
+        boolean likedNow = likes.time(dailyId) != 0;
+        heart.setOn(likedNow ? 1f : 0f);
+        like.setSelected(likedNow);
+        like.setContentDescription(likedNow ? "Unlike" : "Like");
+        final TextView[] savedSub = new TextView[1];
+        final java.util.function.Consumer<Boolean> likeDaily = on -> {
+            if (on == (likes.time(dailyId) != 0)) return;
+            if (on) likes.add(dailyId, System.currentTimeMillis());
+            else likes.remove(dailyId);
+            like.setSelected(on);
+            like.setContentDescription(on ? "Unlike" : "Like");
+            if (transitionsOn()) animateHeart(heart, on);
+            else heart.setOn(on ? 1f : 0f);
+            int c = likes.count();
+            if (savedSub[0] != null) savedSub[0].setText(c == 0 ? "Double-tap a verse to save it" : countOf(c));
+        };
+        like.setOnClickListener(v -> {
+            bump(v);
+            boolean on = likes.time(dailyId) == 0;
+            if (on) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            likeDaily.accept(on);
+        });
         LinearLayout buttons = horizontal();
         buttons.addView(pill("Read in context", 0x33FFFFFF, v -> openDaily()));
         View gap = new View(this);
         buttons.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
+        buttons.addView(like, new LinearLayout.LayoutParams(dp(52), dp(37)));
+        buttons.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
         buttons.addView(pill("Share", 0x33FFFFFF, v -> share(daily)));
         card.addView(buttons);
-        col.addView(card, matchWrap(0, dp(20)));
+        // In a frame, so the double-tap heart can rise from its corner and float above it.
+        final FrameLayout cardFrame = new FrameLayout(this);
+        cardFrame.setClipChildren(false);
+        col.setClipChildren(false);
+        col.setClipToPadding(false);
+        cardFrame.addView(card, matchWrap(0, 0));
+        final android.view.GestureDetector taps = new android.view.GestureDetector(this,
+                new android.view.GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onDown(MotionEvent e) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onDoubleTap(MotionEvent e) {
+                        card.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM
+                                : HapticFeedbackConstants.LONG_PRESS);
+                        popHeartIn(cardFrame, card.getRight() - dp(22) - dp(38), card.getTop() + dp(6) - dp(38), false);
+                        likeDaily.accept(true); // like the feed: a double tap only ever likes
+                        return true;
+                    }
+                });
+        card.setOnTouchListener((v, e) -> {
+            taps.onTouchEvent(e);
+            return true;
+        });
+        col.addView(cardFrame, matchWrap(0, dp(20)));
 
         // Actions
         final int readPos = prefs.getInt("read_pos", -1);
@@ -773,11 +853,13 @@ public final class MainActivity extends Activity {
         homeShuffle = (TextView) shuffleRow.getChildAt(1);
         col.addView(shuffleRow, matchWrap(0, dp(10)));
         int n = likes.count();
-        col.addView(action("Saved verses", n == 0 ? "Double-tap a verse to save it" : countOf(n),
+        LinearLayout savedRow = action("Saved verses", n == 0 ? "Double-tap a verse to save it" : countOf(n),
                 v -> {
                     pendingSavedRow = -1;
                     showSaved();
-                }), matchWrap(0, dp(10)));
+                });
+        savedSub[0] = (TextView) savedRow.getChildAt(1);
+        col.addView(savedRow, matchWrap(0, dp(10)));
 
         View spacer = new View(this);
         col.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
@@ -871,8 +953,8 @@ public final class MainActivity extends Activity {
 
         final int n = mode == MODE_SAVED ? savedOrder.length : bible.count;
         // Each feed keeps its own place; today's-verse reading never touches "Continue reading".
-        final String posKey = new String[]{"read_pos", "shuffle_pos", "daily_pos", "saved_pos"}[mode];
-        final String partKey = new String[]{"read_part", "shuffle_part", "daily_part", "saved_part"}[mode];
+        final String posKey = new String[]{"read_pos", "shuffle_pos", "daily_pos", "saved_pos", "linked_pos"}[mode];
+        final String partKey = new String[]{"read_part", "shuffle_part", "daily_part", "saved_part", "linked_part"}[mode];
         if (mode == MODE_SHUFFLE) ensureShuffle();
         final int[] saved = savedOrder;
         final ShuffleFeed sh = shuffle;
@@ -1098,7 +1180,8 @@ public final class MainActivity extends Activity {
     private int currentTab() {
         switch (screen) {
             case SCREEN_FEED:
-                return feedMode == MODE_SHUFFLE ? TAB_SHUFFLE : feedMode == MODE_READ ? TAB_READ : TAB_HOME;
+                int m = feedMode == MODE_LINKED ? linkedFrom : feedMode;
+                return m == MODE_SHUFFLE ? TAB_SHUFFLE : m == MODE_READ ? TAB_READ : TAB_HOME;
             case SCREEN_BOOKS:
             case SCREEN_CHAPTERS:
             case SCREEN_VERSES:
@@ -1114,7 +1197,8 @@ public final class MainActivity extends Activity {
         if (settingsPanel != null) closeSettings();
         int cur = currentTab();
         if (tab == cur) { // tapping the active tab again
-            if (tab == TAB_HOME) {
+            if (screen == SCREEN_FEED && feedMode == MODE_LINKED) leaveLinked(); // back to the note's feed
+            else if (tab == TAB_HOME) {
                 if (screen == SCREEN_FEED && feedMode == MODE_DAILY) leaveDaily(false);
                 else if (screen != SCREEN_HOME) {
                     navDir = -1;
@@ -1185,7 +1269,7 @@ public final class MainActivity extends Activity {
         Swipe(int dir) {
             this.dir = dir;
             back = dir < 0 && (screen == SCREEN_SAVED || screen == SCREEN_STREAK || screen == SCREEN_PROGRESS
-                    || screen == SCREEN_FEED && feedMode == MODE_SAVED);
+                    || screen == SCREEN_FEED && (feedMode == MODE_SAVED || feedMode == MODE_LINKED));
             int tab = fromTab + dir;
             real = back || tab >= 0 && tab < TAB_LABELS.length;
         }
@@ -1252,7 +1336,10 @@ public final class MainActivity extends Activity {
         background.hold();
         if (s.back) {
             navDir = dir;
-            if (screen == SCREEN_FEED) showSaved();
+            if (screen == SCREEN_FEED && feedMode == MODE_LINKED) {
+                navKeepBar = true;
+                showFeed(linkedFrom, -1);
+            } else if (screen == SCREEN_FEED) showSaved();
             else showHome();
         } else {
             openTab(s.fromTab + dir, dir);
@@ -1599,6 +1686,41 @@ public final class MainActivity extends Activity {
         actions.addView(gap2, new LinearLayout.LayoutParams(dp(8), 1));
         h.share = pill("Share", fPill, fText, null);
         actions.addView(h.share);
+        // Your note on this verse.
+        h.writeGap = new View(this);
+        actions.addView(h.writeGap, new LinearLayout.LayoutParams(dp(8), 1));
+        FrameLayout write = new FrameLayout(this);
+        ImageView writeIcon = new ImageView(this);
+        writeIcon.setImageResource(R.drawable.ic_note);
+        writeIcon.setImageTintList(ColorStateList.valueOf(fText));
+        writeIcon.setPadding(dp(8), dp(8), dp(8), dp(8));
+        write.addView(writeIcon, match());
+        h.writeBg = new GradientDrawable();
+        h.writeBg.setColor(fPill);
+        h.writeBg.setCornerRadius(dp(20));
+        GradientDrawable writeMask = new GradientDrawable();
+        writeMask.setColor(Color.WHITE);
+        writeMask.setCornerRadius(dp(20));
+        write.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33808080), h.writeBg, writeMask));
+        GradientDrawable dotBg = new GradientDrawable();
+        dotBg.setShape(GradientDrawable.OVAL);
+        dotBg.setColor(fText);
+        View dot = new View(this);
+        dot.setBackground(dotBg);
+        FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(7), dp(7), Gravity.TOP | Gravity.RIGHT);
+        dlp.topMargin = dp(5);
+        dlp.rightMargin = dp(5);
+        write.addView(dot, dlp);
+        dot.setScaleX(0f);
+        dot.setScaleY(0f);
+        write.setOnClickListener(v -> {
+            bump(v);
+            openNoteEditor(h);
+        });
+        h.write = write;
+        h.writeIcon = writeIcon;
+        h.writeDot = dot;
+        actions.addView(write, new LinearLayout.LayoutParams(dp(37), dp(37)));
         // Notes on this verse: they open inside the box, below the verse.
         actions.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
         ImageView info = new ImageView(this);
@@ -1674,6 +1796,201 @@ public final class MainActivity extends Activity {
             });
         }
         h.share.setOnClickListener(v -> share(idx));
+        boolean writes = mode != MODE_SHUFFLE && mode != MODE_SAVED;
+        h.write.setVisibility(writes ? View.VISIBLE : View.GONE);
+        h.writeGap.setVisibility(writes ? View.VISIBLE : View.GONE);
+        showHasNote(h, false);
+    }
+
+    // ------------------------------------------------------------------ your notes
+
+    private void showHasNote(PageHolder h, boolean animate) {
+        boolean on = myNotes.has(h.verseId);
+        h.write.setContentDescription(on ? "Your note (written)" : "Write a note");
+        float to = on ? 1f : 0f;
+        h.writeDot.animate().cancel();
+        if (!animate || !transitionsOn()) {
+            h.writeDot.setScaleX(to);
+            h.writeDot.setScaleY(to);
+        } else {
+            h.writeDot.animate().scaleX(to).scaleY(to).setDuration(280)
+                    .setInterpolator(new OvershootInterpolator(2.2f)).start();
+        }
+    }
+
+    private void setWriteOn(PageHolder h, boolean on) {
+        int fill = on ? fText : fPill, ink = on ? (fLightBars ? Color.WHITE : 0xFF1D2025) : fText;
+        if (h.writeAnim != null) h.writeAnim.cancel();
+        h.writeAnim = null;
+        ((GradientDrawable) h.writeDot.getBackground()).setColor(ink);
+        if (!transitionsOn()) {
+            h.writeBg.setColor(fill);
+            h.writeIcon.setImageTintList(ColorStateList.valueOf(ink));
+            return;
+        }
+        int fill0 = h.writeBg.getColor() == null ? fPill : h.writeBg.getColor().getDefaultColor();
+        int ink0 = h.writeIcon.getImageTintList() == null ? fText : h.writeIcon.getImageTintList().getDefaultColor();
+        ArgbEvaluator argb = new ArgbEvaluator();
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(200);
+        va.addUpdateListener(a -> {
+            float t = (float) a.getAnimatedValue();
+            int c = (int) argb.evaluate(t, ink0, ink);
+            h.writeBg.setColor((int) argb.evaluate(t, fill0, fill));
+            h.writeIcon.setImageTintList(ColorStateList.valueOf(c));
+            ((GradientDrawable) h.writeDot.getBackground()).setColor(c);
+        });
+        h.writeAnim = va;
+        va.start();
+    }
+
+    /** A card for your note on a page's verse, grown from its pencil like Settings grows from the gear. */
+    private void openNoteEditor(PageHolder h) {
+        if (noteEditor != null || settingsPanel != null || bible == null) return;
+        if (h.notes != null) closeNotes(h, true);
+        final boolean anim = transitionsOn();
+        final String ref = bible.ref(h.idx), had = myNotes.get(h.verseId);
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        final FrameLayout panel = new FrameLayout(this);
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0x66000000);
+        scrim.setOnClickListener(v -> closeNoteEditor(false));
+        panel.addView(scrim, match());
+
+        LinearLayout card = vertical();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color(R.color.sheet));
+        bg.setCornerRadius(dp(24));
+        bg.setStroke(Math.max(1, dp(1) / 2 + 1), color(R.color.stroke));
+        card.setBackground(bg);
+        card.setElevation(dp(18));
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setClickable(true); // taps on the card itself don't reach the scrim
+
+        TextView label = text(("Your note · " + ref).toUpperCase(Locale.getDefault()), 12, color(R.color.subtext));
+        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setLetterSpacing(0.1f);
+        label.setPadding(dp(2), 0, dp(2), 0);
+        card.addView(label, matchWrap(0, dp(10)));
+
+        final EditText input = new EditText(this);
+        input.setText(had);
+        input.setHint("Write what this verse says to you…");
+        input.setTextColor(color(R.color.text));
+        input.setHintTextColor(color(R.color.subtext));
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
+        input.setTypeface(Typeface.SERIF);
+        input.setLineSpacing(0, 1.18f);
+        input.setGravity(Gravity.TOP | Gravity.START);
+        input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
+                | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES | InputType.TYPE_TEXT_FLAG_AUTO_CORRECT);
+        input.setMinLines(3);
+        input.setMaxLines(9);
+        input.setVerticalScrollBarEnabled(true);
+        input.setContentDescription("Your note on " + ref);
+        GradientDrawable field = new GradientDrawable();
+        field.setColor(color(R.color.track));
+        field.setCornerRadius(dp(14));
+        input.setBackground(field);
+        input.setPadding(dp(14), dp(12), dp(14), dp(12));
+        card.addView(input, matchWrap(0, 0));
+
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        TextView del = pill("Delete", color(R.color.track), color(R.color.text), v -> closeNoteEditor(true));
+        del.setVisibility(had.isEmpty() ? View.GONE : View.VISIBLE);
+        row.addView(del);
+        row.addView(new View(this), new LinearLayout.LayoutParams(0, 1, 1f));
+        TextView done = pill("Done", color(R.color.text), color(R.color.bg), v -> closeNoteEditor(false));
+        row.addView(done);
+        card.addView(row, matchWrap(dp(14), 0));
+
+        // Under the verse counter, clear of the keyboard; it grows out of the pencil.
+        int sw = getWindow().getDecorView().getWidth();
+        int w = Math.min(dp(420), sw - dp(24));
+        int top = insetTop + dp(64);
+        if (counter != null && counter.isAttachedToWindow() && counter.getHeight() > 0) {
+            int[] at = new int[2];
+            counter.getLocationInWindow(at);
+            top = at[1] + counter.getHeight() + dp(14);
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = top;
+        panel.addView(card, lp);
+        float pivotX = w / 2f, pivotY = dp(200);
+        if (h.write.isAttachedToWindow()) {
+            int[] at = new int[2];
+            h.write.getLocationInWindow(at);
+            pivotX = at[0] + h.write.getWidth() / 2f - (sw - w) / 2f;
+            pivotY = at[1] + h.write.getHeight() / 2f - top;
+        }
+        int at = coverView != null && coverView.getParent() == decor
+                ? decor.indexOfChild(coverView) : decor.getChildCount();
+        decor.addView(panel, at, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+        noteEditor = panel;
+        noteInput = input;
+        notePage = h;
+        noteId = h.verseId;
+        setWriteOn(h, true);
+        input.requestFocus();
+        input.setSelection(input.getText().length());
+        input.post(() -> {
+            InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+            if (imm != null && noteInput == input) imm.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
+        });
+        if (!anim) return;
+        scrim.setAlpha(0f);
+        scrim.animate().alpha(1f).setDuration(220).start();
+        card.setPivotX(pivotX);
+        card.setPivotY(pivotY);
+        card.setAlpha(0f);
+        card.setScaleX(0.4f);
+        card.setScaleY(0.4f);
+        card.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(340)
+                .setInterpolator(new OvershootInterpolator(0.9f)).start();
+        popIn(label, 70);
+        popIn(input, 110);
+        popIn(row, 150);
+    }
+
+    /** Saves what's written (or deletes it) and shrinks the card back into its pencil. */
+    private void closeNoteEditor(boolean remove) {
+        final FrameLayout panel = noteEditor;
+        if (panel == null) return;
+        noteEditor = null;
+        EditText input = noteInput;
+        noteInput = null;
+        PageHolder h = notePage;
+        notePage = null;
+        boolean changed = myNotes.set(noteId, remove ? "" : input.getText().toString());
+        boolean has = myNotes.has(noteId);
+        InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+        if (imm != null) imm.hideSoftInputFromWindow(input.getWindowToken(), 0);
+        input.clearFocus();
+        if (pager != null) {
+            for (int i = 0; i < pager.getChildCount(); i++) {
+                PageHolder p = (PageHolder) pager.getChildAt(i).getTag();
+                if (p != null && p.verseId == noteId) showHasNote(p, true);
+            }
+        }
+        if (h != null) setWriteOn(h, false);
+        if (changed) say(has ? "Note saved" : "Note deleted");
+        Runnable gone = () -> {
+            ViewGroup parent = (ViewGroup) panel.getParent();
+            if (parent != null) parent.removeView(panel);
+        };
+        if (!transitionsOn()) {
+            gone.run();
+            return;
+        }
+        View scrim = panel.getChildAt(0), card = panel.getChildAt(1);
+        scrim.setOnClickListener(null);
+        card.setClickable(false);
+        scrim.animate().alpha(0f).setDuration(200).start();
+        card.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(200)
+                .setInterpolator(new AccelerateInterpolator(1.4f)).withEndAction(gone).start();
     }
 
     private static long key(int seq, int part) {
@@ -1740,9 +2057,14 @@ public final class MainActivity extends Activity {
      * away with it.
      */
     private void popHeart(final FrameLayout page, PageHolder h) {
+        popHeartIn(page, h.box.getRight() - dp(22) - dp(38), h.box.getTop() + dp(6) - dp(38), fLightBars);
+    }
+
+    /** The glass heart, its top left at (left, top) in host. */
+    private void popHeartIn(final FrameLayout page, int left, int top, boolean light) {
         if (!transitionsOn()) return; // the pill still shows the like
         final int size = dp(76);
-        final HeartDrawable glass = fLightBars
+        final HeartDrawable glass = light
                 ? new HeartDrawable(0xF2FFFFFF, 0xCCFFFFFF, 0x33000000, 0x26000000)
                 : new HeartDrawable(0x73FFFFFF, 0x40FFFFFF, 0xCCFFFFFF, 0x66FFFFFF);
         final View heart = new View(this);
@@ -1750,8 +2072,8 @@ public final class MainActivity extends Activity {
         heart.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         final FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(size, size);
         lp.gravity = Gravity.TOP | Gravity.LEFT;
-        lp.leftMargin = h.box.getRight() - dp(22) - size / 2;
-        lp.topMargin = h.box.getTop() + dp(6) - size / 2;
+        lp.leftMargin = left;
+        lp.topMargin = top;
         page.addView(heart, lp);
         final float lean = 7f + (heartTilt++ * 5) % 9;
         final OvershootInterpolator spring = new OvershootInterpolator(2.6f);
@@ -3104,7 +3426,10 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** Opens the Read feed at a verse a note links to. */
+    /**
+     * Opens a verse a note links to, in context. Like today's verse it keeps its own place: the place in
+     * Read stays where it was, and Back returns to the feed the link was in.
+     */
     private void openRef(String ref) {
         int sp = ref.indexOf(' '), colon = ref.indexOf(':');
         if (bible == null || sp <= 0 || colon < sp) return;
@@ -3119,9 +3444,19 @@ public final class MainActivity extends Activity {
         }
         int i = bible.indexOf(b, c, v);
         if (i < 0) i = bible.indexAtOrAfter(b, c, v);
+        if (!(screen == SCREEN_FEED && feedMode == MODE_LINKED)) {
+            linkedFrom = screen == SCREEN_FEED ? feedMode : MODE_READ;
+        }
         navDir = 1;
         navKeepBar = true;
-        showFeed(MODE_READ, i);
+        showFeed(MODE_LINKED, i);
+    }
+
+    /** Back from a linked verse to the feed its note was in, at the verse it was on. */
+    private void leaveLinked() {
+        navDir = -1;
+        navKeepBar = linkedFrom != MODE_SAVED || savedOrder != null && savedOrder.length > 0;
+        showFeed(linkedFrom, -1);
     }
 
     /** The info button, filled in while the notes are open. */
