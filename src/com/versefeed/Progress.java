@@ -99,6 +99,11 @@ final class Progress {
         return days.isEmpty() ? today() : days.first();
     }
 
+    /** The first day the day log counted anything (today if nothing yet). */
+    int firstLogDay() {
+        return log.isEmpty() ? today() : log.firstKey();
+    }
+
     /** Days in a row up to today (or up to yesterday, until today is counted). */
     int streak() {
         int d = today(), n = 0;

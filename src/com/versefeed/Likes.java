@@ -126,7 +126,7 @@ final class Likes {
     }
 
     /** Highest verse number a chapter has in either translation (they differ only in Romans 14 and 16). */
-    private static int lastVerse(Bible b, int book, int ch) {
+    static int lastVerse(Bible b, int book, int ch) {
         int last = b.lastVerseNumber(book, ch);
         if (book == 44) return Math.max(last, ch == 14 ? 26 : ch == 16 ? 27 : 0);
         return last;

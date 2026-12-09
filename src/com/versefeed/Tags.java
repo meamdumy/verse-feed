@@ -109,4 +109,22 @@ final class Tags {
     int get(int verse, int k) {
         return of[verse * PER_VERSE + k];
     }
+
+    private int[][] lists;
+
+    /** The verses that have a tag, in Bible order (gathered the first time a topic is asked for). */
+    synchronized int[] versesWith(int tag) {
+        if (lists == null) {
+            lists = new int[names.length][];
+            int[] at = new int[names.length];
+            for (int t = 0; t < names.length; t++) lists[t] = new int[verses[t]];
+            for (int i = 0, n = books.length; i < n; i++) {
+                for (int k = i * PER_VERSE, e = k + PER_VERSE; k < e && of[k] >= 0; k++) {
+                    int t = of[k];
+                    if (at[t] < lists[t].length) lists[t][at[t]++] = i;
+                }
+            }
+        }
+        return lists[tag];
+    }
 }

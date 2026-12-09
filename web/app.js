@@ -1104,7 +1104,7 @@ function showHome() {
     heart.animate(on);
     likeBtn.setAttribute('aria-pressed', on);
     likeBtn.setAttribute('aria-label', on ? 'Unlike' : 'Like');
-    if (savedRow) savedRow.lastChild.set(likes.count() ? countOf(likes.count()) : 'Double-tap a verse to save it');
+    if (savedRow) savedRow.lastChild.set(likes.count() ? countOf(likes.count()) : 'Double-tap a verse');
   };
   const likeBtn = tap(el('like', [heart.el], { background: 'rgba(255,255,255,.2)', color: '#fff' }), 'Like', () => {
     bump(likeBtn);
@@ -1134,12 +1134,13 @@ function showHome() {
   col.appendChild(progressTile());
   homeShuffle = null;
   col.appendChild(action('Topics', topicsSubtitle(), () => showTopics()));
+  // Saved verses and your notes, side by side.
   const n = likes.count();
-  const savedRow = action('Saved verses', n ? countOf(n) : 'Double-tap a verse to save it', () => { savedTop = -1; showSaved(); });
-  col.appendChild(savedRow);
+  const savedRow = action('Saved verses', n ? countOf(n) : 'Double-tap a verse', () => { savedTop = -1; showSaved(); });
   const notes = myNotes.count();
-  col.appendChild(action('Your notes', notes ? noteCount(notes) : 'Tap the pencil beside a verse to write one',
-    () => { notesTop = -1; notesQuery = ''; showNotes(); }));
+  const notesRow = action('Your notes', notes ? noteCount(notes) : 'Tap the pencil', () => { notesTop = -1; notesQuery = ''; showNotes(); });
+  for (const r of [savedRow, notesRow]) Object.assign(r.style, { flex: '1 1 0', minWidth: '0', marginBottom: '0' });
+  col.appendChild(el('row', [savedRow, notesRow], { gap: '10px', alignItems: 'stretch', marginBottom: '10px', flex: 'none' }));
   col.appendChild(el('grow'));
 
   const IDLE = 'Swipe up to read today’s verse in context';

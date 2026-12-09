@@ -9,6 +9,7 @@ import android.app.Activity;
 import android.content.Context;
 import android.content.Intent;
 import android.content.SharedPreferences;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.content.res.Resources;
@@ -62,6 +63,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.BaseAdapter;
 import android.widget.EditText;
 import android.widget.FrameLayout;
+import android.widget.HorizontalScrollView;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.ListView;
@@ -70,6 +72,9 @@ import android.widget.ScrollView;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
+
+import org.json.JSONException;
+import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
@@ -81,8 +86,10 @@ import java.time.format.DateTimeFormatter;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.HashMap;
+import java.util.HashSet;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
 import java.util.Random;
 import java.util.function.IntConsumer;
 import java.util.function.IntUnaryOperator;
@@ -96,16 +103,24 @@ public final class MainActivity extends Activity {
     private static final int SCREEN_VERSES = 4;
     private static final int SCREEN_SAVED = 5; // the list of liked verses (part of Home)
     private static final int SCREEN_STREAK = 6; // the calendar of days opened (part of Home)
-    private static final int SCREEN_PROGRESS = 7; // how much of each book you've read (part of Home)
+    private static final int SCREEN_STATS = 7; // your recap, favourite topics and Bible progress (part of Home)
+    private static final int SCREEN_TESTAMENT = 8; // a testament's books, from Statistics
+    private static final int SCREEN_NOTES = 9; // your notes (part of Home)
+    private static final int SCREEN_TOPICS = 10; // your top ten topics (part of Home)
 
     private static final int MODE_READ = 0;
     private static final int MODE_SHUFFLE = 1;
     private static final int MODE_DAILY = 2; // today's verse in context (part of Home; own position)
     private static final int MODE_SAVED = 3; // swiping through the liked verses (part of Home)
     private static final int MODE_LINKED = 4; // a verse a note links to, in context (own position)
+    private static final int MODE_TOPIC = 5; // a topic's verses (part of Home)
+    private static final int MODE_NOTED = 6; // the verses you've written notes on (part of Home)
 
     private static final int REQUEST_EXPORT = 1;
     private static final int REQUEST_IMPORT = 2;
+    private static final int REQUEST_EXPORT_NOTES = 3;
+    private static final int REQUEST_IMPORT_NOTES = 4;
+    private static final int REQUEST_NOTIFY = 5;
 
     private static final int BG_COLORFUL = 0;
     private static final int BG_BLUR_LIGHT = 1;
@@ -137,6 +152,13 @@ public final class MainActivity extends Activity {
     private TextView homeShuffle; // Home's line about Shuffle, which says if the algorithm is on
     private Likes likes;
     private MyNotes myNotes;
+    private TopicViews topicViews;
+    private int[] topicOrder, notedOrder; // the verses of MODE_TOPIC and MODE_NOTED
+    private int testament; // the testament whose books are open
+    private String notesQuery = ""; // the search on Your notes
+    private ScrollView notesScroll;
+    private int pendingNotesScroll = -1;
+    private boolean pendingDaily; // opened from the daily reminder: today's verse once the Bible has loaded
     private Progress progress;
     private Runnable feedSeen; // counts the verse on screen as read
     private TextView homeStreak, homePercent, progressStatus;
@@ -293,7 +315,10 @@ public final class MainActivity extends Activity {
         likes = new Likes(prefs);
         myNotes = new MyNotes(prefs);
         progress = new Progress(prefs);
+        topicViews = new TopicViews(prefs);
         pendingState = saved;
+        pendingDaily = getIntent() != null && getIntent().getBooleanExtra(ReminderJob.OPEN_DAILY, false);
+        if (pendingDaily) getIntent().removeExtra(ReminderJob.OPEN_DAILY);
         setupWindow();
 
         root = new SwipeFrame(this); // screens go here, over the shared background
@@ -383,8 +408,14 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 bible = b;
+                topicOrder = topicTag() >= 0 ? b.tags.versesWith(topicTag()) : null;
                 restore(pendingState);
                 pendingState = null;
+                writeReminders();
+                if (pendingDaily) {
+                    pendingDaily = false;
+                    openDaily();
+                }
                 if (pendingImport != null) {
                     String json = pendingImport;
                     pendingImport = null;
@@ -407,6 +438,23 @@ public final class MainActivity extends Activity {
         out.putInt("linkedFrom", linkedFrom);
         out.putInt("browseBook", browseBook);
         out.putInt("browseReturn", browseReturn);
+        out.putInt("testament", testament);
+        out.putString("notesQuery", notesQuery);
+    }
+
+    @Override
+    protected void onNewIntent(Intent intent) {
+        super.onNewIntent(intent);
+        if (!intent.getBooleanExtra(ReminderJob.OPEN_DAILY, false)) return;
+        if (bible == null) {
+            pendingDaily = true; // once it has loaded
+            return;
+        }
+        finishSwipe();
+        if (settingsPanel != null) closeSettings();
+        if (noteEditor != null) closeNoteEditor(false);
+        if (screen == SCREEN_FEED && feedMode == MODE_DAILY) return;
+        openDaily();
     }
 
     private void restore(Bundle s) {
@@ -418,12 +466,17 @@ public final class MainActivity extends Activity {
         linkedFrom = s.getInt("linkedFrom", MODE_READ);
         browseBook = s.getInt("browseBook", -1);
         browseReturn = s.getInt("browseReturn", SCREEN_HOME);
+        testament = s.getInt("testament", 0) == 1 ? 1 : 0;
+        notesQuery = s.getString("notesQuery", "");
         int sc = s.getInt("screen");
         int verseBook = prefs.getInt("browse_verses_book", -1);
         int verseChapter = prefs.getInt("browse_verses_chapter", -1);
         if (sc == SCREEN_SAVED || (sc == SCREEN_FEED && feedMode == MODE_SAVED)) showSaved();
+        else if (sc == SCREEN_NOTES || (sc == SCREEN_FEED && feedMode == MODE_NOTED)) showNotes();
+        else if (sc == SCREEN_TOPICS) showTopics();
         else if (sc == SCREEN_STREAK) showStreak();
-        else if (sc == SCREEN_PROGRESS) showProgress();
+        else if (sc == SCREEN_STATS) showStats();
+        else if (sc == SCREEN_TESTAMENT) showTestament(testament);
         else if (sc == SCREEN_FEED) showFeed(feedMode, -1);
         else if (sc == SCREEN_BOOKS) showBooks();
         else if (sc == SCREEN_CHAPTERS && browseBook >= 0) showChapters(browseBook);
@@ -463,33 +516,64 @@ public final class MainActivity extends Activity {
             return;
         }
         navDir = -1;
+        if (!stepBack()) finish();
+    }
+
+    /** True for the pages that open off Home: Back (or a swipe to the right) returns to it. */
+    private boolean homePage() {
+        return screen == SCREEN_SAVED || screen == SCREEN_STREAK || screen == SCREEN_STATS
+                || screen == SCREEN_TESTAMENT || screen == SCREEN_NOTES || screen == SCREEN_TOPICS;
+    }
+
+    private static boolean listFeed(int mode) {
+        return mode == MODE_SAVED || mode == MODE_TOPIC || mode == MODE_NOTED;
+    }
+
+    /** The verses a feed over a list runs through. */
+    private int[] listOf(int mode) {
+        int[] l = mode == MODE_SAVED ? savedOrder : mode == MODE_TOPIC ? topicOrder : notedOrder;
+        return l == null ? new int[0] : l;
+    }
+
+    /** The page a feed over a list is opened from. */
+    private void showListPage(int mode) {
+        if (mode == MODE_SAVED) showSaved();
+        else if (mode == MODE_TOPIC) showTopics();
+        else showNotes();
+    }
+
+    /** One step back from the screen (its overlays already closed). False on Home: nowhere to go. */
+    private boolean stepBack() {
         switch (screen) {
-            case SCREEN_STREAK:
-            case SCREEN_PROGRESS:
-                showHome();
-                break;
             case SCREEN_FEED:
                 if (feedMode == MODE_LINKED) leaveLinked();
                 else if (feedMode == MODE_DAILY) leaveDaily(true);
-                else if (feedMode == MODE_SAVED) showSaved();
+                else if (listFeed(feedMode)) showListPage(feedMode);
                 else showHome();
-                break;
+                return true;
+            case SCREEN_TESTAMENT:
+                showStats();
+                return true;
+            case SCREEN_STREAK:
+            case SCREEN_STATS:
             case SCREEN_SAVED:
+            case SCREEN_NOTES:
+            case SCREEN_TOPICS:
                 showHome();
-                break;
+                return true;
             case SCREEN_BOOKS:
                 if (browseReturn == SCREEN_FEED) showFeed(feedMode, -1);
                 else showHome();
-                break;
+                return true;
             case SCREEN_CHAPTERS:
                 showBooks();
-                break;
+                return true;
             case SCREEN_VERSES:
                 if (bible.chapterCount(browseBook) == 1) showBooks();
                 else showChapters(browseBook);
-                break;
+                return true;
             default:
-                finish();
+                return false;
         }
     }
 
@@ -527,6 +611,7 @@ public final class MainActivity extends Activity {
     protected void onPause() {
         super.onPause();
         progress.exit(); // adds the time just spent to the day's total
+        topicViews.flush();
     }
 
     /**
@@ -798,7 +883,7 @@ public final class MainActivity extends Activity {
             if (transitionsOn()) animateHeart(heart, on);
             else heart.setOn(on ? 1f : 0f);
             int c = likes.count();
-            if (savedSub[0] != null) savedSub[0].setText(c == 0 ? "Double-tap a verse to save it" : countOf(c));
+            if (savedSub[0] != null) savedSub[0].setText(c == 0 ? "Double-tap a verse" : countOf(c));
         };
         like.setOnClickListener(v -> {
             bump(v);
@@ -849,17 +934,29 @@ public final class MainActivity extends Activity {
                 started ? bible.ref(readPos) : "Genesis 1:1, one verse at a time",
                 v -> showFeed(MODE_READ, started ? readPos : 0)), matchWrap(0, dp(10)));
         col.addView(progressTile(), matchWrap(0, dp(10)));
-        LinearLayout shuffleRow = action("Shuffle", shuffleSubtitle(), v -> showFeed(MODE_SHUFFLE, -1));
-        homeShuffle = (TextView) shuffleRow.getChildAt(1);
-        col.addView(shuffleRow, matchWrap(0, dp(10)));
+        homeShuffle = null;
+        col.addView(action("Topics", topicsSubtitle(), v -> showTopics()), matchWrap(0, dp(10)));
         int n = likes.count();
-        LinearLayout savedRow = action("Saved verses", n == 0 ? "Double-tap a verse to save it" : countOf(n),
+        // Saved verses and your notes, side by side.
+        LinearLayout savedRow = action("Saved verses", n == 0 ? "Double-tap a verse" : countOf(n),
                 v -> {
                     pendingSavedRow = -1;
                     showSaved();
                 });
         savedSub[0] = (TextView) savedRow.getChildAt(1);
-        col.addView(savedRow, matchWrap(0, dp(10)));
+        int notes = myNotes.count();
+        LinearLayout notesRow = action("Your notes", notes == 0 ? "Tap the pencil" : noteCount(notes),
+                v -> {
+                    pendingNotesScroll = -1;
+                    notesQuery = "";
+                    showNotes();
+                });
+        LinearLayout pair = horizontal();
+        pair.addView(savedRow, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        LinearLayout.LayoutParams nl = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+        nl.leftMargin = dp(10);
+        pair.addView(notesRow, nl);
+        col.addView(pair, matchWrap(0, dp(10)));
 
         View spacer = new View(this);
         col.addView(spacer, new LinearLayout.LayoutParams(1, 0, 1f));
@@ -943,24 +1040,26 @@ public final class MainActivity extends Activity {
 
     private void showFeed(int mode, int start) {
         finishSwipe();
-        if (mode == MODE_SAVED && (savedOrder == null || savedOrder.length == 0)) {
-            showSaved();
+        if (listFeed(mode) && listOf(mode).length == 0) {
+            showListPage(mode);
             return;
         }
         screen = SCREEN_FEED;
         feedMode = mode;
         clearScreen();
 
-        final int n = mode == MODE_SAVED ? savedOrder.length : bible.count;
+        final int[] list = listFeed(mode) ? listOf(mode) : null;
+        final int n = list != null ? list.length : bible.count;
         // Each feed keeps its own place; today's-verse reading never touches "Continue reading".
-        final String posKey = new String[]{"read_pos", "shuffle_pos", "daily_pos", "saved_pos", "linked_pos"}[mode];
-        final String partKey = new String[]{"read_part", "shuffle_part", "daily_part", "saved_part", "linked_part"}[mode];
+        final String posKey = new String[]{"read_pos", "shuffle_pos", "daily_pos", "saved_pos", "linked_pos",
+                "topic_pos", "noted_pos"}[mode];
+        final String partKey = new String[]{"read_part", "shuffle_part", "daily_part", "saved_part", "linked_part",
+                "topic_part", "noted_part"}[mode];
         if (mode == MODE_SHUFFLE) ensureShuffle();
-        final int[] saved = savedOrder;
         final ShuffleFeed sh = shuffle;
         // The verse at each place of this feed, and the places it runs between (Shuffle never ends).
         final IntUnaryOperator order = mode == MODE_SHUFFLE ? sh::at
-                : mode == MODE_SAVED ? place -> saved[place] : IntUnaryOperator.identity();
+                : list != null ? place -> list[place] : IntUnaryOperator.identity();
         final int firstPlace = mode == MODE_SHUFFLE ? sh.first() : 0;
         final int lastPlace = mode == MODE_SHUFFLE ? Integer.MAX_VALUE : n - 1;
 
@@ -1034,7 +1133,10 @@ public final class MainActivity extends Activity {
                     saveShuffle(seqOf(k));
                 }
                 setCounter(verseAt(order, seqOf(k)), true);
-                if (swipe == null) progress.mark(bible, verseAt(order, seqOf(k)));
+                if (swipe == null) {
+                    progress.mark(bible, verseAt(order, seqOf(k)));
+                    if (partOf(k) == 0) topicViews.saw(bible, verseAt(order, seqOf(k)));
+                }
             }
 
             @Override
@@ -1055,7 +1157,11 @@ public final class MainActivity extends Activity {
         });
         root.addView(pager, match());
         // A verse counts as read once it's on screen; not while the screen is only peeked at in a swipe.
-        feedSeen = () -> progress.mark(bible, verseAt(order, seqOf(pager.currentKey())));
+        feedSeen = () -> {
+            int at = verseAt(order, seqOf(pager.currentKey()));
+            progress.mark(bible, at);
+            topicViews.saw(bible, at);
+        };
         if (swipe == null) feedSeen.run();
         if (swipe == null) {
             playIntro(pager.currentPage());
@@ -1268,8 +1374,7 @@ public final class MainActivity extends Activity {
 
         Swipe(int dir) {
             this.dir = dir;
-            back = dir < 0 && (screen == SCREEN_SAVED || screen == SCREEN_STREAK || screen == SCREEN_PROGRESS
-                    || screen == SCREEN_FEED && (feedMode == MODE_SAVED || feedMode == MODE_LINKED));
+            back = dir < 0 && (homePage() || screen == SCREEN_FEED && (listFeed(feedMode) || feedMode == MODE_LINKED));
             int tab = fromTab + dir;
             real = back || tab >= 0 && tab < TAB_LABELS.length;
         }
@@ -1785,18 +1890,18 @@ public final class MainActivity extends Activity {
         showLiked(h, likes.time(h.verseId) != 0, false);
         // Only Shuffle and Saved need "Read in context" (Read already is; today's verse is read in
         // context already and must not move the Continue reading spot).
-        if (mode != MODE_SHUFFLE && mode != MODE_SAVED) {
+        if (mode != MODE_SHUFFLE && mode != MODE_SAVED && mode != MODE_TOPIC) {
             h.context.setVisibility(View.GONE);
         } else {
             h.context.setVisibility(View.VISIBLE);
             h.context.setOnClickListener(v -> {
-                navDir = mode == MODE_SAVED ? 1 : -1; // Read sits left of Shuffle, right of Home
+                navDir = listFeed(mode) ? 1 : -1; // Read sits left of Shuffle, right of Home
                 navKeepBar = true;
                 showFeed(MODE_READ, idx);
             });
         }
         h.share.setOnClickListener(v -> share(idx));
-        boolean writes = mode != MODE_SHUFFLE && mode != MODE_SAVED;
+        boolean writes = mode != MODE_SHUFFLE && mode != MODE_SAVED && mode != MODE_TOPIC;
         h.write.setVisibility(writes ? View.VISIBLE : View.GONE);
         h.writeGap.setVisibility(writes ? View.VISIBLE : View.GONE);
         showHasNote(h, false);
@@ -2342,7 +2447,26 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         final Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
         if (uri == null) return;
-        if (request == REQUEST_EXPORT) {
+        if (request == REQUEST_EXPORT_NOTES) {
+            final byte[] out = myNotes.export().getBytes(StandardCharsets.UTF_8);
+            final int n = myNotes.count();
+            new Thread(() -> {
+                boolean ok;
+                try (OutputStream o = getContentResolver().openOutputStream(uri, "wt")) {
+                    o.write(out);
+                    ok = true;
+                } catch (IOException | RuntimeException e) {
+                    ok = false;
+                }
+                final String msg = ok ? "Exported " + noteCount(n) : "Couldn’t save the file";
+                runOnUiThread(() -> say(msg));
+            }, "notes-export").start();
+        } else if (request == REQUEST_IMPORT_NOTES) {
+            new Thread(() -> {
+                final String json = readFile(uri);
+                runOnUiThread(() -> finishNotesImport(json));
+            }, "notes-import").start();
+        } else if (request == REQUEST_EXPORT) {
             final byte[] out = likes.export().getBytes(StandardCharsets.UTF_8);
             final int n = likes.count();
             new Thread(() -> {
@@ -2846,6 +2970,13 @@ public final class MainActivity extends Activity {
         }), matchWrap(dp(10), 0));
         card.addView(s4, matchWrap(0, 0));
 
+        // A notification with the verse of the day each morning (off until turned on).
+        LinearLayout s5 = settingSection(card, "Daily reminder", new String[]{"Off", "On"}, new int[]{0, 1},
+                ReminderJob.ON, 0, this::reminderChanged);
+        reminderStatus = text(reminderState(), 13, color(R.color.subtext));
+        reminderStatus.setPadding(dp(4), 0, dp(4), 0);
+        s5.addView(reminderStatus, matchWrap(dp(8), 0));
+
         int sw = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
         int w = Math.min(dp(360), sw - dp(24));
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w,
@@ -2895,6 +3026,22 @@ public final class MainActivity extends Activity {
         popIn(s2, 145);
         popIn(s3, 190);
         popIn(s4, 235);
+        popIn(s5, 280);
+    }
+
+    private TextView reminderStatus;
+
+    /** Takes the settings card away at once (to put it back as it is now). */
+    private void closeSettingsNow() {
+        FrameLayout panel = settingsPanel;
+        if (panel == null) return;
+        settingsPanel = null;
+        translationStatus = null;
+        algorithmStatus = null;
+        progressStatus = null;
+        reminderStatus = null;
+        ViewGroup parent = (ViewGroup) panel.getParent();
+        if (parent != null) parent.removeView(panel);
     }
 
     /** Shrinks the card back into the gear and lifts the dimming. */
@@ -2905,6 +3052,7 @@ public final class MainActivity extends Activity {
         translationStatus = null;
         algorithmStatus = null;
         progressStatus = null;
+        reminderStatus = null;
         turnGear(false, true);
         Runnable remove = () -> {
             ViewGroup parent = (ViewGroup) panel.getParent();
@@ -3018,10 +3166,10 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
         ml.topMargin = dp(9);
         pr.addView(homeMeter, ml);
-        pr.setContentDescription("Progress: " + Progress.percent(read, bible.count) + " of the Bible read");
+        pr.setContentDescription("Statistics: " + Progress.percent(read, bible.count) + " of the Bible read");
         pr.setOnClickListener(v -> {
             bump(v);
-            showProgress();
+            showStats();
         });
 
         homeProgressTile = pr;
@@ -3282,19 +3430,162 @@ public final class MainActivity extends Activity {
     }
 
     /** How much of each book you've read. The bars fill as the page opens. */
-    private void showProgress() {
+    // ------------------------------------------------------------------ statistics
+
+    private static final int[] RECAP_DAYS = {7, 30, 182, 365, 0}; // 0: all time
+    private static final String[] RECAP_NAMES = {"Week", "Month", "6 months", "Year", "All time"};
+
+    private static String plural(int n, String one, String many) {
+        return n == 1 ? "1 " + one : String.format(Locale.getDefault(), "%,d ", n) + many;
+    }
+
+    private static String number(int n) {
+        return String.format(Locale.getDefault(), "%,d", n);
+    }
+
+    /** A stat in a tile: the number, and what it counts under it. Long values get a smaller size. */
+    private LinearLayout recapTile(String value, String label) {
+        LinearLayout tile = vertical();
+        tile.setGravity(Gravity.CENTER);
+        tile.setPadding(dp(4), dp(14), dp(4), dp(14));
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color(R.color.track));
+        bg.setCornerRadius(dp(16));
+        tile.setBackground(bg);
+        TextView v = text(value, value.length() > 7 ? 16 : 20, color(R.color.text));
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setGravity(Gravity.CENTER);
+        v.setMaxLines(1);
+        tile.addView(v, matchWrap(0, 0));
+        TextView l = text(label, 12, color(R.color.subtext));
+        l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setGravity(Gravity.CENTER);
+        tile.addView(l, matchWrap(dp(2), 0));
+        return tile;
+    }
+
+    private LinearLayout tileRow(View... tiles) {
+        LinearLayout row = horizontal();
+        for (int i = 0; i < tiles.length; i++) {
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
+            if (i > 0) lp.leftMargin = dp(8);
+            row.addView(tiles[i], lp);
+        }
+        return row;
+    }
+
+    /** A row with a name, a value on the right, maybe a "›", and a bar under them. */
+    private LinearLayout barRow(String name, String value, boolean strong, boolean more, Meter bar, String sub) {
+        LinearLayout row = vertical();
+        row.setPadding(dp(16), dp(12), dp(16), dp(13));
+        row.setBackground(ripple(color(R.color.surface), dp(16), true));
+        LinearLayout line = horizontal();
+        line.setGravity(Gravity.CENTER_VERTICAL);
+        TextView nm = text(name, 15, color(R.color.text));
+        nm.setTypeface(Typeface.DEFAULT_BOLD);
+        line.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        if (value != null) {
+            TextView p = text(value, 14, color(strong ? R.color.text : R.color.subtext));
+            if (strong) p.setTypeface(Typeface.DEFAULT_BOLD);
+            line.addView(p);
+        }
+        if (more) {
+            TextView m = text("›", 20, color(R.color.subtext));
+            m.setPadding(dp(10), 0, 0, 0);
+            line.addView(m);
+        }
+        row.addView(line);
+        if (sub != null) row.addView(text(sub, 13, color(R.color.subtext)), matchWrap(dp(2), 0));
+        if (bar != null) {
+            LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
+            bl.topMargin = dp(9);
+            row.addView(bar, bl);
+        }
+        return row;
+    }
+
+    /** What you did in the last n days, today included (0: since you started). */
+    private final class Recap {
+        int opened, read, secs, best, saved, notes;
+        List<int[]> topics;
+
+        Recap(int n) {
+            progress.flush(); // today's time so far
+            int today = Progress.today();
+            boolean all = n == 0;
+            if (all) n = today - Math.min(progress.firstDay(), progress.firstLogDay()) + 1;
+            int first = today - n + 1, run = 0;
+            for (int d = first; d <= today; d++) {
+                int[] o = progress.day(d);
+                read += o[0];
+                secs += o[1];
+                if (progress.opened(d)) {
+                    opened++;
+                    best = Math.max(best, ++run);
+                } else {
+                    run = 0;
+                }
+            }
+            long from = all ? 0 : LocalDate.ofEpochDay(first).atStartOfDay(java.time.ZoneId.systemDefault())
+                    .toInstant().toEpochMilli();
+            for (int id : likes.newestFirst()) if (likes.time(id) >= from) saved++;
+            for (MyNotes.Note note : myNotes.all()) if (note.at >= from) notes++;
+            topics = topicViews.since(all ? 0 : first);
+        }
+    }
+
+    /** Your recap (a week up to all time), your favourite topics, and how much of the Bible you've read. */
+    private void showStats() {
         finishSwipe();
-        screen = SCREEN_PROGRESS;
+        screen = SCREEN_STATS;
+        final Tags tg = bible.tags;
+        LinearLayout col = browseScaffold("Statistics", "What you’ve read, saved and written");
+        final int[] k = {0};
+        final java.util.function.IntSupplier next = () -> 70 + Math.min(k[0]++, 14) * 30;
+
+        // The recap, for the time picked above it.
+        sectionLabel(col, "Recap");
+        LinearLayout recap = vertical();
+        recap.setPadding(dp(12), dp(12), dp(12), dp(12));
+        recap.setBackground(ripple(color(R.color.surface), dp(20), true));
+        final LinearLayout body = vertical();
+        int saved = prefs.getInt("recap_days", 7), pick = 7;
+        for (int d : RECAP_DAYS) if (d == saved) pick = d;
+        final View[] seg = new View[1];
+        seg[0] = segmented(RECAP_NAMES, RECAP_DAYS, "recap_days", 7, d -> fillRecap(body, d, true), 13);
+        recap.addView(seg[0], matchWrap(0, 0));
+        recap.addView(body, matchWrap(0, 0));
+        col.addView(recap, matchWrap(dp(6), dp(6)));
+        popIn(recap, next.getAsInt());
+        fillRecap(body, pick, false);
+
+        // The topics you come back to most, over everything you've saved and written.
+        sectionLabel(col, "Favorite topics");
+        List<int[]> fav = topicCounts(0);
+        if (fav.size() > 5) fav = fav.subList(0, 5);
+        if (fav.isEmpty()) {
+            TextView none = text("Save verses or write notes, and the topics you come back to most show here.", 14,
+                    color(R.color.subtext));
+            none.setPadding(dp(4), 0, dp(4), 0);
+            col.addView(none, matchWrap(0, 0));
+            popIn(none, next.getAsInt());
+        }
+        for (int[] f : fav) {
+            final int t = f[0];
+            Meter bar = meter();
+            LinearLayout row = barRow(tg.names[t], number(f[1]), true, false, bar, null);
+            row.setContentDescription(tg.names[t] + ": " + plural(f[1], "verse", "verses"));
+            row.setOnClickListener(v -> openTopic(t));
+            col.addView(row, matchWrap(dp(4), dp(4)));
+            int d = next.getAsInt();
+            popIn(row, d);
+            grow(bar, (float) f[1] / fav.get(0)[1], d + 80);
+        }
+
+        // How much of the Bible you've read; each testament's books are a page of their own.
+        sectionLabel(col, "Bible progress");
         int total = progress.total(bible);
         int[][] per = progress.books(bible);
-        LinearLayout col = browseScaffold("Progress", verseCount(total) + " of "
-                + String.format(Locale.getDefault(), "%,d", bible.count) + " read");
-        int[] ot = {0, 0}, nt = {0, 0};
-        for (int b = 0; b < per.length; b++) {
-            int[] s = b < Bible.OLD_TESTAMENT_BOOKS ? ot : nt;
-            s[0] += per[b][0];
-            s[1] += per[b][1];
-        }
         LinearLayout head = vertical();
         head.setPadding(dp(12), dp(16), dp(12), dp(12));
         head.setBackground(ripple(color(R.color.surface), dp(20), true));
@@ -3311,44 +3602,459 @@ public final class MainActivity extends Activity {
         LinearLayout.LayoutParams ml = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(10));
         ml.topMargin = dp(12);
         head.addView(m, ml);
-        LinearLayout parts = horizontal();
-        TextView o = text("Old Testament  " + Progress.percent(ot[0], ot[1]), 13, color(R.color.subtext));
-        o.setTypeface(Typeface.DEFAULT_BOLD);
-        parts.addView(o, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        TextView nw = text("New Testament  " + Progress.percent(nt[0], nt[1]), 13, color(R.color.subtext));
-        nw.setTypeface(Typeface.DEFAULT_BOLD);
-        parts.addView(nw);
-        head.addView(parts, matchWrap(dp(10), 0));
+        TextView count = text(number(total) + " of " + number(bible.count) + " verses read", 13, color(R.color.subtext));
+        count.setTypeface(Typeface.DEFAULT_BOLD);
+        head.addView(count, matchWrap(dp(10), 0));
         col.addView(head, matchWrap(dp(6), dp(6)));
-        popIn(head, 70);
-        grow(m, (float) total / bible.count, 150);
-        int k = 0;
-        for (int t = 0; t < 2; t++) {
-            sectionLabel(col, t == 0 ? "Old Testament" : "New Testament");
-            for (int b = t == 0 ? 0 : Bible.OLD_TESTAMENT_BOOKS; b < (t == 0 ? Bible.OLD_TESTAMENT_BOOKS : Bible.NAMES.length); b++, k++) {
-                int r = per[b][0], all = per[b][1];
-                LinearLayout row = vertical();
-                row.setPadding(dp(16), dp(12), dp(16), dp(13));
-                row.setBackground(ripple(color(R.color.surface), dp(16), true));
-                LinearLayout line = horizontal();
-                line.setGravity(Gravity.CENTER_VERTICAL);
-                TextView nm = text(Bible.NAMES[b], 15, color(R.color.text));
-                nm.setTypeface(Typeface.DEFAULT_BOLD);
-                line.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                TextView p = text(Progress.percent(r, all), 14, color(r > 0 ? R.color.text : R.color.subtext));
-                if (r > 0) p.setTypeface(Typeface.DEFAULT_BOLD);
-                line.addView(p);
-                row.addView(line);
-                Meter bar = meter();
-                LinearLayout.LayoutParams bl = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(6));
-                bl.topMargin = dp(9);
-                row.addView(bar, bl);
-                row.setContentDescription(Bible.NAMES[b] + ": " + Progress.percent(r, all) + " read");
-                col.addView(row, matchWrap(dp(4), dp(4)));
-                long delay = 110 + Math.min(k, 14) * 22L;
-                if (k < 15) popIn(row, delay);
-                grow(bar, all > 0 ? (float) r / all : 0f, k < 15 ? delay + 80 : 0);
+        int d0 = next.getAsInt();
+        popIn(head, d0);
+        grow(m, (float) total / bible.count, d0 + 80);
+        for (int which = 0; which < 2; which++) {
+            final int w = which;
+            int a = which == 0 ? 0 : Bible.OLD_TESTAMENT_BOOKS, b = which == 0 ? Bible.OLD_TESTAMENT_BOOKS : Bible.NAMES.length;
+            int r = 0, all = 0;
+            for (int i = a; i < b; i++) {
+                r += per[i][0];
+                all += per[i][1];
             }
+            String label = which == 0 ? "Old Testament" : "New Testament";
+            Meter bar = meter();
+            LinearLayout row = barRow(label, Progress.percent(r, all), r > 0, true, bar, null);
+            row.setContentDescription(label + ": " + Progress.percent(r, all) + " read");
+            row.setOnClickListener(v -> {
+                navDir = 1;
+                showTestament(w);
+            });
+            col.addView(row, matchWrap(dp(4), dp(4)));
+            int d = next.getAsInt();
+            popIn(row, d);
+            grow(bar, all > 0 ? (float) r / all : 0f, d + 80);
+        }
+    }
+
+    /** The recap's numbers for the time picked; a new pick fades them in. */
+    private void fillRecap(LinearLayout body, int days, boolean animate) {
+        Recap r = new Recap(days);
+        body.removeAllViews();
+        body.addView(tileRow(recapTile(number(r.opened), r.opened == 1 ? "day opened" : "days opened"),
+                recapTile(number(r.read), r.read == 1 ? "verse read" : "verses read"),
+                recapTile(Progress.duration(r.secs), "in the app")), matchWrap(dp(12), 0));
+        body.addView(tileRow(recapTile(number(r.saved), r.saved == 1 ? "verse saved" : "verses saved"),
+                recapTile(number(r.notes), r.notes == 1 ? "note written" : "notes written"),
+                recapTile(plural(r.best, "day", "days"), "best streak")), matchWrap(dp(8), 0));
+        TextView l = text("MOST VIEWED TOPICS", 12, color(R.color.subtext));
+        l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setLetterSpacing(0.1f);
+        l.setPadding(dp(4), 0, dp(4), 0);
+        body.addView(l, matchWrap(dp(14), dp(8)));
+        if (r.topics.isEmpty()) {
+            TextView none = text("Read a few verses, and the topics you see most show here.", 13, color(R.color.subtext));
+            none.setPadding(dp(4), 0, dp(4), 0);
+            body.addView(none, matchWrap(0, 0));
+        } else {
+            LinearLayout chips = horizontal();
+            for (int i = 0; i < Math.min(3, r.topics.size()); i++) {
+                final int t = r.topics.get(i)[0];
+                TextView c = glassPill(bible.tags.names[t], v -> openTopic(t));
+                LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT,
+                        ViewGroup.LayoutParams.WRAP_CONTENT);
+                if (i > 0) lp.leftMargin = dp(8);
+                chips.addView(c, lp);
+            }
+            HorizontalScrollView hs = new HorizontalScrollView(this);
+            hs.setHorizontalScrollBarEnabled(false);
+            hs.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            hs.addView(chips);
+            body.addView(hs, matchWrap(0, 0));
+        }
+        int at = 0;
+        for (int i = 0; i < RECAP_DAYS.length; i++) if (RECAP_DAYS[i] == days) at = i;
+        body.setContentDescription(RECAP_NAMES[at] + ": " + plural(r.opened, "day", "days") + " opened, "
+                + plural(r.read, "verse", "verses") + " read, " + Progress.duration(r.secs) + " in the app, "
+                + plural(r.saved, "verse", "verses") + " saved, " + plural(r.notes, "note", "notes")
+                + " written, best streak " + plural(r.best, "day", "days"));
+        if (animate && transitionsOn()) {
+            body.setAlpha(0f);
+            body.setTranslationY(-dp(4));
+            body.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(new DecelerateInterpolator(1.5f)).start();
+        }
+    }
+
+    /** A testament's books, each with how much of it you've read. */
+    private void showTestament(int which) {
+        finishSwipe();
+        screen = SCREEN_TESTAMENT;
+        testament = which;
+        int a = which == 0 ? 0 : Bible.OLD_TESTAMENT_BOOKS, b = which == 0 ? Bible.OLD_TESTAMENT_BOOKS : Bible.NAMES.length;
+        int[][] per = progress.books(bible);
+        int r = 0, all = 0;
+        for (int i = a; i < b; i++) {
+            r += per[i][0];
+            all += per[i][1];
+        }
+        LinearLayout col = browseScaffold(which == 0 ? "Old Testament" : "New Testament",
+                Progress.percent(r, all) + " read · " + number(r) + " of " + number(all) + " verses");
+        for (int i = a, k = 0; i < b; i++, k++) {
+            Meter bar = meter();
+            LinearLayout row = barRow(Bible.NAMES[i], Progress.percent(per[i][0], per[i][1]), per[i][0] > 0, false, bar, null);
+            row.setBackground(ripple(color(R.color.surface), dp(16), true));
+            row.setContentDescription(Bible.NAMES[i] + ": " + Progress.percent(per[i][0], per[i][1]) + " read");
+            col.addView(row, matchWrap(dp(4), dp(4)));
+            long delay = 70 + Math.min(k, 14) * 22L;
+            if (k < 15) popIn(row, delay);
+            grow(bar, per[i][1] > 0 ? (float) per[i][0] / per[i][1] : 0f, k < 15 ? delay + 80 : 0);
+        }
+    }
+
+    // ------------------------------------------------------------------ topics
+
+    private int topicTag() {
+        return prefs.getInt("topic_tag", -1);
+    }
+
+    /**
+     * How often each topic (the tags that are messages, not speakers) comes up in the verses you've
+     * saved and written notes on, the most first: {tag, count}. Only what you did from `from` (ms).
+     */
+    private List<int[]> topicCounts(long from) {
+        Tags tg = bible.tags;
+        HashMap<Integer, Integer> c = new HashMap<>();
+        List<Integer> ids = new ArrayList<>();
+        for (int id : likes.newestFirst()) if (likes.time(id) >= from) ids.add(id);
+        for (MyNotes.Note n : myNotes.all()) if (n.at >= from) ids.add(n.id);
+        for (int id : ids) {
+            int i = Likes.indexIn(bible, id);
+            if (i < 0) continue;
+            for (int k = 0; k < Tags.PER_VERSE; k++) {
+                int t = tg.get(i, k);
+                if (t < 0) break;
+                if (t < tg.messages) c.merge(t, 1, Integer::sum);
+            }
+        }
+        List<int[]> out = new ArrayList<>();
+        for (Map.Entry<Integer, Integer> e : c.entrySet()) out.add(new int[]{e.getKey(), e.getValue()});
+        out.sort((x, y) -> x[1] != y[1] ? Integer.compare(y[1], x[1]) : Integer.compare(x[0], y[0]));
+        return out;
+    }
+
+    /** The ten topics on the Topics page: yours first, then the Bible's most common ones. {tag, your count}. */
+    private List<int[]> topTopics() {
+        Tags tg = bible.tags;
+        List<int[]> top = new ArrayList<>(topicCounts(0));
+        if (top.size() > 10) top = new ArrayList<>(top.subList(0, 10));
+        if (top.size() < 10) {
+            HashSet<Integer> have = new HashSet<>();
+            for (int[] t : top) have.add(t[0]);
+            List<Integer> common = new ArrayList<>();
+            for (int t = 0; t < tg.messages; t++) if (!have.contains(t)) common.add(t);
+            common.sort((x, y) -> tg.verses[x] != tg.verses[y] ? Integer.compare(tg.verses[y], tg.verses[x]) : Integer.compare(x, y));
+            for (int t : common) {
+                if (top.size() >= 10) break;
+                top.add(new int[]{t, 0});
+            }
+        }
+        return top;
+    }
+
+    private String topicsSubtitle() {
+        List<int[]> top = topTopics();
+        StringBuilder s = new StringBuilder();
+        for (int i = 0; i < Math.min(3, top.size()); i++) {
+            if (i > 0) s.append(", ");
+            s.append(bible.tags.names[top.get(i)[0]]);
+        }
+        return s.append(" and more").toString();
+    }
+
+    private void showTopics() {
+        finishSwipe();
+        screen = SCREEN_TOPICS;
+        Tags tg = bible.tags;
+        List<int[]> top = topTopics();
+        boolean yours = false;
+        int most = 1;
+        for (int[] t : top) {
+            if (t[1] > 0) yours = true;
+            most = Math.max(most, t[1]);
+        }
+        LinearLayout col = browseScaffold("Topics", yours ? "Your top 10, from the verses you save and write about"
+                : "Save verses or write notes to make these yours");
+        for (int k = 0; k < top.size(); k++) {
+            final int t = top.get(k)[0], n = top.get(k)[1];
+            String sub = plural(tg.verses[t], "verse", "verses") + (n > 0 ? " · " + number(n) + " of yours" : "");
+            Meter bar = n > 0 ? meter() : null;
+            LinearLayout row = barRow(tg.names[t], null, false, true, bar, sub);
+            ((TextView) ((LinearLayout) row.getChildAt(0)).getChildAt(0)).setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            row.setContentDescription(tg.names[t] + ", " + sub);
+            row.setOnClickListener(v -> openTopic(t));
+            col.addView(row, matchWrap(dp(4), dp(4)));
+            long delay = 70 + k * 30L;
+            popIn(row, delay);
+            if (bar != null) grow(bar, (float) n / most, delay + 80);
+        }
+    }
+
+    /** A topic's verses as a feed, in Bible order; it keeps your place while it's the last one you opened. */
+    private void openTopic(int t) {
+        boolean same = t == topicTag();
+        topicOrder = bible.tags.versesWith(t);
+        if (!same) prefs.edit().putInt("topic_tag", t).putInt("topic_pos", 0).putInt("topic_part", 0).apply();
+        navDir = 1;
+        showFeed(MODE_TOPIC, same ? -1 : 0);
+    }
+
+    // ------------------------------------------------------------------ your notes
+
+    private static String noteCount(int n) {
+        return plural(n, "note", "notes");
+    }
+
+    private static String fold(String s) {
+        return s.toLowerCase(Locale.getDefault()).replace('‘', '\'').replace('’', '\'')
+                .replace('“', '"').replace('”', '"');
+    }
+
+    /** Your notes that match the search (in the note or its reference), the newest first. */
+    private List<MyNotes.Note> matchingNotes() {
+        String q = fold(notesQuery.trim());
+        List<MyNotes.Note> out = new ArrayList<>();
+        for (MyNotes.Note n : myNotes.all()) {
+            if (q.isEmpty() || fold(n.text).contains(q) || fold(Likes.ref(n.id)).contains(q)) out.add(n);
+        }
+        return out;
+    }
+
+    private int[] notedIndexes(List<MyNotes.Note> notes) {
+        int[] out = new int[notes.size()];
+        int k = 0;
+        for (MyNotes.Note n : notes) {
+            int i = Likes.indexIn(bible, n.id);
+            if (i >= 0) out[k++] = i;
+        }
+        return Arrays.copyOf(out, k);
+    }
+
+    private void showNotes() {
+        finishSwipe();
+        screen = SCREEN_NOTES;
+        final int all = myNotes.count();
+        final LinearLayout col = browseScaffold("Your notes", all == 0 ? "What you write about verses is kept here" : noteCount(all));
+        final ScrollView scroll = (ScrollView) col.getParent();
+        notesScroll = scroll;
+        LinearLayout tools = horizontal();
+        tools.setPadding(dp(4), 0, dp(4), 0);
+        if (all > 0) {
+            tools.addView(glassPill("Export", v -> startFilePicker(new Intent(Intent.ACTION_CREATE_DOCUMENT)
+                    .setType("application/json").putExtra(Intent.EXTRA_TITLE, "verse-feed-notes-" + LocalDate.now() + ".json"),
+                    REQUEST_EXPORT_NOTES)));
+            tools.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
+        }
+        tools.addView(glassPill("Import", v -> startFilePicker(new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*"),
+                REQUEST_IMPORT_NOTES)));
+        col.addView(tools, matchWrap(dp(2), dp(8)));
+        popIn(tools, 70);
+        final LinearLayout list = vertical();
+        if (all > 0) {
+            final EditText search = new EditText(this);
+            search.setHint("Search your notes");
+            search.setText(notesQuery);
+            search.setSingleLine(true);
+            search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            search.setTextColor(color(R.color.text));
+            search.setHintTextColor(color(R.color.subtext));
+            search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+            search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            search.setBackground(ripple(color(R.color.surface), dp(16), true));
+            search.setPadding(dp(16), dp(13), dp(16), dp(13));
+            search.setContentDescription("Search your notes");
+            search.setOnEditorActionListener((v, id, e) -> {
+                InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) imm.hideSoftInputFromWindow(v.getWindowToken(), 0);
+                return true;
+            });
+            search.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence s, int a, int b, int c) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence s, int a, int b, int c) {
+                }
+
+                @Override
+                public void afterTextChanged(Editable s) {
+                    notesQuery = s.toString();
+                    fillNotes(list, scroll, false);
+                }
+            });
+            col.addView(search, matchWrap(dp(6), dp(6)));
+            popIn(search, 90);
+        } else {
+            LinearLayout empty = vertical();
+            empty.setGravity(Gravity.CENTER_HORIZONTAL);
+            empty.setPadding(dp(24), dp(72), dp(24), 0);
+            ImageView pencil = new ImageView(this);
+            pencil.setImageResource(R.drawable.ic_note);
+            pencil.setImageTintList(ColorStateList.valueOf(color(R.color.subtext)));
+            empty.addView(pencil, new LinearLayout.LayoutParams(dp(56), dp(56)));
+            TextView t = text("No notes yet", 17, color(R.color.text));
+            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setGravity(Gravity.CENTER);
+            empty.addView(t, matchWrap(dp(16), 0));
+            TextView s = text("Tap the pencil beside a verse while you read, and what you write is kept here.", 14,
+                    color(R.color.subtext));
+            s.setGravity(Gravity.CENTER);
+            empty.addView(s, matchWrap(dp(4), 0));
+            col.addView(empty, matchWrap(0, 0));
+            popIn(empty, 110);
+        }
+        col.addView(list, matchWrap(0, 0));
+        boolean restoring = pendingNotesScroll >= 0;
+        fillNotes(list, scroll, !restoring);
+        if (restoring) {
+            final int y = pendingNotesScroll;
+            scroll.getViewTreeObserver().addOnPreDrawListener(new ViewTreeObserver.OnPreDrawListener() {
+                @Override
+                public boolean onPreDraw() {
+                    scroll.getViewTreeObserver().removeOnPreDrawListener(this);
+                    scroll.scrollTo(0, y);
+                    return true;
+                }
+            });
+        }
+        pendingNotesScroll = -1;
+    }
+
+    private void fillNotes(LinearLayout list, ScrollView scroll, boolean pop) {
+        list.removeAllViews();
+        List<MyNotes.Note> rows = matchingNotes();
+        notedOrder = notedIndexes(rows);
+        if (rows.isEmpty() && myNotes.count() > 0) {
+            TextView none = text("No notes match", 13, color(R.color.subtext));
+            none.setPadding(dp(4), dp(12), dp(4), 0);
+            list.addView(none, matchWrap(0, 0));
+        }
+        String needle = fold(notesQuery.trim());
+        for (int k = 0; k < rows.size(); k++) {
+            View row = noteRow(rows.get(k), needle, scroll);
+            list.addView(row, matchWrap(dp(4), dp(4)));
+            if (pop && k < 12) popIn(row, 110 + k * 24L);
+        }
+    }
+
+    /** A note in the list: its verse, when you wrote it, and the note (the search's matches in bold). */
+    private View noteRow(MyNotes.Note n, String needle, ScrollView scroll) {
+        final int idx = Likes.indexIn(bible, n.id);
+        LinearLayout row = vertical();
+        row.setPadding(dp(16), dp(12), dp(16), dp(12));
+        row.setBackground(ripple(color(R.color.surface), dp(16), true));
+        LinearLayout top = horizontal();
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        TextView ref = text(Likes.ref(n.id), 16, color(R.color.text));
+        ref.setTypeface(Typeface.DEFAULT_BOLD);
+        top.addView(ref, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LocalDate d = java.time.Instant.ofEpochMilli(n.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate();
+        String when = d.format(DateTimeFormatter.ofPattern(d.getYear() == LocalDate.now().getYear() ? "MMM d" : "MMM d, yyyy",
+                Locale.getDefault()));
+        top.addView(text(when, 12, color(R.color.subtext)));
+        row.addView(top);
+        String flat = n.text.replaceAll("\\s+", " ").trim();
+        android.text.SpannableString body = new android.text.SpannableString(flat);
+        if (!needle.isEmpty()) {
+            String f = fold(flat);
+            if (f.length() == flat.length()) {
+                for (int a = f.indexOf(needle); a >= 0; a = f.indexOf(needle, a + needle.length())) {
+                    body.setSpan(new android.text.style.StyleSpan(Typeface.BOLD), a, a + needle.length(),
+                            android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                }
+            }
+        }
+        TextView t = text("", 14, color(R.color.text));
+        t.setText(body);
+        t.setMaxLines(3);
+        t.setEllipsize(TextUtils.TruncateAt.END);
+        row.addView(t, matchWrap(dp(2), 0));
+        row.setContentDescription(Likes.ref(n.id) + ": " + flat);
+        if (idx >= 0) {
+            row.setOnClickListener(v -> {
+                for (int k = 0; k < notedOrder.length; k++) {
+                    if (notedOrder[k] != idx) continue;
+                    pendingNotesScroll = scroll.getScrollY();
+                    navDir = 1;
+                    showFeed(MODE_NOTED, k);
+                    return;
+                }
+            });
+        } else {
+            row.setAlpha(0.6f); // a verse this translation doesn't have
+        }
+        return row;
+    }
+
+    private void finishNotesImport(String json) {
+        if (isFinishing() || isDestroyed() || bible == null) return;
+        finishSwipe();
+        int[] r = json == null ? null : myNotes.importFrom(json, bible, System.currentTimeMillis());
+        if (r == null) {
+            say("That isn’t a Verse Feed notes file");
+            return;
+        }
+        say(r[0] == 0 ? (r[1] == 0 ? "No notes in that file" : "You already have notes on " + verses(r[1]))
+                : "Added " + noteCount(r[0]) + (r[1] > 0 ? ", " + r[1] + " kept as they were" : ""));
+        if (r[0] > 0 && screen == SCREEN_NOTES) {
+            navDir = 0; // crossfade to the longer list
+            pendingNotesScroll = -1;
+            showNotes();
+        }
+    }
+
+    // ------------------------------------------------------------------ daily reminder
+
+    /** The next two weeks' verses of the day, for the reminder to show without loading the Bible. */
+    private void writeReminders() {
+        if (bible == null) return;
+        try {
+            JSONObject o = new JSONObject();
+            long today = LocalDate.now().toEpochDay();
+            int[] list = bible.daily;
+            for (int k = 0; k < 14; k++) {
+                int i = list[(int) Math.floorMod(today + k, (long) list.length)];
+                o.put(String.valueOf(today + k), new JSONObject().put("ref", bible.ref(i)).put("text", bible.text[i]));
+            }
+            prefs.edit().putString(ReminderJob.TEXTS, o.toString()).apply();
+        } catch (JSONException ignored) {
+            // only plain strings go in
+        }
+        ReminderJob.schedule(this);
+    }
+
+    private String reminderState() {
+        return prefs.getInt(ReminderJob.ON, 0) == 0 ? "Get the verse of the day as a notification"
+                : "The verse of the day, each morning";
+    }
+
+    /** Turned on or off in Settings. On asks to post notifications first (Android 13 and up). */
+    private void reminderChanged(int on) {
+        if (on != 0 && Build.VERSION.SDK_INT >= 33
+                && checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) != PackageManager.PERMISSION_GRANTED) {
+            requestPermissions(new String[]{android.Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFY);
+        }
+        if (reminderStatus != null) reminderStatus.setText(reminderState());
+        writeReminders();
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int request, String[] perms, int[] results) {
+        super.onRequestPermissionsResult(request, perms, results);
+        if (request != REQUEST_NOTIFY) return;
+        if (results.length > 0 && results[0] == PackageManager.PERMISSION_GRANTED) return;
+        // No notifications allowed: the reminder goes back off, and Settings shows it.
+        prefs.edit().putInt(ReminderJob.ON, 0).apply();
+        ReminderJob.schedule(this);
+        say("Allow notifications for Verse Feed to get the daily reminder");
+        if (settingsPanel != null) {
+            closeSettingsNow();
+            openSettings(false);
         }
     }
 
@@ -3503,7 +4209,7 @@ public final class MainActivity extends Activity {
     /** Back from a linked verse to the feed its note was in, at the verse it was on. */
     private void leaveLinked() {
         navDir = -1;
-        navKeepBar = linkedFrom != MODE_SAVED || savedOrder != null && savedOrder.length > 0;
+        navKeepBar = !listFeed(linkedFrom) || listOf(linkedFrom).length > 0;
         showFeed(linkedFrom, -1);
     }
 
@@ -3689,6 +4395,11 @@ public final class MainActivity extends Activity {
      * the option you tap while the labels swap colour and the tapped one gives a little bounce.
      */
     private View segmented(String[] labels, int[] values, String prefKey, int def, IntConsumer onPick) {
+        return segmented(labels, values, prefKey, def, onPick, 14);
+    }
+
+    /** The same, with labels at another size (13 fits five options across a card). */
+    private View segmented(String[] labels, int[] values, String prefKey, int def, IntConsumer onPick, int sp) {
         FrameLayout seg = new FrameLayout(this);
         GradientDrawable track = new GradientDrawable();
         track.setColor(color(R.color.track));
@@ -3713,11 +4424,11 @@ public final class MainActivity extends Activity {
         final int onColor = Color.WHITE, offColor = color(R.color.text);
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
-            TextView o = text(labels[i], 14, i == current ? onColor : offColor);
+            TextView o = text(labels[i], sp, i == current ? onColor : offColor);
             o.setTypeface(Typeface.DEFAULT_BOLD);
             o.setGravity(Gravity.CENTER);
             o.setSingleLine(true);
-            o.setPadding(dp(4), dp(10), dp(4), dp(10));
+            o.setPadding(dp(sp < 14 ? 1 : 4), dp(10), dp(sp < 14 ? 1 : 4), dp(10));
             o.setBackground(ripple(Color.TRANSPARENT, dp(11), false));
             o.setOnClickListener(v -> {
                 bump(v);
@@ -3812,6 +4523,9 @@ public final class MainActivity extends Activity {
                 paginator = null;
                 shuffle = null;
                 savedOrder = savedIndexes();
+                topicOrder = topicTag() >= 0 ? nb.tags.versesWith(topicTag()) : null;
+                if (notedOrder != null) notedOrder = notedIndexes(matchingNotes());
+                writeReminders();
                 if (translationStatus != null) {
                     translationStatus.setText(nb.title + "  ✓");
                     translationStatus.animate().alpha(1f).setDuration(200).start();
@@ -3845,8 +4559,17 @@ public final class MainActivity extends Activity {
             case SCREEN_STREAK:
                 showStreak();
                 break;
-            case SCREEN_PROGRESS:
-                showProgress();
+            case SCREEN_STATS:
+                showStats();
+                break;
+            case SCREEN_TESTAMENT:
+                showTestament(testament);
+                break;
+            case SCREEN_NOTES:
+                showNotes();
+                break;
+            case SCREEN_TOPICS:
+                showTopics();
                 break;
             default:
                 int y = homeScroll != null ? homeScroll.getScrollY() : 0;
