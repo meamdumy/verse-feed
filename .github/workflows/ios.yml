@@ -259,8 +259,8 @@ jobs:
           start = t_sync - (anchor or 0.0)  # each STEP is logged right after its action
           for i, (name, t) in enumerate(steps):
               # From just before the action to well after it (the STEP is logged as it lands).
-              off = max(0.0, float(t) - start - (1.4 if name in ("swipe-slow", "swipe-short", "pull-daily", "tab-swipe-slow", "tab-swipe-short") else 0.3))
-              dur = 2.8 if name in ("swipe-slow", "swipe-short", "pull-daily", "tab-swipe-slow", "tab-swipe-short") else 1.4
+              off = max(0.0, float(t) - start - (1.4 if name in ("swipe-slow", "swipe-short", "pull-daily", "tab-swipe-slow", "tab-swipe-short", "clear-half", "clear-right", "clear-back") else 0.3))
+              dur = 2.8 if name in ("swipe-slow", "swipe-short", "pull-daily", "tab-swipe-slow", "tab-swipe-short", "clear-half", "clear-right", "clear-back") else 1.4
               fps = 5 if dur > 2 else 10
               out = f"frames/{i:02d}-{name}.png"
               subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{off:.2f}", "-t", f"{dur}",
