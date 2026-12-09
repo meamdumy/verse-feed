@@ -23,6 +23,8 @@ const NAMES = ('Genesis,Exodus,Leviticus,Numbers,Deuteronomy,Joshua,Judges,Ruth,
   '3 John,Jude,Revelation').split(',');
 const OT = 39, PSALMS = 18;
 const ICONS = {
+  heart: '<path d="M12,21.35l-1.45,-1.32C5.4,15.36 2,12.28 2,8.5 2,5.42 4.42,3 7.5,3c1.74,0 3.41,0.81 4.5,2.09C13.09,3.81 14.76,3 16.5,3 19.58,3 22,5.42 22,8.5c0,3.78 -3.4,6.86 -8.55,11.54L12,21.35z"/>',
+  topics: '<path d="M21.41,11.58l-9,-9C12.05,2.22 11.55,2 11,2H4C2.9,2 2,2.9 2,4v7c0,0.55 0.22,1.05 0.59,1.42l9,9c0.36,0.36 0.86,0.58 1.41,0.58s1.05,-0.22 1.41,-0.59l7,-7c0.37,-0.36 0.59,-0.86 0.59,-1.41s-0.23,-1.06 -0.59,-1.42zM5.5,7C4.67,7 4,6.33 4,5.5S4.67,4 5.5,4 7,4.67 7,5.5 6.33,7 5.5,7z"/>',
   home: '<path d="M10,20v-6h4v6h5v-8h3L12,3 2,12h3v8z"/>',
   read: '<path d="M18,2H6c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM6,4h5v8l-2.5,-1.5L6,12V4z"/>',
   shuffle: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3,7h2.6c1.8,0 3.4,0.9 4.4,2.4l4,5.2c1,1.5 2.6,2.4 4.4,2.4H20"/><path d="M3,17h2.6c1.8,0 3.4,-0.9 4.4,-2.4l0.9,-1.17"/><path d="M13.1,10.57l0.9,-1.17c1,-1.5 2.6,-2.4 4.4,-2.4H20"/><path d="M17.3,4.3L20,7L17.3,9.7"/><path d="M17.3,14.3L20,17L17.3,19.7"/></g>',
@@ -3149,7 +3151,13 @@ function openSettings(anim) {
     progressStatus.set(progressState());
     refreshStats();
   }));
-  card.append(s1, s2, s3, s4);
+  // The tour of the app that opens the first time, again.
+  const s5 = el('', [text('HELP', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 }),
+    tap(el('clear', [text('Replay tutorial', 14, { bold: true, center: true })]), 'Replay tutorial', () => {
+      closeSettings();
+      setTimeout(() => showTutorial(true), transitionsOn() ? 200 : 0);
+    })], { paddingTop: '18px' });
+  card.append(s1, s2, s3, s4, s5);
   const sw = root.clientWidth, w = Math.min(360, sw - 24), o = app.getBoundingClientRect(), g = gear.getBoundingClientRect();
   card.style.width = w + 'px';
   card.style.left = (sw - w) / 2 + 'px'; // centred, grown from the gear
@@ -3171,6 +3179,99 @@ function openSettings(anim) {
   popIn(s2, 145);
   popIn(s3, 190);
   popIn(s4, 235);
+  popIn(s5, 280);
+}
+
+// ---------------------------------------------------------------- tutorial
+
+const TUTORIAL = [
+  ['read', 'Welcome to Verse Feed', 'The Bible, one verse at a time. Swipe up for the next verse and down to go back.'],
+  ['heart', 'Save what speaks to you', 'Double-tap a verse, or tap its heart, to save it. Your saved verses wait on Home.'],
+  ['note', 'Write your own notes', 'Tap the pencil beside a verse to write about it. Find and search them all in Your notes.'],
+  ['topics', 'Explore by topic', 'Topics on Home gathers verses on what you come back to most, like peace, prayer and hope.'],
+  ['shuffle', 'Shuffle and Go to', 'Shuffle brings verses that fit what you like. Go to finds any book, chapter or words.'],
+  ['flame', 'Keep it going', 'Open the app each day to build a streak. Statistics shows your week, month, year and all time.'],
+];
+let tutorial = null;
+
+/** The first time the app opens (not after an update): the tour. Settings can play it again. */
+function maybeTutorial() {
+  if (prefs.get('tutorial_seen', 0)) return;
+  // Someone already using the app (from before there was a tutorial) doesn't need it.
+  const today = dayNumber(new Date());
+  const before = prefs.getStr('days_opened').split(',').some((d) => /^\d+$/.test(d) && +d < today);
+  if (before || likes.count() || myNotes.count() || prefs.get('read_pos', -1) >= 0) { prefs.put({ tutorial_seen: 1 }); return; }
+  showTutorial(true);
+}
+
+function showTutorial(anim) {
+  if (tutorial || !bible) return;
+  if (settings) closeSettings();
+  anim = anim && transitionsOn();
+  const panel = el('fill'), dim = el('fill dim'), card = el('tutorial sheet notecard');
+  card.setAttribute('role', 'dialog');
+  card.setAttribute('aria-label', 'Tutorial');
+  const body = el('tbody'), dots = el('tdots');
+  const dotEls = TUTORIAL.map(() => { const d = el('tdot'); dots.appendChild(d); return d; });
+  const skip = tap(el('pill', [text('Skip', 14, { bold: true, color: C.sub })]), 'Skip the tutorial', () => closeTutorial());
+  const nextLabel = text('Next', 14, { bold: true, color: 'var(--bg)' });
+  const next = tap(el('pill', [nextLabel], { background: 'var(--text)' }), 'Next', () => {
+    if (tutorial.step + 1 < TUTORIAL.length) go(tutorial.step + 1, 1); else closeTutorial();
+  });
+  card.append(body, dots, el('row', [skip, el('grow'), next], { marginTop: '18px', alignItems: 'center' }));
+  panel.append(dim, card);
+  panels.appendChild(panel);
+  tutorial = { panel, dim, card, step: 0 };
+  const fill = (i) => {
+    const [icon, title, words] = TUTORIAL[i];
+    const badge = diagonal(el('tbadge'));
+    badge.innerHTML = svg(icon);
+    body.replaceChildren(badge, text(title, 22, { color: C.text, bold: true, center: true, mt: 16 }),
+      text(words, 15, { color: C.sub, center: true, mt: 8, spacing: 1.2 }));
+    dotEls.forEach((d, k) => d.classList.toggle('on', k === i));
+    const last = i === TUTORIAL.length - 1;
+    nextLabel.set(last ? 'Start' : 'Next');
+    next.setAttribute('aria-label', last ? 'Start' : 'Next');
+    skip.style.visibility = last ? 'hidden' : '';
+    card.setAttribute('aria-label', 'Tutorial, ' + (i + 1) + ' of ' + TUTORIAL.length + ': ' + title);
+  };
+  // The page's words slide out one way as the next ones slide in from the other.
+  function go(i, dir) {
+    tutorial.step = i;
+    if (!transitionsOn()) { fill(i); return; }
+    const out = body.animate([{ opacity: 1, transform: 'none' }, { opacity: 0, transform: `translateX(${-28 * dir}px)` }],
+      { duration: 140, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' });
+    out.onfinish = () => {
+      if (!tutorial) return;
+      fill(i);
+      out.cancel();
+      body.animate([{ opacity: 0, transform: `translateX(${28 * dir}px)` }, { opacity: 1, transform: 'none' }],
+        { duration: 220, easing: 'cubic-bezier(0,0,.2,1)' });
+      const badge = body.firstChild;
+      badge.animate([{ transform: 'scale(.6)' }, { transform: 'scale(1)' }], { duration: 360, easing: 'cubic-bezier(.34,1.56,.64,1)' });
+    };
+  }
+  fill(0);
+  syncHistory();
+  if (!anim) return;
+  animate(dim, (t) => ({ opacity: t }), 260, (t) => Math.cos((t + 1) * Math.PI) / 2 + .5);
+  animate(card, (t) => ({ opacity: clamp01(t * 1.4), transform: `translate(-50%, -50%) scale(${.88 + .12 * t})` }), 380, overshoot(1.2));
+  popIn(body.firstChild, 120);
+}
+
+function closeTutorial() {
+  const t = tutorial;
+  if (!t) return;
+  tutorial = null;
+  prefs.put({ tutorial_seen: 1 });
+  syncHistory();
+  if (!transitionsOn()) { t.panel.remove(); return; }
+  t.panel.style.pointerEvents = 'none';
+  t.panel.inert = true;
+  t.dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'ease-in', fill: 'forwards' });
+  const a = animate(t.card, (k) => ({ opacity: 1 - k, transform: `translate(-50%, -50%) scale(${1 - .06 * k})` }), 200, accel(1.6));
+  a.effect.updateTiming({ fill: 'both' });
+  a.onfinish = () => t.panel.remove();
 }
 
 function closeSettings() {
@@ -3563,6 +3664,7 @@ function handleBack() {
   if (!bible) return;
   if (settings) { closeSettings(); return; }
   if (noteEditor) { closeNoteEditor(false); return; }
+  if (tutorial) { closeTutorial(); return; }
   if (openNotes && feed && feed.current() === openNotes) { closeNotes(openNotes, true); return; }
   navDir = -1;
   stepBack();
@@ -3585,7 +3687,7 @@ function stepBack() {
 // The phone's back button/gesture: while there is somewhere to go back to inside the app, one spare
 // history entry catches it.
 let spare = false, popping = false;
-const deep = () => bible && (settings || noteEditor || screen !== HOME);
+const deep = () => bible && (settings || noteEditor || tutorial || screen !== HOME);
 function syncHistory() {
   if (popping || spare || !deep()) return;
   try { history.pushState({ vf: 1 }, ''); spare = true; } catch (e) { /* not allowed here */ }
@@ -3670,6 +3772,7 @@ async function load() {
     const [b] = await Promise.all([loadBible(t), fonts]);
     bible = b;
     restore();
+    setTimeout(maybeTutorial, transitionsOn() ? 350 : 0); // the first time only
     // Read the verse notes once the app is up, so the first info tap opens them at once.
     setTimeout(() => { notes.of(bible, 0).catch(() => {}); }, 1500);
   } catch (e) {

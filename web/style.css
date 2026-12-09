@@ -235,3 +235,13 @@ input.search::-webkit-search-cancel-button { display: none; }
 body.framed { background: #000; }
 body.framed #app { inset: 0; margin: auto; width: min(412px, 100%); height: min(892px, 100%); border-radius: 28px; }
 @media (prefers-reduced-motion: reduce) { .bob, .spin svg, .spin circle { animation: none; } }
+
+/* The tutorial: a glass card in the middle, its pages sliding through, dots for where you are. */
+.sheet.tutorial { left: 50%; right: auto; top: 50%; transform: translate(-50%, -50%); width: min(340px, calc(100% - 32px));
+  padding: 28px 22px 18px; overflow: visible; }
+.tbody { display: flex; flex-direction: column; align-items: center; min-height: 196px; }
+.tbadge { width: 64px; height: 64px; border-radius: 20px; display: flex; align-items: center; justify-content: center; color: #fff; flex: none; }
+.tbadge svg { width: 32px; height: 32px; fill: currentColor; }
+.tdots { display: flex; justify-content: center; gap: 6px; margin-top: 18px; }
+.tdot { width: 6px; height: 6px; border-radius: 3px; background: var(--text); opacity: .25; transition: width .25s, opacity .25s; }
+.tdot.on { width: 18px; opacity: 1; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); }
