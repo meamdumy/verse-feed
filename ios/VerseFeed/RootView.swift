@@ -273,9 +273,16 @@ struct ClearButton: View {
     private var travel: CGFloat { max(1, width - 2 * inset - (height - 2 * inset)) }
 
     var body: some View {
-        let s = height - 2 * inset, x = inset + p * travel
+        let s: CGFloat = height - 2 * inset
+        let x: CGFloat = inset + p * travel
         let back = phase == .back
-        let room = (s + inset) * min(1, knob)
+        let room: CGFloat = (s + inset) * min(1, knob)
+        let shift: CGFloat = room / 2 * (1 - 2 * p) // the words sit in the room the knob leaves
+        let under: CGFloat = back ? 1 - p : p
+        let wordsAlpha: Double = knob > 0.001 ? Double(1 - 0.55 * under) : 1
+        let knobAlpha: Double = Double(min(1, knob * 2))
+        let trailAlpha: Double = Double(min(1, knob))
+        let words: String = title ?? label
         ZStack(alignment: .leading) {
             RoundedRectangle(cornerRadius: 15, style: .continuous).fill(app.ui.track)
             // The trail behind the knob, warmer once it's on its way back to clear.
@@ -283,16 +290,16 @@ struct ClearButton: View {
                 .fill((back ? ClearButton.warn : Accent.b).opacity(0.25))
                 .frame(width: max(0, x + s - inset), height: s)
                 .offset(x: inset)
-                .opacity(min(1, knob))
-            Text(title ?? label)
-                .font(.system(size: 14, weight: .bold))
+                .opacity(trailAlpha)
+            Text(words)
+                .font(Font.system(size: 14, weight: .bold))
                 .foregroundStyle(app.ui.text)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
-                .id(title ?? label)
+                .id(words)
                 .transition(.opacity)
-                .opacity(knob > 0.001 ? 1 - 0.55 * (back ? 1 - p : p) : 1)
-                .offset(x: room / 2 * (1 - 2 * p))
+                .opacity(wordsAlpha)
+                .offset(x: shift)
             Circle()
                 .fill(LinearGradient(colors: [Accent.a, back ? ClearButton.warn.opacity(0.9) : Accent.b],
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
@@ -304,7 +311,7 @@ struct ClearButton: View {
                 .frame(width: s, height: s)
                 .shadow(color: .black.opacity(0.25), radius: 4, y: 2)
                 .scaleEffect(knob)
-                .opacity(min(1, knob * 2))
+                .opacity(knobAlpha)
                 .offset(x: x)
         }
         .frame(height: height)
