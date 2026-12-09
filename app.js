@@ -5,7 +5,7 @@
 // ---------------------------------------------------------------- constants
 
 const HOME = 0, FEED = 1, BOOKS = 2, CHAPTERS = 3, VERSES = 4, SAVED = 5, STREAK = 6, PROGRESS = 7, LOADING = -1;
-const READ = 0, SHUFFLE = 1, DAILY = 2, MY_SAVED = 3;
+const READ = 0, SHUFFLE = 1, DAILY = 2, MY_SAVED = 3, LINKED = 4; // LINKED: a verse a note links to, in context (own place)
 const COLORFUL = 0, BLUR_LIGHT = 1, BLUR_DARK = 2;
 const NAV_NONE = 2;
 const NONE = -1;
@@ -27,6 +27,7 @@ const ICONS = {
   shuffle: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3,7h2.6c1.8,0 3.4,0.9 4.4,2.4l4,5.2c1,1.5 2.6,2.4 4.4,2.4H20"/><path d="M3,17h2.6c1.8,0 3.4,-0.9 4.4,-2.4l0.9,-1.17"/><path d="M13.1,10.57l0.9,-1.17c1,-1.5 2.6,-2.4 4.4,-2.4H20"/><path d="M17.3,4.3L20,7L17.3,9.7"/><path d="M17.3,14.3L20,17L17.3,19.7"/></g>',
   search: '<path d="M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z"/>',
   info: '<g fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="12" cy="12" r="9.1" stroke-width="1.9"/><path d="M12,11.2v5.6" stroke-width="2.3"/></g><circle cx="12" cy="7.75" r="1.45"/>',
+  note: '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6,19.4l0.9,-4.1L15.4,5.4c0.8,-0.8 2,-0.8 2.8,0l0.4,0.4c0.8,0.8 0.8,2 0,2.8L8.7,18.5z"/><path d="M13.6,7.2l3.2,3.2"/></g>',
   flame: '<path d="M12,2.6c0.4,2.6 -0.6,4.3 -2.3,6C7.9,10.4 6.2,12.4 6.2,15.3 6.2,18.8 8.8,21.4 12,21.4s5.8,-2.6 5.8,-6.1c0,-2.4 -1.1,-4.2 -2.4,-5.6 -0.1,1.4 -0.7,2.5 -1.7,3.1 0.4,-3.9 -0.9,-7.1 -1.7,-8.6zM12,19.6c-1.6,0 -2.8,-1.2 -2.8,-2.8 0,-1.5 0.9,-2.5 1.9,-3.4 0.1,0.9 0.6,1.6 1.3,1.9 0.2,-0.9 0.2,-1.8 0,-2.7 1.4,0.9 2.4,2.4 2.4,4.2 0,1.6 -1.2,2.8 -2.8,2.8z"/>',
   settings: '<path d="M19.14,12.94c0.04,-0.3 0.06,-0.61 0.06,-0.94c0,-0.32 -0.02,-0.64 -0.07,-0.94l2.03,-1.58c0.18,-0.14 0.23,-0.41 0.12,-0.61l-1.92,-3.32c-0.12,-0.22 -0.37,-0.29 -0.59,-0.22l-2.39,0.96c-0.5,-0.38 -1.03,-0.7 -1.62,-0.94L14.4,2.81c-0.04,-0.24 -0.24,-0.41 -0.48,-0.41h-3.84c-0.24,0 -0.43,0.17 -0.47,0.41L9.25,5.35C8.66,5.59 8.12,5.92 7.63,6.29L5.24,5.33c-0.22,-0.08 -0.47,0 -0.59,0.22L2.74,8.87C2.62,9.08 2.66,9.34 2.86,9.48l2.03,1.58C4.84,11.36 4.8,11.69 4.8,12s0.02,0.64 0.07,0.94l-2.03,1.58c-0.18,0.14 -0.23,0.41 -0.12,0.61l1.92,3.32c0.12,0.22 0.37,0.29 0.59,0.22l2.39,-0.96c0.5,0.38 1.03,0.7 1.62,0.94l0.36,2.54c0.05,0.24 0.24,0.41 0.48,0.41h3.84c0.24,0 0.44,-0.17 0.47,-0.41l0.36,-2.54c0.59,-0.24 1.13,-0.56 1.62,-0.94l2.39,0.96c0.22,0.08 0.47,0 0.59,-0.22l1.92,-3.32c0.12,-0.22 0.07,-0.47 -0.12,-0.61L19.14,12.94zM12,15.6c-1.98,0 -3.6,-1.62 -3.6,-3.6s1.62,-3.6 3.6,-3.6s3.6,1.62 3.6,3.6S13.98,15.6 12,15.6z"/>',
 };
@@ -553,6 +554,26 @@ const background = (() => {
   };
 })();
 
+// ---------------------------------------------------------------- your notes
+
+/** What you've written about verses, by the same ids as likes (so they follow you between translations). */
+const myNotes = (() => {
+  let m = {};
+  try { m = JSON.parse(prefs.getStr('my_notes') || '{}') || {}; } catch (e) { /* damaged: start over */ }
+  return {
+    get: (k) => (m[k] && typeof m[k].t === 'string' ? m[k].t : ''),
+    has: (k) => !!(m[k] && m[k].t),
+    /** Saves a note (an empty one removes it). Whether anything changed. */
+    set(k, t) {
+      t = t.replace(/\s+$/, '').replace(/^\s*\n/, '');
+      if (t === ((m[k] && m[k].t) || '')) return false;
+      if (t.trim()) m[k] = { t, at: Date.now() }; else delete m[k];
+      prefs.put({ my_notes: JSON.stringify(m) });
+      return true;
+    },
+  };
+})();
+
 // ---------------------------------------------------------------- likes
 
 /** The verses you've liked, by book, chapter and verse, with when each was saved (as on Android). */
@@ -827,6 +848,7 @@ function heartIcon(size) {
 // ---------------------------------------------------------------- app state
 
 const app = $('app'), root = $('root'), navEl = $('nav'), panels = $('panels'), covers = $('covers');
+let linkedFrom = READ; // the feed a note's link was followed from: Back returns to it
 let bible = null, screen = LOADING, shownScreen = LOADING, feedMode = READ, browseBook = -1, browseReturn = HOME;
 let savedOrder = null, savedTop = -1, savedScroll = null, heartTilt = 0;
 let shuffle = null, homeShuffle = null, algorithmStatus = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
@@ -996,13 +1018,36 @@ function showHome() {
   const daily = dailyIndex(), words = bible.text[daily];
   const votd = text(joinLines(words, breakLines(words, 21, root.getBoundingClientRect().width - 2 * 20.19 - 2 * 22.1, { best: true })), 21, { serif: true, line: 81, mb: 12 });
   votd.inner.style.whiteSpace = 'pre';
+  // Today's verse can be liked here too: with its heart, or a double tap anywhere on the card.
+  const dailyId = likes.idOf(bible, daily), heart = heartIcon(21);
+  const likeDaily = (on) => {
+    if (on === !!likes.time(dailyId)) return;
+    if (on) likes.add(dailyId, Date.now()); else likes.remove(dailyId);
+    heart.animate(on);
+    likeBtn.setAttribute('aria-pressed', on);
+    likeBtn.setAttribute('aria-label', on ? 'Unlike' : 'Like');
+    if (savedRow) savedRow.lastChild.set(likes.count() ? countOf(likes.count()) : 'Double-tap a verse to save it');
+  };
+  const likeBtn = tap(el('like', [heart.el], { background: 'rgba(255,255,255,.2)', color: '#fff' }), 'Like', () => {
+    bump(likeBtn);
+    likeDaily(!likes.time(dailyId));
+  });
+  heart.set(!!likes.time(dailyId));
+  likeBtn.setAttribute('aria-pressed', !!likes.time(dailyId));
+  if (likes.time(dailyId)) likeBtn.setAttribute('aria-label', 'Unlike');
+  const gap8 = () => el('', null, { width: '8px' });
   const card = diagonal(el('card', [
     text('VERSE OF THE DAY', 12, { color: 'rgba(255,255,255,.8)', bold: true, ls: .12, mb: 12 }),
     votd,
     text(bible.ref(daily), 15, { bold: true, mb: 16 }),
-    el('pills', [pill('Read in context', 'rgba(255,255,255,.2)', '#fff', openDaily), el('', null, { width: '8px' }),
+    el('pills', [pill('Read in context', 'rgba(255,255,255,.2)', '#fff', openDaily), gap8(), likeBtn, gap8(),
       pill('Share', 'rgba(255,255,255,.2)', '#fff', () => share(daily))]),
-  ], { marginBottom: '20px', flex: 'none' }));
+  ], { marginBottom: '20px', flex: 'none', position: 'relative' }));
+  onDoubleTap(card, () => {
+    if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* not allowed here */ } }
+    popHeartIn(card, card.offsetWidth - 22 - 38, 6 - 38, false);
+    likeDaily(true); // like the feed: a double tap only ever likes
+  });
   col.appendChild(card);
 
   const pos = prefs.get('read_pos', -1), started = pos >= 0 && pos < bible.count;
@@ -1013,7 +1058,8 @@ function showHome() {
   homeShuffle = shuffleRow.children[1];
   col.appendChild(shuffleRow);
   const n = likes.count();
-  col.appendChild(action('Saved verses', n ? countOf(n) : 'Double-tap a verse to save it', () => { savedTop = -1; showSaved(); }));
+  const savedRow = action('Saved verses', n ? countOf(n) : 'Double-tap a verse to save it', () => { savedTop = -1; showSaved(); });
+  col.appendChild(savedRow);
   col.appendChild(el('grow'));
 
   const IDLE = 'Swipe up to read today’s verse in context';
@@ -1195,7 +1241,7 @@ function showFeed(mode, start) {
   feedMode = mode;
   clearScreen();
   const n = mode === MY_SAVED ? savedOrder.length : bible.count;
-  const posKey = ['read_pos', 'shuffle_pos', 'daily_pos', 'saved_pos'][mode], partKey = ['read_part', 'shuffle_part', 'daily_part', 'saved_part'][mode];
+  const posKey = ['read_pos', 'shuffle_pos', 'daily_pos', 'saved_pos', 'linked_pos'][mode], partKey = ['read_part', 'shuffle_part', 'daily_part', 'saved_part', 'linked_part'][mode];
   if (mode === SHUFFLE) ensureShuffle();
   // The verse at each place of this feed, and the places it runs between (Shuffle never ends).
   const sh = shuffle, saved = savedOrder, verseAt = mode === SHUFFLE ? sh.at : mode === MY_SAVED ? (s) => saved[s] : (s) => s;
@@ -1307,8 +1353,13 @@ function createPage(col) {
   page.info.innerHTML = svg('info');
   page.info.setAttribute('aria-expanded', 'false');
   tap(page.info, 'Notes', () => { bump(page.info); toggleNotes(page); });
+  // Your own note on this verse (Read, today's verse and linked verses): a dot shows there is one.
+  page.write = el('vinfo vnote', null, { background: col.pill, color: col.text });
+  page.write.innerHTML = svg('note') + '<i class="ndot"></i>';
+  tap(page.write, 'Your note', () => { bump(page.write); openNoteEditor(page); });
   const gap = () => el('', null, { width: '8px' });
-  page.acts = el('acts', [page.context, gap(), page.like, gap(), page.share, gap(), page.info]);
+  page.writeGap = gap();
+  page.acts = el('acts', [page.context, gap(), page.like, gap(), page.share, page.writeGap, page.write, gap(), page.info]);
   page.el = el('page', [el('pcol', [box, page.acts])]);
   return page;
 }
@@ -1338,6 +1389,8 @@ function bindPage(pg, pag, idx, part, mode) {
   if (parts > 1) pg.dots.set(Array.from({ length: parts }, (_, i) => (i === part ? '●' : '○')).join(''));
   pg.context.hidden = mode !== SHUFFLE && mode !== MY_SAVED;
   pg.id = likes.idOf(bible, idx);
+  pg.write.hidden = pg.writeGap.hidden = mode === SHUFFLE || mode === MY_SAVED;
+  showHasNote(pg);
   for (const h of pg.el.querySelectorAll('.pop')) h.remove(); // from the last verse shown here
   showLiked(pg, !!likes.time(pg.id), false);
 }
@@ -1361,18 +1414,129 @@ function showLiked(pg, on, anim) {
   else if (!anim) pg.heart.set(on);
 }
 
+function showHasNote(pg) {
+  const on = myNotes.has(pg.id);
+  pg.write.classList.toggle('has', on);
+  pg.write.setAttribute('aria-label', on ? 'Your note (written)' : 'Write a note');
+}
+
+// ---------------------------------------------------------------- writing a note
+
+let noteEditor = null;
+
+/** A card for your note on a page's verse, grown from its pencil button like Settings grows from the gear. */
+function openNoteEditor(pg) {
+  if (noteEditor || settings || !bible || busy()) return;
+  if (pg.notes) closeNotes(pg, true);
+  const anim = transitionsOn(), id = pg.id, ref = bible.ref(pg.idx), had = myNotes.get(id);
+  const panel = el('fill'), dim = el('fill dim'), card = el('sheet notecard');
+  card.setAttribute('role', 'dialog');
+  card.setAttribute('aria-label', 'Your note on ' + ref);
+  const label = text('YOUR NOTE · ' + ref.toUpperCase(), 12, { color: C.sub, bold: true, ls: .1, pad: '0 2px', mb: 10 });
+  const area = document.createElement('textarea');
+  area.className = 'ninput';
+  area.value = had;
+  area.placeholder = 'Write what this verse says to you…';
+  area.setAttribute('aria-label', 'Your note on ' + ref);
+  area.spellcheck = true;
+  const grow = () => { area.style.height = 'auto'; area.style.height = Math.max(area.scrollHeight, 96) + 2 + 'px'; };
+  area.addEventListener('input', grow);
+  area.addEventListener('keydown', (e) => {
+    e.stopPropagation(); // typing never turns the page
+    if (e.key === 'Escape') { e.preventDefault(); closeNoteEditor(false); }
+    else if (e.key === 'Enter' && (e.ctrlKey || e.metaKey)) { e.preventDefault(); closeNoteEditor(false); }
+  });
+  const del = pill('Delete', 'var(--track)', C.text, () => closeNoteEditor(true));
+  del.hidden = !had;
+  const done = pill('Done', 'var(--text)', 'var(--bg)', () => closeNoteEditor(false));
+  const row = el('nrow', [del, el('grow'), done]);
+  card.append(label, area, row);
+  dim.addEventListener('click', () => closeNoteEditor(false));
+
+  // Under the verse counter, clear of where the keyboard comes up; it grows out of the pencil.
+  const sw = root.clientWidth, w = Math.min(420, sw - 24), o = app.getBoundingClientRect(), b = pg.write.getBoundingClientRect();
+  const counter = current.bar && current.bar.firstChild ? current.bar.firstChild.getBoundingClientRect() : null;
+  const top = counter && counter.height ? counter.bottom - o.top + 14 : 64;
+  Object.assign(card.style, { width: w + 'px', left: (sw - w) / 2 + 'px', right: 'auto', top: top + 'px' });
+  card.style.maxHeight = `calc(100% - ${top + 12}px)`;
+  card.style.transformOrigin = `${b.left - o.left + b.width / 2 - (sw - w) / 2}px ${b.top - o.top + b.height / 2 - top}px`;
+  panel.append(dim, card);
+  panels.appendChild(panel);
+  noteEditor = { panel, dim, card, area, del, pg, id };
+  grow();
+  setWriteOn(pg, true);
+  area.focus({ preventScroll: true });
+  area.setSelectionRange(area.value.length, area.value.length);
+  syncHistory();
+  if (!anim) return;
+  animate(dim, (t) => ({ opacity: t }), 220, (t) => Math.cos((t + 1) * Math.PI) / 2 + .5);
+  animate(card, (t) => ({ opacity: clamp01(t * 1.6), transform: `scale(${.4 + .6 * t})` }), 340, overshoot(.9));
+  popIn(label, 70);
+  popIn(area, 110);
+  popIn(row, 150);
+}
+
+function setWriteOn(pg, on) {
+  const light = bgStyle() === BLUR_LIGHT;
+  pg.write.style.background = on ? pg.col.text : pg.col.pill;
+  pg.write.style.color = on ? (light ? '#fff' : '#1d2025') : pg.col.text;
+}
+
+/** Saves what's written (or deletes it) and shrinks the card back into its pencil. */
+function closeNoteEditor(remove) {
+  const s = noteEditor;
+  if (!s) return;
+  noteEditor = null;
+  const changed = myNotes.set(s.id, remove ? '' : s.area.value), has = myNotes.has(s.id);
+  s.area.blur();
+  for (const p of feed ? feed.pages() : []) if (p.id === s.id) showHasNote(p);
+  setWriteOn(s.pg, false);
+  if (changed) toast(has ? 'Note saved' : 'Note deleted');
+  syncHistory();
+  if (!transitionsOn()) { s.panel.remove(); return; }
+  s.panel.style.pointerEvents = 'none';
+  s.panel.inert = true;
+  for (const c of s.panel.children) c.style.pointerEvents = 'none';
+  s.dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'cubic-bezier(.3642,0,.6358,1)', fill: 'forwards' });
+  const a = animate(s.card, (t) => ({ opacity: 1 - t, transform: `scale(${1 - .6 * t})` }), 200, accel(1.4));
+  a.effect.updateTiming({ fill: 'both' });
+  a.onfinish = () => s.panel.remove();
+  if (has && changed) bump(s.pg.write);
+}
+
+/** Two quick taps on e (not on its buttons, and without moving): fn. */
+function onDoubleTap(e, fn) {
+  let last = null, down = null;
+  e.addEventListener('pointerdown', (ev) => { down = ev.isPrimary ? { x: ev.clientX, y: ev.clientY, t: ev.timeStamp } : null; });
+  e.addEventListener('pointercancel', () => { down = null; last = null; });
+  e.addEventListener('pointerup', (ev) => {
+    const d = down;
+    down = null;
+    if (!d || ev.target.closest('.tap') || busy() || Math.hypot(ev.clientX - d.x, ev.clientY - d.y) > 12 || ev.timeStamp - d.t > 400) { last = null; return; }
+    if (last && ev.timeStamp - last.t < 320 && Math.hypot(ev.clientX - last.x, ev.clientY - last.y) < 40) {
+      last = null;
+      fn();
+    } else last = { x: ev.clientX, y: ev.clientY, t: ev.timeStamp };
+  });
+  e.addEventListener('dblclick', (ev) => ev.preventDefault()); // no zoom or text selection
+}
+
 /** The double-tap heart: a pane of glass that springs up at the box's upper right corner and floats off. */
 function popHeart(pg) {
+  popHeartIn(pg.el, pg.box.offsetLeft + pg.box.offsetWidth - 22 - 38, pg.box.offsetTop + 6 - 38, bgStyle() === BLUR_LIGHT);
+}
+
+function popHeartIn(host, left, top, light) {
   if (!transitionsOn()) return; // the pill still shows the like
-  const light = bgStyle() === BLUR_LIGHT, gid = 'hg' + heartTilt;
+  const gid = 'hg' + heartTilt;
   const stop = (o, c, a) => '<stop offset="' + o + '" stop-color="' + c + '" stop-opacity="' + a + '"/>';
   const grad = (k, c, a, b) => '<linearGradient id="' + gid + k + '" gradientUnits="userSpaceOnUse" x1="0" y1="3" x2="0" y2="21.4">' + stop(0, c, a) + stop(1, c, b) + '</linearGradient>';
   const h = el('pop');
   h.innerHTML = '<svg viewBox="0 0 24 24" aria-hidden="true"><defs>' + (light ? grad('f', '#fff', .949, .8) + grad('e', '#000', .2, .149) : grad('f', '#fff', .451, .251) + grad('e', '#fff', .8, .4)) +
     '</defs><path d="' + HEART + '" fill="url(#' + gid + 'f)" stroke="url(#' + gid + 'e)" stroke-width=".5" stroke-linejoin="round"/></svg>';
-  h.style.left = pg.box.offsetLeft + pg.box.offsetWidth - 22 - 38 + 'px';
-  h.style.top = pg.box.offsetTop + 6 - 38 + 'px';
-  pg.el.appendChild(h);
+  h.style.left = left + 'px';
+  h.style.top = top + 'px';
+  host.appendChild(h);
   const lean = 7 + (heartTilt++ * 5) % 9, spring = overshoot(2.6), MS = 900, HOLD = 500, k = [];
   for (let i = 0; i <= 45; i++) {
     const ms = i / 45 * MS, out = clamp01((ms - HOLD) / (MS - HOLD)), away = out * out;
@@ -1440,15 +1604,24 @@ function noteText(s, linkColor) {
   return box;
 }
 
-/** Opens the Read feed at a verse a note links to ("JOH 3:16"). */
+/** Opens a verse a note links to ("JOH 3:16") in context. Like today's verse, it keeps its own place:
+ * your place in Read stays where it was, and Back returns to the feed the link was in. */
 function openRef(ref) {
   const m = /^(\S+) (\d+):(\d+)$/.exec(ref), b = m ? bible.codes[m[1]] : undefined;
   if (b === undefined) return;
   let i = bible.indexOf(b, +m[2], +m[3]);
   if (i < 0) i = bible.indexAtOrAfter(b, +m[2], +m[3]);
+  if (!(screen === FEED && feedMode === LINKED)) linkedFrom = screen === FEED ? feedMode : READ;
   navDir = 1;
   navKeepBar = true;
-  showFeed(READ, i);
+  showFeed(LINKED, i);
+}
+
+/** Back from a linked verse to the feed its note was in, at the verse it was on. */
+function leaveLinked() {
+  navDir = -1;
+  navKeepBar = linkedFrom !== MY_SAVED || !!(savedOrder && savedOrder.length);
+  showFeed(linkedFrom, -1);
 }
 
 function setInfoOn(pg, on) {
@@ -1696,7 +1869,7 @@ function VersePager(ad) {
     settle(dir, 0);
   }
   const onKey = (e) => {
-    if (dead || settings || e.target.tagName === 'INPUT') return;
+    if (dead || settings || noteEditor || e.target.tagName === 'INPUT' || e.target.tagName === 'TEXTAREA') return;
     if (e.key === 'ArrowDown' || e.key === 'PageDown') step(1);
     else if (e.key === 'ArrowUp' || e.key === 'PageUp') step(-1);
   };
@@ -1761,7 +1934,7 @@ function buildNavBar() {
 }
 
 function currentTab() {
-  if (screen === FEED) return feedMode === SHUFFLE ? 2 : feedMode === READ ? 1 : 0;
+  if (screen === FEED) { const m = feedMode === LINKED ? linkedFrom : feedMode; return m === SHUFFLE ? 2 : m === READ ? 1 : 0; }
   return screen === BOOKS || screen === CHAPTERS || screen === VERSES ? 3 : 0;
 }
 
@@ -1771,7 +1944,8 @@ function onTab(tab) {
   if (settings) closeSettings();
   const cur = currentTab();
   if (tab === cur) {
-    if (tab === 0) {
+    if (screen === FEED && feedMode === LINKED) leaveLinked(); // back to the feed its note was in
+    else if (tab === 0) {
       if (screen === FEED && feedMode === DAILY) leaveDaily(false);
       else if (screen !== HOME) { navDir = -1; showHome(); }
       else if (homeScroll) homeScroll.scrollTo({ top: 0, behavior: transitionsOn() ? 'smooth' : 'auto' });
@@ -1799,7 +1973,7 @@ function startSwipe(dir) {
   finishSwipe();
   if (outgoing) { outgoing.remove(); outgoing = null; } // a screen was still sliding: straight to where it was going
   for (const v of [current.view, current.bar]) if (v) for (const a of v.getAnimations()) a.cancel();
-  const from = currentTab(), back = dir < 0 && (homePage() || (screen === FEED && feedMode === MY_SAVED));
+  const from = currentTab(), back = dir < 0 && (homePage() || (screen === FEED && (feedMode === MY_SAVED || feedMode === LINKED)));
   const s = {
     dir, from, back, // from Saved verses and its feed there's no tab to the left: a step back
     real: back || (from + dir >= 0 && from + dir < 4), // false at the ends, where there is nothing to swipe to
@@ -1815,7 +1989,8 @@ function startSwipe(dir) {
   if (!back) openTab(from + dir, dir);
   else {
     navDir = dir;
-    if (screen === FEED) showSaved(); else showHome();
+    if (screen === FEED && feedMode === LINKED) { navKeepBar = true; showFeed(linkedFrom, -1); }
+    else if (screen === FEED) showSaved(); else showHome();
   }
 }
 
@@ -2776,9 +2951,10 @@ function handleBack() {
   finishSwipe();
   if (!bible) return;
   if (settings) { closeSettings(); return; }
+  if (noteEditor) { closeNoteEditor(false); return; }
   if (openNotes && feed && feed.current() === openNotes) { closeNotes(openNotes, true); return; }
   navDir = -1;
-  if (screen === FEED) { if (feedMode === DAILY) leaveDaily(true); else if (feedMode === MY_SAVED) showSaved(); else showHome(); }
+  if (screen === FEED) { if (feedMode === LINKED) leaveLinked(); else if (feedMode === DAILY) leaveDaily(true); else if (feedMode === MY_SAVED) showSaved(); else showHome(); }
   else if (homePage()) showHome();
   else if (screen === BOOKS) { if (browseReturn === FEED) showFeed(feedMode, -1); else showHome(); }
   else if (screen === CHAPTERS) showBooks();
@@ -2788,7 +2964,7 @@ function handleBack() {
 // The phone's back button/gesture: while there is somewhere to go back to inside the app, one spare
 // history entry catches it.
 let spare = false, popping = false;
-const deep = () => bible && (settings || screen !== HOME);
+const deep = () => bible && (settings || noteEditor || screen !== HOME);
 function syncHistory() {
   if (popping || spare || !deep()) return;
   try { history.pushState({ vf: 1 }, ''); spare = true; } catch (e) { /* not allowed here */ }
@@ -2807,7 +2983,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && deep()) handleBac
 // Like onSaveInstanceState: a reload (or a tab the phone dropped) comes back to the same screen.
 function saveScreen() {
   if (!bible) return;
-  try { sessionStorage.setItem('versefeed', JSON.stringify({ screen, feedMode, browseBook, browseReturn })); } catch (e) { /* fine */ }
+  try { sessionStorage.setItem('versefeed', JSON.stringify({ screen, feedMode, linkedFrom, browseBook, browseReturn })); } catch (e) { /* fine */ }
   syncHistory();
 }
 
@@ -2815,7 +2991,8 @@ function restore() {
   let s = null;
   try { s = JSON.parse(sessionStorage.getItem('versefeed')); } catch (e) { /* fine */ }
   if (!s || typeof s.screen !== 'number') { showHome(); return; }
-  feedMode = [READ, SHUFFLE, DAILY].includes(s.feedMode) ? s.feedMode : READ;
+  feedMode = [READ, SHUFFLE, DAILY, LINKED].includes(s.feedMode) ? s.feedMode : READ;
+  linkedFrom = [READ, SHUFFLE, DAILY, MY_SAVED].includes(s.linkedFrom) ? s.linkedFrom : READ;
   browseBook = NAMES[s.browseBook] ? s.browseBook : -1;
   browseReturn = s.browseReturn === FEED ? FEED : HOME;
   const vb = prefs.get('browse_verses_book', -1), vc = prefs.get('browse_verses_chapter', -1);
