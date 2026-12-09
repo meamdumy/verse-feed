@@ -299,6 +299,36 @@ final class StatsTests: XCTestCase {
         shot("stats-all-time")
     }
 
+    /// The guided tour: it opens the first time, steps through Home with a spotlight, closes, and
+    /// Settings plays it again.
+    func test8Tour() {
+        app.terminate()
+        app.launchArguments = ["-bg_style", "0", "-uitest", "YES", "-tour", "YES", "-tutorial_seen", "NO", "-likes", "",
+                               "-days_opened", "", "-my_notes", "{}", "-read_pos", "-1"]
+        app.launch()
+        pause(5)
+        let card = app.descendants(matching: .any)["TourCard"].firstMatch
+        XCTAssertTrue(card.waitForExistence(timeout: 4), "the tour opens the first time")
+        shot("tour-0")
+        for k in 1..<9 {
+            app.buttons["Next"].firstMatch.tap()
+            pause(1.2)
+            shot("tour-\(k)")
+        }
+        XCTAssertTrue(app.buttons["Done"].exists, "the last step")
+        app.buttons["Done"].firstMatch.tap()
+        pause(1)
+        XCTAssertFalse(card.exists, "closed")
+        app.buttons["Settings"].firstMatch.tap()
+        pause(1.5)
+        let replay = button("Replay tutorial")
+        if !replay.isHittable { app.descendants(matching: .any)["SettingsCard"].firstMatch.swipeUp() }
+        replay.tap()
+        pause(1.8)
+        XCTAssertTrue(card.waitForExistence(timeout: 3), "played again from Settings")
+        shot("tour-again")
+    }
+
     func test4Looks() {
         for t in ["0", "1", "2"] {
             launch(days: [30, 29, 9, 8, 7, 2, 1], read: "0.1=ffffffff;0.2=ffffff;18.23=3f;42.3=ffff", theme: t)
