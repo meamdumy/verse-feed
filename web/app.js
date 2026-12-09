@@ -751,6 +751,49 @@ const dayLog = (() => {
 })();
 
 /**
+ * How often you've seen each topic, day by day, for the recap's most viewed topics: a verse on screen
+ * counts once for each of its topics. Stored as "day:tag.count,tag.count;…" (topics are the same in
+ * both translations).
+ */
+const topicViews = (() => {
+  const m = new Map(); // day -> Map(tag -> count)
+  for (const p of prefs.getStr('topic_views').split(';')) {
+    const x = /^(\d+):(.+)$/.exec(p);
+    if (!x) continue;
+    const d = new Map();
+    for (const q of x[2].split(',')) { const y = /^(\d+)\.(\d+)$/.exec(q); if (y) d.set(+y[1], +y[2]); }
+    m.set(+x[1], d);
+  }
+  let timer = 0;
+  const store = () => {
+    clearTimeout(timer);
+    timer = 0;
+    prefs.put({ topic_views: [...m].sort((a, b) => a[0] - b[0]).map(([d, t]) => d + ':' + [...t].map(([k, c]) => k + '.' + c).join(',')).join(';') });
+  };
+  return {
+    /** Verse i came on screen. */
+    saw(B, i) {
+      const T = B.tags, day = dayNumber(new Date());
+      let d = m.get(day);
+      if (!d) m.set(day, d = new Map());
+      for (let j = 0; j < PER_VERSE; j++) {
+        const t = T.get(i, j);
+        if (t < 0) break;
+        if (t < T.messages) d.set(t, (d.get(t) || 0) + 1);
+      }
+      if (!timer) timer = setTimeout(store, 3000);
+    },
+    flush() { if (timer) store(); },
+    /** [[tag, views]] from that day on, the most first. */
+    since(from) {
+      const c = new Map();
+      for (const [day, d] of m) if (day >= from) for (const [t, n] of d) c.set(t, (c.get(t) || 0) + n);
+      return [...c].sort((a, b) => b[1] - a[1] || a[0] - b[0]);
+    },
+  };
+})();
+
+/**
  * The verses you've read, by book, chapter and verse number, so both translations share them. Each
  * chapter is a row of hex digits: digit k holds verses 4k+1 to 4k+4, the lowest bit first.
  */
@@ -1343,7 +1386,10 @@ function showFeed(mode, start) {
       prefs.put({ [posKey]: seqOf(k), [partKey]: partOf(k) });
       if (mode === SHUFFLE) { sh.reached(seqOf(k)); saveShuffle(seqOf(k)); }
       setCounter(verseAt(seqOf(k)));
-      if (!swipe) reading.mark(bible, verseAt(seqOf(k)));
+      if (!swipe) {
+        reading.mark(bible, verseAt(seqOf(k)));
+        if (!partOf(k)) topicViews.saw(bible, verseAt(seqOf(k)));
+      }
     },
     onDoubleTap: (pg) => {
       if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* not allowed here */ } }
@@ -1359,7 +1405,11 @@ function showFeed(mode, start) {
   current.bar = bar;
   root.appendChild(bar);
   // A verse counts as read once it's on screen; not while the screen is only peeked at in a swipe.
-  const seen = () => reading.mark(bible, verseAt(seqOf(pager.currentKey())));
+  const seen = () => {
+    const k = pager.currentKey();
+    reading.mark(bible, verseAt(seqOf(k)));
+    topicViews.saw(bible, verseAt(seqOf(k)));
+  };
   feed = { destroy: () => pager.destroy(), drop: () => pager.drop(), pages: () => pager.pages(), current: () => pager.currentPage(), refreshNext: () => pager.refreshNext(), seen };
   pager.start(key(seq, part));
   if (!swipe) seen();
@@ -2686,7 +2736,8 @@ function recapOf(n) {
   start.setDate(start.getDate() - n + 1);
   const from = all ? 0 : start.getTime();
   let opened = 0, read = 0, secs = 0, run = 0, best = 0;
-  for (let d = today - n + 1; d <= today; d++) {
+  const first = today - n + 1;
+  for (let d = first; d <= today; d++) {
     const o = dayLog.get(d);
     read += o[0];
     secs += o[1];
@@ -2694,7 +2745,7 @@ function recapOf(n) {
   }
   const saved = likes.newestFirst().filter((k) => likes.time(k) >= from).length;
   const notes = myNotes.all().filter(([, at]) => at >= from).length;
-  return { opened, read, secs, best, saved, notes, topics: topicCounts(from).slice(0, 3) };
+  return { opened, read, secs, best, saved, notes, topics: topicViews.since(all ? 0 : first).slice(0, 3) };
 }
 
 /** Your recap (a week up to a year), your favorite topics, and how much of the Bible you've read. */
@@ -2723,10 +2774,10 @@ function showStats() {
       el('row', [statTile(r.saved.toLocaleString(), r.saved === 1 ? 'verse saved' : 'verses saved'),
         statTile(r.notes.toLocaleString(), r.notes === 1 ? 'note written' : 'notes written'), statTile(plural(r.best, 'day', 'days'), 'best streak')],
       { gap: '8px', marginTop: '8px' }),
-      text('TOP TOPICS', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mt: 14, mb: 8 }),
+      text('MOST VIEWED TOPICS', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mt: 14, mb: 8 }),
       r.topics.length ? el('chips', r.topics.map(([t]) => tap(el('pill frost', [text(T.names[t], 14, { bold: true, color: C.text })]),
         T.names[t], () => openTopic(t))))
-        : text('Save verses or write notes, and their topics show here.', 13, { color: C.sub, pad: '0 4px' }),
+        : text('Read a few verses, and the topics you see most show here.', 13, { color: C.sub, pad: '0 4px' }),
     ];
     body.replaceChildren(...rows);
     body.setAttribute('aria-label', RECAP_NAMES[RECAP_DAYS.indexOf(n)] + ': ' + plural(r.opened, 'day', 'days') + ' opened, '
@@ -3642,9 +3693,9 @@ function boot() {
   markDay();
   if (document.visibilityState === 'visible') dayLog.enter();
   document.addEventListener('visibilitychange', () => {
-    if (document.visibilityState === 'visible') { markDay(); dayLog.enter(); } else dayLog.exit();
+    if (document.visibilityState === 'visible') { markDay(); dayLog.enter(); } else { dayLog.exit(); topicViews.flush(); }
   });
-  addEventListener('pagehide', dayLog.exit);
+  addEventListener('pagehide', () => { dayLog.exit(); topicViews.flush(); });
   buildNavBar();
   applyTheme();
   watchKeyboard();
