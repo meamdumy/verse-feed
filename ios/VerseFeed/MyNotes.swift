@@ -232,7 +232,13 @@ struct NoteOverlay: View {
             withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.8)) { shown = true }
             // The keyboard once the card has grown: bringing it up takes the app a moment (the first time
             // most of all), which would stall the card halfway.
-            DispatchQueue.main.asyncAfter(deadline: .now() + (calm ? 0.05 : 0.3)) { focused = true }
+            DispatchQueue.main.asyncAfter(deadline: .now() + (calm ? 0.05 : 0.3)) {
+                if app.hitchLog {
+                    if app.testArg("nofocus") { return } // timing test: the card without the keyboard
+                    HitchMeter.shared.mark("keyboard asked for")
+                }
+                focused = true
+            }
         }
         .onChange(of: app.noteLeaving) { _, leaving in
             if leaving { withAnimation(calm ? nil : .easeIn(duration: 0.2)) { shown = false } }

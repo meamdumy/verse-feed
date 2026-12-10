@@ -13,6 +13,9 @@ final class HitchMeter: NSObject {
 
     func start() {
         guard link == nil else { return }
+        let args = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        let variant = ["prewarm", "nofocus"].filter { args[$0] != nil }.joined(separator: "+")
+        write("== launch (" + (variant.isEmpty ? "as is" : variant) + ")\n")
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         l.add(to: .main, forMode: .common)
         link = l
@@ -29,20 +32,26 @@ final class HitchMeter: NSObject {
         guard link != nil else { return }
         let from = CACurrentMediaTime()
         DispatchQueue.main.asyncAfter(deadline: .now() + HitchMeter.window + 0.1) {
-            let gaps = self.frames.filter { $0.at > from && $0.at <= from + HitchMeter.window }.map(\.ms)
-            let slow = gaps.filter { $0 > 34 }
+            let inside = self.frames.filter { $0.at > from && $0.at <= from + HitchMeter.window }
+            let gaps = inside.map(\.ms), slow = gaps.filter { $0 > 34 }
             let worst = gaps.sorted(by: >).prefix(4).map { String(format: "%.0f", $0) }.joined(separator: "/")
-            let line = String(format: "%@: frames %d | worst %@ ms | over 34 ms: %d | lost %.0f ms\n",
-                              name, gaps.count, worst, slow.count, slow.reduce(0) { $0 + $1 - 16.7 })
-            print("HITCH " + line, terminator: "")
-            let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("hitch.txt")
-            if let h = try? FileHandle(forWritingTo: url) {
-                h.seekToEndOfFile()
-                h.write(Data(line.utf8))
-                try? h.close()
-            } else {
-                try? Data(line.utf8).write(to: url)
-            }
+            // When each slow frame ended, from the moment marked, and how long it took.
+            let when = inside.filter { $0.ms > 34 }.map { String(format: "%.2fs:%.0f", $0.at - from, $0.ms) }.joined(separator: " ")
+            let head = String(format: ": frames %d | worst ", gaps.count)
+            let tail = String(format: " ms | over 34 ms: %d | lost %.0f ms | ", slow.count, slow.reduce(0) { $0 + $1 - 16.7 })
+            self.write(name + head + worst + tail + when + "\n")
+        }
+    }
+
+    private func write(_ line: String) {
+        print("HITCH " + line, terminator: "")
+        let url = FileManager.default.urls(for: .documentDirectory, in: .userDomainMask)[0].appendingPathComponent("hitch.txt")
+        if let h = try? FileHandle(forWritingTo: url) {
+            h.seekToEndOfFile()
+            h.write(Data(line.utf8))
+            try? h.close()
+        } else {
+            try? Data(line.utf8).write(to: url)
         }
     }
 }

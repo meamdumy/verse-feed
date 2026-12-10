@@ -131,6 +131,8 @@ final class AppState: ObservableObject {
     /// UI-test runs only (launched with `-uitest YES`): a hidden button flashes the screen magenta
     /// so the recorded video can be lined up with the test's steps. Never shown normally.
     let uiTest = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["uitest"] != nil
+    func testArg(_ k: String) -> Bool { UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[k] != nil }
+
     /// The timing test: frames are measured (see HitchMeter).
     lazy var hitchLog: Bool = {
         let on = uiTest && UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["hitchlog"] != nil
@@ -169,6 +171,9 @@ final class AppState: ObservableObject {
                 self.translationStatus = b.translation.title
                 self.backdrop.animate(to: Palettes.forVerse(self.dailyIndex))
                 self.applyLaunchScreen()
+                if self.hitchLog, self.testArg("prewarm") { // timing test: does loading the keyboard early help?
+                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { KeyboardWarmup.run() }
+                }
                 if self.reminder.takePending() { self.openDaily() } // opened by a tap on the daily notification
                 else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.maybeTour() } } // the first time only
                 #if DEBUG

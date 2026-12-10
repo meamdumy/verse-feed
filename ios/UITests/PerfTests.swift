@@ -22,13 +22,17 @@ final class PerfTests: XCTestCase {
         return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY))
     }
 
-    func testNoteCard() {
+    func testA_AsIs() { run([]) }
+    func testB_NoKeyboard() { run(["-nofocus", "YES"]) }
+    func testC_Prewarm() { run(["-prewarm", "YES"]) }
+
+    private func run(_ extra: [String]) {
         let id = { (b: Int, c: Int, v: Int) in (b << 16) | (c << 8) | v }
         let notes = "{\"\(id(42, 3, 16))\":{\"t\":\"God so loved the world\",\"at\":1796670370907},"
             + "\"\(id(18, 23, 1))\":{\"t\":\"The Lord is my shepherd: peace\",\"at\":1796000000000}}"
         app.launchArguments = ["-bg_style", "0", "-uitest", "YES", "-hitchlog", "YES", "-translation", "0",
                                "-likes", "\(id(18, 23, 2))=1796000000000", "-read_pos", "3", "-read_part", "0",
-                               "-my_notes_b64", Data(notes.utf8).base64EncodedString()]
+                               "-my_notes_b64", Data(notes.utf8).base64EncodedString()] + extra
         app.launch()
         pause(4)
         app.buttons["Read"].firstMatch.tap()
@@ -39,7 +43,7 @@ final class PerfTests: XCTestCase {
             guard let pencil else { XCTFail("no pencil"); return }
             spot(pencil).tap()
             pause(2.2)
-            XCTAssertTrue(app.textViews.firstMatch.exists, "the card is open")
+            XCTAssertTrue(app.buttons["Done"].firstMatch.exists, "the card is open")
             spot(app.buttons["Done"].firstMatch).tap()
             pause(2.2)
         }
