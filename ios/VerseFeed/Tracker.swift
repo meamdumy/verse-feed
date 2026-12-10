@@ -234,10 +234,10 @@ final class Tracker: ObservableObject {
         return date.formatted(.dateTime.weekday(.wide).month(.wide).day())
     }
 
-    /// How long, in words: "Under 1 min", "18 min", "1 hr 5 min".
+    /// How long, in words: "< 1 min", "18 min", "1 hr 5 min".
     static func duration(_ seconds: Int) -> String {
         let min = seconds / 60
-        if min < 1 { return "Under 1 min" }
+        if min < 1 { return "< 1 min" }
         if min < 60 { return "\(min) min" }
         return "\(min / 60) hr" + (min % 60 > 0 ? " \(min % 60) min" : "")
     }

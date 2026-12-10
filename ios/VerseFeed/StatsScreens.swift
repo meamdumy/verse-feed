@@ -312,8 +312,9 @@ private struct MonthCard: View {
 }
 
 /// Under a month: what you read on a day, how far through the Bible you were by then, and how long
-/// you spent in the app. On another day the tiles stay put: the text in each slides and shrinks out one
-/// way as the new day's slides and grows in from the other (dir 1: a later day, from the right), and the date fades.
+/// you spent in the app. On another day the tiles stay put: the text in each, and the date above them,
+/// slides and shrinks out one way as the new day's slides and grows in from the other (dir 1: a later
+/// day, from the right).
 private struct DayDetails: View {
     @EnvironmentObject var app: AppState
     @ObservedObject var tracker: Tracker
@@ -327,9 +328,10 @@ private struct DayDetails: View {
             ZStack(alignment: .leading) {
                 Text(Tracker.label(day)).font(.system(size: 13, weight: .bold)).foregroundStyle(c.subtext).padding(.horizontal, 4)
                     .id(day)
-                    .transition(.asymmetric(insertion: AnyTransition.opacity.animation(.easeOut(duration: 0.18).delay(0.1)),
-                                            removal: AnyTransition.opacity.animation(.easeIn(duration: 0.11))))
+                    .transition(slide(anchor: .leading))
             }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .clipped()
             HStack(spacing: 8) {
                 tile(o.verses.formatted(), o.verses == 1 ? "verse read" : "verses read")
                 tile(percent, "through the Bible")
@@ -342,8 +344,21 @@ private struct DayDetails: View {
         .accessibilityLabel("\(Tracker.label(day)): \(o.verses) verses read, \(percent) through the Bible, \(time) in the app")
     }
 
+    /// The old day's text slides out one way as the new day's slides in from the other. Each zooms as it
+    /// slides (out: shrinking, in: growing), and the new one starts a little later, so the two never sit
+    /// on top of each other. The fade starts at once (it would seem to blink out if it faded only at the
+    /// end of the slide).
+    private func slide(anchor: UnitPoint) -> AnyTransition {
+        let shift: CGFloat = UIAccessibility.isReduceMotionEnabled ? 0 : 60
+        return .asymmetric(
+            insertion: AnyTransition.offset(x: dir * shift).combined(with: .scale(scale: 0.5, anchor: anchor)).combined(with: .opacity)
+                .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.3).delay(0.09)),
+            removal: AnyTransition.offset(x: -dir * shift).combined(with: .scale(scale: 0.5, anchor: anchor))
+                .animation(.timingCurve(0.4, 0, 1, 1, duration: 0.2))
+                .combined(with: AnyTransition.opacity.animation(.timingCurve(0, 0, 0.4, 1, duration: 0.18))))
+    }
+
     private func tile(_ value: String, _ label: String) -> some View {
-        let calm = UIAccessibility.isReduceMotionEnabled, shift: CGFloat = calm ? 0 : 60
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return ZStack {
             VStack(spacing: 2) {
@@ -351,13 +366,7 @@ private struct DayDetails: View {
                 Text(label).font(.system(size: 12, weight: .bold)).foregroundStyle(app.ui.subtext).multilineTextAlignment(.center)
             }
             .id(day)
-            .transition(.asymmetric(
-                // Each zooms as it slides (out: shrinking, in: growing), and the new one starts a little
-                // later, so the two never sit on top of each other.
-                insertion: AnyTransition.offset(x: dir * shift).combined(with: .scale(scale: 0.5)).combined(with: .opacity)
-                    .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.3).delay(0.09)),
-                removal: AnyTransition.offset(x: -dir * shift).combined(with: .scale(scale: 0.5)).combined(with: .opacity)
-                    .animation(.timingCurve(0.4, 0, 1, 1, duration: 0.2))))
+            .transition(slide(anchor: .center))
         }
         .padding(.vertical, 14).padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)

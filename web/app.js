@@ -2621,10 +2621,10 @@ function monthCard(y, m, today) {
 
 let picked = null; // the day open on the streak calendar: { card, cell, day, box }
 
-/** How long, in words: "Under 1 min", "18 min", "1 hr 5 min". */
+/** How long, in words: "< 1 min", "18 min", "1 hr 5 min". */
 function duration(s) {
   const min = Math.floor(s / 60);
-  if (min < 1) return 'Under 1 min';
+  if (min < 1) return '< 1 min';
   return min < 60 ? min + ' min' : Math.floor(min / 60) + ' hr' + (min % 60 ? ' ' + (min % 60) + ' min' : '');
 }
 
@@ -2665,9 +2665,13 @@ function pickDay(card, cell, day, label) {
 /** A day's details: its date, then what you read and how long you were in the app. */
 function dayInner(day, label) {
   const tile = (i) => el('stat tall dtile', [dayText(day, i)]);
-  return el('', [text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8, cls: 'ddate' }),
+  return el('', [el('dslot', [dateText(label)]),
     el('row', [tile(0), tile(1), tile(2)], { gap: '8px' })],
   { paddingTop: '12px' });
+}
+
+function dateText(label) {
+  return text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8 });
 }
 
 /** What tile i of a day's details says: a value, and under it what it counts. */
@@ -2675,7 +2679,7 @@ function dayText(day, i) {
   const [v, s, all] = dayLog.get(day);
   const [value, sub] = i === 0 ? [v.toLocaleString(), v === 1 ? 'verse read' : 'verses read']
     : i === 1 ? [percent(all, bible.count), 'through the Bible'] : [duration(s), 'in the app'];
-  // Long values ("Under 1 min") get a smaller size so they fit on one line.
+  // Long values ("1 hr 30 min") get a smaller size so they fit on one line.
   // Its line is always as tall as a 20 one, so a smaller value doesn't make the tile shorter.
   const line = (Math.ceil(ROBOTO.top * 20 * D) + Math.ceil(ROBOTO.bottom * 20 * D)) / D;
   const val = el('dval', [text(value, value.length > 9 ? 14 : value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true, cls: 'one' })],
@@ -2689,41 +2693,40 @@ function dayLabel(box, day, label) {
 }
 
 /**
- * New day in open details. The tiles stay where they are: the text in each slides and shrinks out one way
- * as the next day's slides and grows in from the other (dir 1: a later day, from the right), and the date fades out and
- * back in. The drawer keeps its height.
+ * New day in open details. The tiles stay where they are: the text in each, and the date above them,
+ * slides and shrinks out one way as the next day's slides and grows in from the other (dir 1: a later
+ * day, from the right). The drawer keeps its height.
  */
 function swapDay(box, day, label, dir) {
   dayLabel(box, day, label);
-  const inner = box.firstChild, date = inner.firstChild, tiles = inner.querySelectorAll('.dtile');
-  const calm = !transitionsOn();
-  tiles.forEach((t, i) => {
-    // A quick second tap: whatever was still leaving goes now.
-    t.querySelectorAll('.dtext.leaving').forEach((x) => x.remove());
-    const prev = t.querySelector('.dtext'), next = dayText(day, i);
-    t.appendChild(next);
-    if (calm || !prev) { if (prev) prev.remove(); return; }
-    const w = t.offsetWidth * 0.6, at = getComputedStyle(prev).transform;
-    prev.getAnimations().forEach((a) => a.cancel());
-    prev.classList.add('leaving');
-    // Each zooms as it slides (out: shrinking, in: growing), and the new one starts a little later, so the
-    // two never sit on top of each other.
-    prev.animate([{ transform: at === 'none' ? 'none' : at, opacity: getComputedStyle(prev).opacity },
-      { transform: `translateX(${-dir * w}px) scale(.5)`, opacity: 0 }],
+  const inner = box.firstChild, tiles = inner.querySelectorAll('.dtile');
+  const w = tiles[0].offsetWidth * 0.6;
+  slideSwap(inner.firstChild, dateText(label), dir, w, 'left center');
+  tiles.forEach((t, i) => slideSwap(t, dayText(day, i), dir, w));
+}
+
+/**
+ * Puts next in holder in place of what's there: the old slides out (dir 1: to the left) as the new slides
+ * in from the other side. Each zooms as it slides (out: shrinking, in: growing), and the new one starts a
+ * little later, so the two never sit on top of each other. origin: the point they zoom around.
+ */
+function slideSwap(holder, next, dir, w, origin) {
+  // A quick second tap: whatever was still leaving goes now.
+  holder.querySelectorAll(':scope > .leaving').forEach((x) => x.remove());
+  const prev = holder.firstElementChild;
+  holder.appendChild(next);
+  if (!prev) return;
+  if (!transitionsOn()) { prev.remove(); return; }
+  if (origin) prev.style.transformOrigin = next.style.transformOrigin = origin;
+  const at = getComputedStyle(prev).transform, op = getComputedStyle(prev).opacity;
+  prev.getAnimations().forEach((a) => a.cancel());
+  prev.classList.add('leaving');
+  // It starts fading at once (it would seem to blink out if it faded only at the end of its slide).
+  prev.animate([{ opacity: op }, { opacity: 0 }], { duration: 180, easing: 'cubic-bezier(0,0,.4,1)', fill: 'forwards' });
+  prev.animate([{ transform: at === 'none' ? 'none' : at }, { transform: `translateX(${-dir * w}px) scale(.5)` }],
     { duration: 200, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = () => prev.remove();
-    next.animate([{ transform: `translateX(${dir * w}px) scale(.5)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
-      { duration: 300, delay: 90, easing: 'cubic-bezier(.2,0,0,1)', fill: 'backwards' });
-  });
-  const set = () => date.set(label);
-  if (calm) { set(); return; }
-  const from = getComputedStyle(date).opacity; // a quick second tap catches it mid-fade
-  date.getAnimations().forEach((a) => a.cancel());
-  const out = date.animate([{ opacity: from }, { opacity: 0 }], { duration: 110, easing: 'ease-in', fill: 'forwards' });
-  out.onfinish = () => {
-    set();
-    out.cancel(); // its held end would hide the date again once the fade-in is over
-    date.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
-  };
+  next.animate([{ transform: `translateX(${dir * w}px) scale(.5)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+    { duration: 300, delay: 90, easing: 'cubic-bezier(.2,0,0,1)', fill: 'backwards' });
 }
 
 function closeDay(p) {

@@ -3322,10 +3322,9 @@ public final class MainActivity extends Activity {
     /** A day's details: its date, then what you read and how long you were in the app. */
     private void fillDay(LinearLayout box, int day) {
         box.removeAllViews();
-        TextView t = text(dayLabel(day), 13, color(R.color.subtext));
-        t.setTypeface(Typeface.DEFAULT_BOLD);
-        t.setPadding(dp(4), 0, dp(4), 0);
-        box.addView(t, matchWrap(0, dp(8)));
+        FrameLayout slot = new FrameLayout(this); // the date, in a spot of its own so it can slide
+        slot.addView(dateText(day), slotParams());
+        box.addView(slot, matchWrap(0, dp(8)));
         LinearLayout row = horizontal();
         for (int i = 0; i < 3; i++) {
             FrameLayout tile = new FrameLayout(this);
@@ -3335,14 +3334,24 @@ public final class MainActivity extends Activity {
             bg.setCornerRadius(dp(16));
             tile.setBackground(bg);
             tile.setClipToOutline(true); // the sliding text stays inside its tile
-            tile.addView(dayText(day, i), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            tile.addView(dayText(day, i), slotParams());
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i > 0) lp.leftMargin = dp(8);
             row.addView(tile, lp);
         }
         box.addView(row, matchWrap(0, 0));
         describeDay(box, day);
+    }
+
+    private TextView dateText(int day) {
+        TextView t = text(dayLabel(day), 13, color(R.color.subtext));
+        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setPadding(dp(4), 0, dp(4), 0);
+        return t;
+    }
+
+    private static FrameLayout.LayoutParams slotParams() {
+        return new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER);
     }
 
     private static String dayLabel(int day) {
@@ -3371,7 +3380,7 @@ public final class MainActivity extends Activity {
         }
         LinearLayout c = vertical();
         c.setGravity(Gravity.CENTER);
-        // Long values ("Under 1 min", "1 hr 20 min") get a smaller size so they fit on one line.
+        // Long values ("1 hr 20 min") get a smaller size so they fit on one line.
         TextView v = text(value, value.length() > 7 ? 16 : 20, color(R.color.text));
         v.setTypeface(Typeface.DEFAULT_BOLD);
         v.setGravity(Gravity.CENTER);
@@ -3385,61 +3394,61 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * New day in open details. The tiles stay where they are: the text in each slides and shrinks out one
-     * way as the next day's slides and grows in from the other (dir 1: a later day, from the right), and the date fades out and
-     * back in. The drawer keeps its height.
+     * New day in open details. The tiles stay where they are: the text in each, and the date above them,
+     * slides and shrinks out one way as the next day's slides and grows in from the other (dir 1: a later
+     * day, from the right). The drawer keeps its height.
      */
     private void swapDay(final LinearLayout box, final int day, final int dir) {
         endDrawer(box);
         describeDay(box, day);
-        final TextView date = (TextView) box.getChildAt(0);
-        final LinearLayout row = (LinearLayout) box.getChildAt(1);
-        final boolean calm = !transitionsOn();
-        for (int i = 0; i < row.getChildCount(); i++) {
-            final FrameLayout tile = (FrameLayout) row.getChildAt(i);
-            // A quick second tap: whatever was still leaving goes now.
-            for (int k = tile.getChildCount() - 1; k >= 0; k--) {
-                View x = tile.getChildAt(k);
-                if (x.getTag() != null) {
-                    x.animate().cancel();
-                    tile.removeView(x);
-                }
+        LinearLayout row = (LinearLayout) box.getChildAt(1);
+        float w = row.getChildAt(0).getWidth() * 0.6f;
+        slideSwap((FrameLayout) box.getChildAt(0), dateText(day), dir, w, true);
+        for (int i = 0; i < row.getChildCount(); i++) slideSwap((FrameLayout) row.getChildAt(i), dayText(day, i), dir, w, false);
+    }
+
+    /**
+     * Puts next in holder in place of what's there: the old slides out (dir 1: to the left) as the new
+     * slides in from the other side. Each zooms as it slides (out: shrinking, in: growing), and the new one
+     * starts a little later, so the two never sit on top of each other. fromLeft: they zoom around their
+     * left edge (text set from the left), not their middle.
+     */
+    private void slideSwap(final FrameLayout holder, View next, int dir, float w, boolean fromLeft) {
+        // A quick second tap: whatever was still leaving goes now.
+        for (int k = holder.getChildCount() - 1; k >= 0; k--) {
+            View x = holder.getChildAt(k);
+            if (x.getTag() != null) {
+                x.animate().cancel();
+                holder.removeView(x);
             }
-            final View prev = tile.getChildCount() > 0 ? tile.getChildAt(0) : null;
-            View next = dayText(day, i);
-            tile.addView(next, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-            if (calm || prev == null) {
-                if (prev != null) tile.removeView(prev);
-                continue;
-            }
-            float w = tile.getWidth() * 0.6f;
-            prev.setTag("leaving");
-            prev.animate().cancel();
-            // Each zooms as it slides (out: shrinking, in: growing), and the new one starts a little later,
-            // so the two never sit on top of each other.
-            prev.animate().translationX(-dir * w).scaleX(0.5f).scaleY(0.5f).alpha(0f).setDuration(200).setStartDelay(0)
-                    .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
-                    .withEndAction(() -> tile.removeView(prev)).start();
-            next.setTranslationX(dir * w);
-            next.setScaleX(0.5f);
-            next.setScaleY(0.5f);
-            next.setAlpha(0f);
-            next.animate().translationX(0f).scaleX(1f).scaleY(1f).alpha(1f).setDuration(300).setStartDelay(90)
-                    .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)).start();
         }
-        final String label = dayLabel(day);
-        date.animate().cancel();
-        if (calm) {
-            date.setText(label);
-            date.setAlpha(1f);
+        final View prev = holder.getChildCount() > 0 ? holder.getChildAt(0) : null;
+        holder.addView(next, slotParams());
+        if (prev == null) return;
+        if (!transitionsOn()) {
+            holder.removeView(prev);
             return;
         }
-        date.animate().alpha(0f).setDuration(110).setStartDelay(0).setInterpolator(new AccelerateInterpolator())
-                .withEndAction(() -> {
-                    date.setText(label);
-                    date.animate().alpha(1f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
-                }).start();
+        if (fromLeft) {
+            prev.setPivotX(0);
+            next.setPivotX(0);
+        }
+        prev.setTag("leaving");
+        prev.animate().cancel();
+        // It starts fading at once (it would seem to blink out if it faded only at the end of its slide).
+        ObjectAnimator fadeOut = ObjectAnimator.ofFloat(prev, View.ALPHA, prev.getAlpha(), 0f);
+        fadeOut.setDuration(180);
+        fadeOut.setInterpolator(new PathInterpolator(0f, 0f, 0.4f, 1f));
+        fadeOut.start();
+        prev.animate().translationX(-dir * w).scaleX(0.5f).scaleY(0.5f).setDuration(200).setStartDelay(0)
+                .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                .withEndAction(() -> holder.removeView(prev)).start();
+        next.setTranslationX(dir * w);
+        next.setScaleX(0.5f);
+        next.setScaleY(0.5f);
+        next.setAlpha(0f);
+        next.animate().translationX(0f).scaleX(1f).scaleY(1f).alpha(1f).setDuration(300).setStartDelay(90)
+                .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)).start();
     }
 
     /** Finishes a details drawer's animation at once, if it has one running. */
