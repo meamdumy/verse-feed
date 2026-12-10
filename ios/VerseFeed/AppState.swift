@@ -131,6 +131,12 @@ final class AppState: ObservableObject {
     /// UI-test runs only (launched with `-uitest YES`): a hidden button flashes the screen magenta
     /// so the recorded video can be lined up with the test's steps. Never shown normally.
     let uiTest = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["uitest"] != nil
+    /// The timing test: frames are measured (see HitchMeter).
+    lazy var hitchLog: Bool = {
+        let on = uiTest && UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["hitchlog"] != nil
+        if on { HitchMeter.shared.start() }
+        return on
+    }()
     @Published var syncFlash = false
 
     func flashForSync() {

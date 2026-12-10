@@ -1,0 +1,50 @@
+# Times the note card and a few pages in the simulator (PerfTests): how long frames took while each
+# opened. Runs when a branch under perf/ is pushed.
+name: iOS timing
+
+on:
+  push:
+    branches: ["perf/**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  timing:
+    runs-on: macos-15
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install XcodeGen
+        run: brew install xcodegen
+
+      - name: Generate Xcode project
+        working-directory: ios
+        run: xcodegen generate
+
+      - name: Boot an iPhone simulator
+        run: |
+          DEVICE=$(xcrun simctl list devices available | grep -E "^ +iPhone 16 \(" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/')
+          if [ -z "$DEVICE" ]; then DEVICE=$(xcrun simctl list devices available | grep -E "^ +iPhone" | head -1 | sed -E 's/.*\(([0-9A-F-]{36})\).*/\1/'); fi
+          echo "DEVICE=$DEVICE" >> "$GITHUB_ENV"
+          xcrun simctl boot "$DEVICE"
+          xcrun simctl bootstatus "$DEVICE" -b
+
+      - name: Time
+        working-directory: ios
+        run: |
+          xcodebuild test -project VerseFeed.xcodeproj -scheme VerseFeed -resultBundlePath perf.xcresult \
+            -only-testing:VerseFeedUITests/PerfTests \
+            -destination "id=$DEVICE" -derivedDataPath simperf CODE_SIGNING_ALLOWED=NO 2>&1 \
+            | tee perf.log | grep -E "PERF|Test Case|error:|failed|\*\* TEST" || true
+          echo "----"
+          grep "PERF" perf.log | sort -u
+          grep -q "TEST SUCCEEDED" perf.log
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: VerseFeed-timing
+          path: ios/perf.log
