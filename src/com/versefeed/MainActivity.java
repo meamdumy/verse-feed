@@ -3385,8 +3385,8 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * New day in open details. The tiles stay where they are: the text in each slides out one way as the
-     * next day's slides in from the other (dir 1: a later day, from the right), and the date fades out and
+     * New day in open details. The tiles stay where they are: the text in each slides and shrinks out one
+     * way as the next day's slides and grows in from the other (dir 1: a later day, from the right), and the date fades out and
      * back in. The drawer keeps its height.
      */
     private void swapDay(final LinearLayout box, final int day, final int dir) {
@@ -3416,12 +3416,16 @@ public final class MainActivity extends Activity {
             float w = tile.getWidth() * 0.6f;
             prev.setTag("leaving");
             prev.animate().cancel();
-            prev.animate().translationX(-dir * w).alpha(0f).setDuration(220).setStartDelay(0)
+            // Each zooms as it slides (out: shrinking, in: growing), and the new one starts a little later,
+            // so the two never sit on top of each other.
+            prev.animate().translationX(-dir * w).scaleX(0.5f).scaleY(0.5f).alpha(0f).setDuration(200).setStartDelay(0)
                     .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
                     .withEndAction(() -> tile.removeView(prev)).start();
             next.setTranslationX(dir * w);
+            next.setScaleX(0.5f);
+            next.setScaleY(0.5f);
             next.setAlpha(0f);
-            next.animate().translationX(0f).alpha(1f).setDuration(300).setStartDelay(40)
+            next.animate().translationX(0f).scaleX(1f).scaleY(1f).alpha(1f).setDuration(300).setStartDelay(90)
                     .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)).start();
         }
         final String label = dayLabel(day);

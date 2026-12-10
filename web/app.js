@@ -2689,8 +2689,8 @@ function dayLabel(box, day, label) {
 }
 
 /**
- * New day in open details. The tiles stay where they are: the text in each slides out one way as the
- * next day's slides in from the other (dir 1: a later day, from the right), and the date fades out and
+ * New day in open details. The tiles stay where they are: the text in each slides and shrinks out one way
+ * as the next day's slides and grows in from the other (dir 1: a later day, from the right), and the date fades out and
  * back in. The drawer keeps its height.
  */
 function swapDay(box, day, label, dir) {
@@ -2706,10 +2706,13 @@ function swapDay(box, day, label, dir) {
     const w = t.offsetWidth * 0.6, at = getComputedStyle(prev).transform;
     prev.getAnimations().forEach((a) => a.cancel());
     prev.classList.add('leaving');
-    prev.animate([{ transform: at === 'none' ? 'none' : at, opacity: 1 }, { transform: `translateX(${-dir * w}px)`, opacity: 0 }],
-      { duration: 220, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = () => prev.remove();
-    next.animate([{ transform: `translateX(${dir * w}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
-      { duration: 300, delay: 40, easing: 'cubic-bezier(.2,0,0,1)', fill: 'backwards' });
+    // Each zooms as it slides (out: shrinking, in: growing), and the new one starts a little later, so the
+    // two never sit on top of each other.
+    prev.animate([{ transform: at === 'none' ? 'none' : at, opacity: getComputedStyle(prev).opacity },
+      { transform: `translateX(${-dir * w}px) scale(.5)`, opacity: 0 }],
+    { duration: 200, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = () => prev.remove();
+    next.animate([{ transform: `translateX(${dir * w}px) scale(.5)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+      { duration: 300, delay: 90, easing: 'cubic-bezier(.2,0,0,1)', fill: 'backwards' });
   });
   const set = () => date.set(label);
   if (calm) { set(); return; }

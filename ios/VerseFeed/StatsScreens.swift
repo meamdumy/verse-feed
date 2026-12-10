@@ -312,8 +312,8 @@ private struct MonthCard: View {
 }
 
 /// Under a month: what you read on a day, how far through the Bible you were by then, and how long
-/// you spent in the app. On another day the tiles stay put: the text in each slides out one way as the
-/// new day's slides in from the other (dir 1: a later day, from the right), and the date fades.
+/// you spent in the app. On another day the tiles stay put: the text in each slides and shrinks out one
+/// way as the new day's slides and grows in from the other (dir 1: a later day, from the right), and the date fades.
 private struct DayDetails: View {
     @EnvironmentObject var app: AppState
     @ObservedObject var tracker: Tracker
@@ -352,10 +352,12 @@ private struct DayDetails: View {
             }
             .id(day)
             .transition(.asymmetric(
-                insertion: AnyTransition.offset(x: dir * shift).combined(with: .opacity)
-                    .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.3).delay(0.04)),
-                removal: AnyTransition.offset(x: -dir * shift).combined(with: .opacity)
-                    .animation(.timingCurve(0.4, 0, 1, 1, duration: 0.22))))
+                // Each zooms as it slides (out: shrinking, in: growing), and the new one starts a little
+                // later, so the two never sit on top of each other.
+                insertion: AnyTransition.offset(x: dir * shift).combined(with: .scale(scale: 0.5)).combined(with: .opacity)
+                    .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.3).delay(0.09)),
+                removal: AnyTransition.offset(x: -dir * shift).combined(with: .scale(scale: 0.5)).combined(with: .opacity)
+                    .animation(.timingCurve(0.4, 0, 1, 1, duration: 0.2))))
         }
         .padding(.vertical, 14).padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
