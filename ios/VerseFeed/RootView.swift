@@ -4,6 +4,10 @@ import SwiftUI
 struct VerseFeedApp: App {
     @StateObject private var app = AppState()
 
+    init() {
+        NoteDates.warm()
+    }
+
     var body: some Scene {
         WindowGroup {
             RootView()

@@ -260,6 +260,27 @@ struct NotesFile: FileDocument {
 }
 
 /// Your notes, newest first, with search, export and import. A note opens its verse in a feed of them.
+/// How a note's date is written ("Dec 9", "Dec 9, 2025"). Date formats load their language's data the
+/// first time they're used, which takes a moment: warm() does that in the background as the app starts,
+/// so it doesn't happen while Your notes slides in.
+enum NoteDates {
+    static let thisYear = formatter("MMMd")
+    static let older = formatter("MMMdyyyy")
+
+    private static func formatter(_ template: String) -> DateFormatter {
+        let f = DateFormatter()
+        f.setLocalizedDateFormatFromTemplate(template)
+        return f
+    }
+
+    static func warm() {
+        DispatchQueue.global(qos: .utility).async {
+            _ = thisYear.string(from: .now)
+            _ = older.string(from: .now)
+        }
+    }
+}
+
 struct NotesScreen: View {
     @EnvironmentObject var app: AppState
     let bible: Bible
@@ -346,8 +367,6 @@ struct NotesScreen: View {
             // Listed in init; again only if something changed since (a note written on its verse).
             let now = app.matchingNotes
             if now.map(\.id) != notes.map(\.id) || now.map(\.at) != notes.map(\.at) { reload() }
-            // The real search field once the page has slid in (or straight away, when tapped).
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { live = true }
             if let at = app.notesTop { // back from a verse: the same spot, already in place
                 app.notesTop = nil
                 shown = true
@@ -367,8 +386,8 @@ struct NotesScreen: View {
         }
     }
 
-    /// The search field. The first text field an app shows loads the keyboard's machinery, which can stall
-    /// a frame or two; so while the page slides in, a look-alike stands in for it.
+    /// The search field. The first text field an app shows loads the keyboard's machinery, which stalls a
+    /// frame or two; so a look-alike stands in for it until it's tapped, when the keyboard comes up anyway.
     @ViewBuilder
     private func search(_ c: UIColors) -> some View {
         if live {
@@ -430,7 +449,7 @@ struct NotesScreen: View {
         let flat = n.text.split(whereSeparator: \.isWhitespace).joined(separator: " ")
         let d = Date(timeIntervalSince1970: Double(n.at) / 1000)
         let sameYear = Calendar.current.isDate(d, equalTo: .now, toGranularity: .year)
-        let when = d.formatted(sameYear ? .dateTime.month(.abbreviated).day() : .dateTime.month(.abbreviated).day().year())
+        let when = (sameYear ? NoteDates.thisYear : NoteDates.older).string(from: d)
         return Button {
             guard let index, let at = app.notedOrder.firstIndex(of: index) else { return }
             app.notesTop = top ?? -2

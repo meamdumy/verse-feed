@@ -270,8 +270,9 @@ final class StatsTests: XCTestCase {
 
         mine.tap(); pause(1.5)
         XCTAssertTrue(text("John 3:16").exists && text("Psalm 23:1").exists, "both notes")
+        app.buttons["Search your notes"].firstMatch.tap() // a look-alike until tapped
         let search = app.textFields["Search your notes"].firstMatch
-        XCTAssertTrue(search.exists)
+        XCTAssertTrue(search.waitForExistence(timeout: 2))
         search.tap(); search.typeText("peace"); pause(1)
         XCTAssertFalse(text("John 3:16").exists, "searched away")
         shot("notes-search")
