@@ -193,7 +193,7 @@ struct SettingsOverlay: View {
                 .ignoresSafeArea()
                 .onTapGesture { app.closeSettings() }
 
-            FitOrScroll {
+            FitOrScroll(maxHeight: UIScreen.main.bounds.height - 300) { // clear of the bottom bar
             VStack(alignment: .leading, spacing: 0) {
                 Text("Settings").font(.system(size: 20, weight: .bold)).foregroundStyle(c.text)
                     .popIn(shown, delay: 0.06)
@@ -275,7 +275,6 @@ struct SettingsOverlay: View {
             .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
             }
             .frame(width: min(360, UIScreen.main.bounds.width - 32))
-            .frame(maxHeight: UIScreen.main.bounds.height - 300) // clear of the bottom bar; scrolls on a short screen
             .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet))
             .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(c.stroke, lineWidth: 1))
             .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
@@ -301,15 +300,20 @@ struct SettingsOverlay: View {
     }
 }
 
-/// Its content as it is if it fits, otherwise in a scroll view.
+/// Its content in a scroll view as tall as the content, up to maxHeight (past that, it scrolls). One copy
+/// of the content, so what's in it keeps its state.
 struct FitOrScroll<Content: View>: View {
+    let maxHeight: CGFloat
     @ViewBuilder let content: () -> Content
+    @State private var height: CGFloat = 0
 
     var body: some View {
-        ViewThatFits(in: .vertical) {
+        ScrollView(showsIndicators: false) {
             content()
-            ScrollView(showsIndicators: false) { content() }
+                .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { height = $0 }
         }
+        .scrollBounceBehavior(.basedOnSize)
+        .frame(height: height > 0 ? min(height, maxHeight) : nil)
     }
 }
 

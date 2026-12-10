@@ -306,7 +306,7 @@ final class StatsTests: XCTestCase {
     func test8Tour() {
         app.terminate()
         app.launchArguments = ["-bg_style", "0", "-uitest", "YES", "-tour", "YES", "-tutorial_seen", "NO", "-likes", "",
-                               "-days_opened", "", "-read_pos", "-1"]
+                               "-days_opened", "", "-read_pos", "999999"] // past the end: not started (a value starting with "-" would be read as a new option)
         app.launch()
         pause(5)
         let card = app.descendants(matching: .any)["TourCard"].firstMatch
