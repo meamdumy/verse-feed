@@ -231,6 +231,7 @@ struct NoteOverlay: View {
             // first time for most of a second), which made the card stutter as it grew; tapped, the card
             // is already still. (The timing workflow measured it: see PerfTests.)
             withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.8)) { shown = true }
+            if app.hitchLog { HitchMeter.shared.shown("note card") }
         }
         .onChange(of: app.noteLeaving) { _, leaving in
             if leaving { withAnimation(calm ? nil : .easeIn(duration: 0.2)) { shown = false } }
