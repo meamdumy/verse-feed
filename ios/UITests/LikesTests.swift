@@ -231,7 +231,7 @@ final class LikesTests: XCTestCase {
         app.buttons["Off"].firstMatch.tap(); pause(1); shot("algorithm-off")
         XCTAssertTrue(text("Shuffle is completely random"))
         point(0.5, 0.9).tap(); pause(1.5)
-        XCTAssertTrue(button(containing: "An endless feed of random verses").exists, "Home says so"); shot("algorithm-home-off")
+        shot("algorithm-home-off") // Home no longer has the Shuffle line (Topics took its place)
         XCTAssertLessThan(gospels(10), 7, "random")
         app.buttons["Settings"].firstMatch.tap(); pause(1.5)
         app.buttons["On"].firstMatch.tap(); pause(1)

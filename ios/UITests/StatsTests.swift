@@ -181,7 +181,9 @@ final class StatsTests: XCTestCase {
         XCTAssertTrue(app.descendants(matching: .any)["Genesis: 2% read"].exists, "Genesis")
         XCTAssertTrue(app.descendants(matching: .any)["Exodus: 0% read"].exists, "Exodus")
         shot("old-testament")
-        app.buttons["Back"].firstMatch.tap(); pause(1.5)
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        button("Statistics").tap(); pause(2)
+        app.swipeUp(); pause(1)
         button("New Testament").tap(); pause(2)
         XCTAssertTrue(app.descendants(matching: .any)["John: 1.8% read"].exists, "John")
         app.swipeUp(); app.swipeUp(); pause(1)
@@ -258,7 +260,7 @@ final class StatsTests: XCTestCase {
         let id = { (b: Int, c: Int, v: Int) in (b << 16) | (c << 8) | v }
         let notes = "{\"\(id(42, 3, 16))\":{\"t\":\"God so loved the world\",\"at\":1796670370907},"
             + "\"\(id(18, 23, 1))\":{\"t\":\"The Lord is my shepherd: peace\",\"at\":1796000000000}}"
-        launch(days: [1], extra: ["-my_notes", notes, "-likes", "\(id(18, 23, 2))=1796000000000"])
+        launch(days: [1], extra: ["-my_notes_b64", Data(notes.utf8).base64EncodedString(), "-likes", "\(id(18, 23, 2))=1796000000000"])
         let saved = button("Saved verses"), mine = button("Your notes")
         XCTAssertTrue(saved.exists && mine.exists)
         XCTAssertEqual(saved.frame.midY, mine.frame.midY, accuracy: 1, "side by side")
@@ -304,7 +306,7 @@ final class StatsTests: XCTestCase {
     func test8Tour() {
         app.terminate()
         app.launchArguments = ["-bg_style", "0", "-uitest", "YES", "-tour", "YES", "-tutorial_seen", "NO", "-likes", "",
-                               "-days_opened", "", "-my_notes", "{}", "-read_pos", "-1"]
+                               "-days_opened", "", "-read_pos", "-1"]
         app.launch()
         pause(5)
         let card = app.descendants(matching: .any)["TourCard"].firstMatch
