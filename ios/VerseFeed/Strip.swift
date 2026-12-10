@@ -140,6 +140,9 @@ final class StripController: UIViewController {
     private func add(_ l: ScreenLayer, at x: CGFloat) {
         guard kids[l.id] == nil, let bible else { return }
         let h = UIHostingController(rootView: ScreenContent(app: app, layer: l, bible: bible).environmentObject(app))
+        // A feed doesn't make room for the keyboard (only the note card above it uses one): otherwise the
+        // whole feed is laid out again on every frame of the keyboard coming up and going down.
+        if l.screen.isFeed { h.safeAreaRegions = .container }
         h.view.backgroundColor = .clear
         addChild(h)
         h.view.frame = view.bounds

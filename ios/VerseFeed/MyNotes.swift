@@ -230,7 +230,9 @@ struct NoteOverlay: View {
         .ignoresSafeArea(.keyboard)
         .onAppear {
             withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.8)) { shown = true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { focused = true }
+            // The keyboard once the card has grown: bringing it up takes the app a moment (the first time
+            // most of all), which would stall the card halfway.
+            DispatchQueue.main.asyncAfter(deadline: .now() + (calm ? 0.05 : 0.3)) { focused = true }
         }
         .onChange(of: app.noteLeaving) { _, leaving in
             if leaving { withAnimation(calm ? nil : .easeIn(duration: 0.2)) { shown = false } }
