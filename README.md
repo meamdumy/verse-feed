@@ -21,6 +21,7 @@ This is the alternative to BibleScroll that helps you to get back into your bibl
 - **Browse**: you can look stuff up
 - **Streak**: see how long you spend on the app, which days, and how many days in a row
 - **Footnotes**: Tyndale Open Study Notes, WEB footnotes, and BSB footnotes. All human written
+- **Notes**: You can take notes
 - **Progress Tracker**: Track your progress, down to the very book
 - **Settings**: Dark/Light/Colorful(my fav) Mode, change translation, clear/remove algorithm
 - **Translation**: WEB or BSB. (NIV ripoffs that are open source)
@@ -55,12 +56,11 @@ Verse Feed isn't on the App Store, so you install the `.ipa` yourself ("sideload
 own Apple ID. A free Apple ID works. You need a Windows PC or a Mac and a USB cable.
 
 1. Download `VerseFeed.ipa` from the [latest release](../../releases/latest) to your computer.
-2. Install [Sideloadly](https://sideloadly.io). On Windows, also install **[iTunes](https://www.apple.com/itunes/download/win64)** and
-   **[iCloud](https://updates.cdn-apple.com/2020/windows/001-39935-20200911-1A70AA56-F448-11EA-8CC0-99D41950005E/iCloudSetup.exe)** from Apple's website (the Microsoft Store versions don't work with Sideloadly).
-3. Plug in your iPhone, unlock it, and tap **Trust** when it asks about this computer.
-4. Open Sideloadly. Pick your iPhone, drag `VerseFeed.ipa` into the window, type your Apple ID
+2. Install [Plume Impactor](https://impactor.claration.dev/).
+3. 3. Plug in your iPhone, unlock it, and tap **Trust** when it asks about this computer.
+4. Open Plume Impactor. Pick your iPhone, drag `VerseFeed.ipa` into the window, type your Apple ID
    email, and click **Start**. Enter your Apple ID password, and the verification code if asked.
-   Sideloadly uses them to sign in to Apple and sign the app for your phone. Its privacy policy states that it does not collect your Apple ID. However, it does log your ip, device os, and Sideloadly version.
+   Plume Impactor uses them to sign in to Apple and sign the app for your phone. Its privacy policy states that it does not collect your Apple ID. However, it does log your ip, device os, and Sideloadly version.  If it refuses to start, then restart it(make sure you stop the background process)
 5. On the iPhone, turn on Developer Mode: **Settings > Privacy & Security > Developer Mode**,
    then restart and confirm. (The option appears after the first install attempt.)
 6. Trust your Apple ID: **Settings > General > VPN & Device Management**, tap your Apple ID,
