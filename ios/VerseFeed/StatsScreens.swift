@@ -145,7 +145,7 @@ struct StreakScreen: View {
                 .padding(.top, 4).padding(.bottom, 6)
                 .popIn(shown, delay: 0.07)
                 ForEach(Array(months.enumerated()), id: \.offset) { k, m in
-                    MonthCard(tracker: tracker, year: m.year, month: m.month, picked: $picked)
+                    MonthCard(tracker: tracker, year: m.year, month: m.month, picked: $picked, dir: $pickDir)
                         .padding(.vertical, 6)
                         .popIn(shown || k >= 6, delay: 0.11 + Double(min(k, 5)) * 0.045)
                 }
@@ -162,6 +162,7 @@ struct StreakScreen: View {
     }
 
     @State private var picked: Int? // the day whose details are open
+    @State private var pickDir: CGFloat = 1 // 1: the last day picked was later than the one before
 
     /// This month back to the month of the first day opened.
     private var months: [(year: Int, month: Int)] {
@@ -198,6 +199,7 @@ private struct MonthCard: View {
     let year: Int
     let month: Int
     @Binding var picked: Int?
+    @Binding var dir: CGFloat
 
     var body: some View {
         let c = app.ui
@@ -237,18 +239,10 @@ private struct MonthCard: View {
                 .accessibilityElement(children: .contain)
                 if let p = picked, p >= first, p < first + count {
                     // The card opens like a drawer first; the day's numbers come in once it has nearly
-                    // finished, and go before it closes.
-                    // Another day in the same month swaps only the numbers, in place: the old ones and the
-                    // new ones share one spot (a ZStack), so the card never holds both stacked.
-                    ZStack(alignment: .topLeading) {
-                        DayDetails(tracker: tracker, day: p)
-                            .id(p)
-                            .transition(.asymmetric(
-                                insertion: AnyTransition.opacity.combined(with: .offset(y: -4))
-                                    .animation(.easeOut(duration: 0.2).delay(0.1)),
-                                removal: AnyTransition.opacity.animation(.easeIn(duration: 0.1))))
-                    }
-                    .frame(maxWidth: .infinity, alignment: .leading)
+                    // finished, and go before it closes. Another day in the same month keeps the details
+                    // where they are and changes only what they say (see DayDetails).
+                    DayDetails(tracker: tracker, day: p, dir: dir)
+                        .frame(maxWidth: .infinity, alignment: .leading)
                     .transition(.asymmetric(
                         insertion: AnyTransition.opacity.combined(with: .offset(y: -6))
                             .animation(.easeOut(duration: 0.2).delay(0.16)),
@@ -264,7 +258,16 @@ private struct MonthCard: View {
         let d = first + i
         if tracker.opened(d) {
             Button {
-                withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { picked = picked == d ? nil : d }
+                if let p = picked, p != d, p >= first, p < first + count {
+                    // Another day in this month. The direction is set first, on its own, so the text
+                    // that's leaving slides out the right way too; then the day changes.
+                    dir = d > p ? 1 : -1
+                    DispatchQueue.main.async {
+                        withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { picked = d }
+                    }
+                } else {
+                    withAnimation(.spring(response: 0.32, dampingFraction: 0.86)) { picked = picked == d ? nil : d }
+                }
             } label: {
                 dayFace(i, col: col, first: first, count: count, today: today)
             }
@@ -309,17 +312,24 @@ private struct MonthCard: View {
 }
 
 /// Under a month: what you read on a day, how far through the Bible you were by then, and how long
-/// you spent in the app.
+/// you spent in the app. On another day the tiles stay put: the text in each slides out one way as the
+/// new day's slides in from the other (dir 1: a later day, from the right), and the date fades.
 private struct DayDetails: View {
     @EnvironmentObject var app: AppState
     @ObservedObject var tracker: Tracker
     let day: Int
+    let dir: CGFloat
 
     var body: some View {
         let c = app.ui, o = tracker.dayStats(day), count = app.bible?.count ?? 1
         let percent = Tracker.percent(o.all, count), time = Tracker.duration(o.seconds)
         VStack(alignment: .leading, spacing: 8) {
-            Text(Tracker.label(day)).font(.system(size: 13, weight: .bold)).foregroundStyle(c.subtext).padding(.horizontal, 4)
+            ZStack(alignment: .leading) {
+                Text(Tracker.label(day)).font(.system(size: 13, weight: .bold)).foregroundStyle(c.subtext).padding(.horizontal, 4)
+                    .id(day)
+                    .transition(.asymmetric(insertion: AnyTransition.opacity.animation(.easeOut(duration: 0.18).delay(0.1)),
+                                            removal: AnyTransition.opacity.animation(.easeIn(duration: 0.11))))
+            }
             HStack(spacing: 8) {
                 tile(o.verses.formatted(), o.verses == 1 ? "verse read" : "verses read")
                 tile(percent, "through the Bible")
@@ -333,13 +343,24 @@ private struct DayDetails: View {
     }
 
     private func tile(_ value: String, _ label: String) -> some View {
-        VStack(spacing: 2) {
-            Text(value).font(.system(size: 20, weight: .bold)).foregroundStyle(app.ui.text).lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(.system(size: 12, weight: .bold)).foregroundStyle(app.ui.subtext).multilineTextAlignment(.center)
+        let calm = UIAccessibility.isReduceMotionEnabled, shift: CGFloat = calm ? 0 : 60
+        let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
+        return ZStack {
+            VStack(spacing: 2) {
+                Text(value).font(.system(size: 20, weight: .bold)).foregroundStyle(app.ui.text).lineLimit(1).minimumScaleFactor(0.7)
+                Text(label).font(.system(size: 12, weight: .bold)).foregroundStyle(app.ui.subtext).multilineTextAlignment(.center)
+            }
+            .id(day)
+            .transition(.asymmetric(
+                insertion: AnyTransition.offset(x: dir * shift).combined(with: .opacity)
+                    .animation(.timingCurve(0.2, 0, 0, 1, duration: 0.3).delay(0.04)),
+                removal: AnyTransition.offset(x: -dir * shift).combined(with: .opacity)
+                    .animation(.timingCurve(0.4, 0, 1, 1, duration: 0.22))))
         }
         .padding(.vertical, 14).padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(app.ui.track))
+        .background(shape.fill(app.ui.track))
+        .clipShape(shape)
     }
 }
 

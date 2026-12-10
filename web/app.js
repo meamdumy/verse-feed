@@ -2638,8 +2638,9 @@ function pickDay(card, cell, day, label) {
     old.cell.setAttribute('aria-expanded', 'false');
     cell.classList.add('picked');
     cell.setAttribute('aria-expanded', 'true');
+    const dir = day > old.day ? 1 : -1; // a later day comes in from the right
     Object.assign(old, { cell, day });
-    swapDay(old.box, day, label);
+    swapDay(old.box, day, label, dir);
     return;
   }
   if (old) closeDay(old);
@@ -2663,13 +2664,23 @@ function pickDay(card, cell, day, label) {
 
 /** A day's details: its date, then what you read and how long you were in the app. */
 function dayInner(day, label) {
-  const [v, s, all] = dayLog.get(day);
-  // Long values ("Under 1 min") get a smaller size so they fit on one line.
-  const tile = (value, sub) => el('stat tall dtile', [text(value, value.length > 9 ? 14 : value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true, cls: 'one' }), text(sub, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
-  return el('', [text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8 }),
-    el('row', [tile(v.toLocaleString(), v === 1 ? 'verse read' : 'verses read'), tile(percent(all, bible.count), 'through the Bible'),
-      tile(duration(s), 'in the app')], { gap: '8px' })],
+  const tile = (i) => el('stat tall dtile', [dayText(day, i)]);
+  return el('', [text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8, cls: 'ddate' }),
+    el('row', [tile(0), tile(1), tile(2)], { gap: '8px' })],
   { paddingTop: '12px' });
+}
+
+/** What tile i of a day's details says: a value, and under it what it counts. */
+function dayText(day, i) {
+  const [v, s, all] = dayLog.get(day);
+  const [value, sub] = i === 0 ? [v.toLocaleString(), v === 1 ? 'verse read' : 'verses read']
+    : i === 1 ? [percent(all, bible.count), 'through the Bible'] : [duration(s), 'in the app'];
+  // Long values ("Under 1 min") get a smaller size so they fit on one line.
+  // Its line is always as tall as a 20 one, so a smaller value doesn't make the tile shorter.
+  const line = (Math.ceil(ROBOTO.top * 20 * D) + Math.ceil(ROBOTO.bottom * 20 * D)) / D;
+  const val = el('dval', [text(value, value.length > 9 ? 14 : value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true, cls: 'one' })],
+    { height: line + 'px' });
+  return el('dtext', [val, text(sub, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
 }
 
 function dayLabel(box, day, label) {
@@ -2678,26 +2689,37 @@ function dayLabel(box, day, label) {
 }
 
 /**
- * New day in open details: the old numbers fade out (100 ms), then the new ones fade in (200 ms). The
- * drawer keeps its height, easing to the new one only if it differs.
+ * New day in open details. The tiles stay where they are: the text in each slides out one way as the
+ * next day's slides in from the other (dir 1: a later day, from the right), and the date fades out and
+ * back in. The drawer keeps its height.
  */
-function swapDay(box, day, label) {
-  box.getAnimations().forEach((a) => a.finish());
+function swapDay(box, day, label, dir) {
   dayLabel(box, day, label);
-  const next = dayInner(day, label);
-  if (!transitionsOn()) { box.replaceChildren(next); return; }
-  const prev = box.firstChild;
-  const from = getComputedStyle(prev).opacity; // a quick second tap catches it mid-fade
-  prev.getAnimations().forEach((a) => a.cancel());
-  const out = prev.animate([{ opacity: from }, { opacity: 0 }], { duration: 100, easing: 'ease-in', fill: 'forwards' });
-  box.swap = out;
+  const inner = box.firstChild, date = inner.firstChild, tiles = inner.querySelectorAll('.dtile');
+  const calm = !transitionsOn();
+  tiles.forEach((t, i) => {
+    // A quick second tap: whatever was still leaving goes now.
+    t.querySelectorAll('.dtext.leaving').forEach((x) => x.remove());
+    const prev = t.querySelector('.dtext'), next = dayText(day, i);
+    t.appendChild(next);
+    if (calm || !prev) { if (prev) prev.remove(); return; }
+    const w = t.offsetWidth * 0.6, at = getComputedStyle(prev).transform;
+    prev.getAnimations().forEach((a) => a.cancel());
+    prev.classList.add('leaving');
+    prev.animate([{ transform: at === 'none' ? 'none' : at, opacity: 1 }, { transform: `translateX(${-dir * w}px)`, opacity: 0 }],
+      { duration: 220, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = () => prev.remove();
+    next.animate([{ transform: `translateX(${dir * w}px)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+      { duration: 300, delay: 40, easing: 'cubic-bezier(.2,0,0,1)', fill: 'backwards' });
+  });
+  const set = () => date.set(label);
+  if (calm) { set(); return; }
+  const from = getComputedStyle(date).opacity; // a quick second tap catches it mid-fade
+  date.getAnimations().forEach((a) => a.cancel());
+  const out = date.animate([{ opacity: from }, { opacity: 0 }], { duration: 110, easing: 'ease-in', fill: 'forwards' });
   out.onfinish = () => {
-    if (box.swap !== out || !box.isConnected) return;
-    const h0 = box.offsetHeight;
-    box.replaceChildren(next);
-    const h1 = box.offsetHeight;
-    if (h1 !== h0) box.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: 200, easing: 'cubic-bezier(.2,0,0,1)' });
-    next.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
+    set();
+    out.cancel(); // its held end would hide the date again once the fade-in is over
+    date.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 180, easing: 'ease-out' });
   };
 }
 

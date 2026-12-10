@@ -3294,9 +3294,10 @@ public final class MainActivity extends Activity {
         if (!same && pickedMonth == month && pickedBox != null) {
             // Another day in the same month: the open details stay put and only their numbers change.
             // (Closing one drawer while opening another in the same card would stack both for a moment.)
+            int dir = day > pickedDay ? 1 : -1; // a later day comes in from the right
             month.setPicked(day);
             pickedDay = day;
-            swapDay((LinearLayout) pickedBox, day);
+            swapDay((LinearLayout) pickedBox, day, dir);
             return;
         }
         if (pickedMonth != null) {
@@ -3321,86 +3322,120 @@ public final class MainActivity extends Activity {
     /** A day's details: its date, then what you read and how long you were in the app. */
     private void fillDay(LinearLayout box, int day) {
         box.removeAllViews();
-        int[] o = progress.day(day);
-        String label = LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()));
-        TextView t = text(label, 13, color(R.color.subtext));
+        TextView t = text(dayLabel(day), 13, color(R.color.subtext));
         t.setTypeface(Typeface.DEFAULT_BOLD);
         t.setPadding(dp(4), 0, dp(4), 0);
         box.addView(t, matchWrap(0, dp(8)));
         LinearLayout row = horizontal();
-        String[][] tiles = {{String.format(Locale.getDefault(), "%,d", o[0]), o[0] == 1 ? "verse read" : "verses read"},
-                {Progress.percent(o[2], bible.count), "through the Bible"}, {Progress.duration(o[1]), "in the app"}};
         for (int i = 0; i < 3; i++) {
-            LinearLayout tile = vertical();
-            tile.setGravity(Gravity.CENTER);
+            FrameLayout tile = new FrameLayout(this);
             tile.setPadding(dp(4), dp(14), dp(4), dp(14));
             GradientDrawable bg = new GradientDrawable();
             bg.setColor(color(R.color.track));
             bg.setCornerRadius(dp(16));
             tile.setBackground(bg);
-            // Long values ("Under 1 min", "1 hr 20 min") get a smaller size so they fit on one line.
-            TextView v = text(tiles[i][0], tiles[i][0].length() > 7 ? 16 : 20, color(R.color.text));
-            v.setTypeface(Typeface.DEFAULT_BOLD);
-            v.setGravity(Gravity.CENTER);
-            v.setMaxLines(1);
-            tile.addView(v, matchWrap(0, 0));
-            TextView l = text(tiles[i][1], 12, color(R.color.subtext));
-            l.setTypeface(Typeface.DEFAULT_BOLD);
-            l.setGravity(Gravity.CENTER);
-            tile.addView(l, matchWrap(dp(2), 0));
+            tile.setClipToOutline(true); // the sliding text stays inside its tile
+            tile.addView(dayText(day, i), new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f);
             if (i > 0) lp.leftMargin = dp(8);
             row.addView(tile, lp);
         }
         box.addView(row, matchWrap(0, 0));
-        box.setContentDescription(label + ": " + o[0] + " verses read, " + Progress.percent(o[2], bible.count)
+        describeDay(box, day);
+    }
+
+    private static String dayLabel(int day) {
+        return LocalDate.ofEpochDay(day).format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()));
+    }
+
+    private void describeDay(View box, int day) {
+        int[] o = progress.day(day);
+        box.setContentDescription(dayLabel(day) + ": " + o[0] + " verses read, " + Progress.percent(o[2], bible.count)
                 + " through the Bible, " + Progress.duration(o[1]) + " in the app");
     }
 
+    private int dayValueHeight = -1; // a 20 sp line, so a smaller value doesn't make its tile shorter
+
+    /** What tile i of a day's details says: a value, and under it what it counts. */
+    private LinearLayout dayText(int day, int i) {
+        int[] o = progress.day(day);
+        String value = i == 0 ? String.format(Locale.getDefault(), "%,d", o[0])
+                : i == 1 ? Progress.percent(o[2], bible.count) : Progress.duration(o[1]);
+        String sub = i == 0 ? (o[0] == 1 ? "verse read" : "verses read") : i == 1 ? "through the Bible" : "in the app";
+        if (dayValueHeight < 0) {
+            TextView probe = text("0", 20, 0);
+            probe.setTypeface(Typeface.DEFAULT_BOLD);
+            probe.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
+            dayValueHeight = probe.getMeasuredHeight();
+        }
+        LinearLayout c = vertical();
+        c.setGravity(Gravity.CENTER);
+        // Long values ("Under 1 min", "1 hr 20 min") get a smaller size so they fit on one line.
+        TextView v = text(value, value.length() > 7 ? 16 : 20, color(R.color.text));
+        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setGravity(Gravity.CENTER);
+        v.setMaxLines(1);
+        c.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dayValueHeight));
+        TextView l = text(sub, 12, color(R.color.subtext));
+        l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setGravity(Gravity.CENTER);
+        c.addView(l, matchWrap(dp(2), 0));
+        return c;
+    }
+
     /**
-     * New day in open details: the old numbers fade out (100 ms), then the new ones fade in (200 ms). The
-     * drawer keeps its height, easing to the new one only if it differs.
+     * New day in open details. The tiles stay where they are: the text in each slides out one way as the
+     * next day's slides in from the other (dir 1: a later day, from the right), and the date fades out and
+     * back in. The drawer keeps its height.
      */
-    private void swapDay(final LinearLayout box, final int day) {
+    private void swapDay(final LinearLayout box, final int day, final int dir) {
         endDrawer(box);
-        if (!transitionsOn()) {
-            fillDay(box, day);
+        describeDay(box, day);
+        final TextView date = (TextView) box.getChildAt(0);
+        final LinearLayout row = (LinearLayout) box.getChildAt(1);
+        final boolean calm = !transitionsOn();
+        for (int i = 0; i < row.getChildCount(); i++) {
+            final FrameLayout tile = (FrameLayout) row.getChildAt(i);
+            // A quick second tap: whatever was still leaving goes now.
+            for (int k = tile.getChildCount() - 1; k >= 0; k--) {
+                View x = tile.getChildAt(k);
+                if (x.getTag() != null) {
+                    x.animate().cancel();
+                    tile.removeView(x);
+                }
+            }
+            final View prev = tile.getChildCount() > 0 ? tile.getChildAt(0) : null;
+            View next = dayText(day, i);
+            tile.addView(next, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+            if (calm || prev == null) {
+                if (prev != null) tile.removeView(prev);
+                continue;
+            }
+            float w = tile.getWidth() * 0.6f;
+            prev.setTag("leaving");
+            prev.animate().cancel();
+            prev.animate().translationX(-dir * w).alpha(0f).setDuration(220).setStartDelay(0)
+                    .setInterpolator(new PathInterpolator(0.4f, 0f, 1f, 1f))
+                    .withEndAction(() -> tile.removeView(prev)).start();
+            next.setTranslationX(dir * w);
+            next.setAlpha(0f);
+            next.animate().translationX(0f).alpha(1f).setDuration(300).setStartDelay(40)
+                    .setInterpolator(new PathInterpolator(0.2f, 0f, 0f, 1f)).start();
+        }
+        final String label = dayLabel(day);
+        date.animate().cancel();
+        if (calm) {
+            date.setText(label);
+            date.setAlpha(1f);
             return;
         }
-        final int h0 = box.getHeight();
-        final int[] h1 = {h0};
-        final boolean[] swapped = {false};
-        final DecelerateInterpolator ease = new DecelerateInterpolator(2f), fade = new DecelerateInterpolator(1.5f);
-        ValueAnimator a = ValueAnimator.ofFloat(0f, 300f);
-        a.setDuration(300);
-        a.setInterpolator(new LinearInterpolator());
-        a.addUpdateListener(x -> {
-            float ms = (float) x.getAnimatedValue();
-            if (ms < 100f) {
-                float out = 1f - ms / 100f;
-                for (int i = 0; i < box.getChildCount(); i++) box.getChildAt(i).setAlpha(out * out);
-                return;
-            }
-            if (!swapped[0]) {
-                swapped[0] = true;
-                fillDay(box, day);
-                View parent = (View) box.getParent();
-                box.measure(View.MeasureSpec.makeMeasureSpec(parent.getWidth() - parent.getPaddingLeft()
-                        - parent.getPaddingRight(), View.MeasureSpec.EXACTLY), View.MeasureSpec.UNSPECIFIED);
-                h1[0] = box.getMeasuredHeight();
-            }
-            float f = Math.min(1f, (ms - 100f) / 200f), w = fade.getInterpolation(f);
-            box.getLayoutParams().height = f >= 1f ? ViewGroup.LayoutParams.WRAP_CONTENT
-                    : h0 + Math.round((h1[0] - h0) * ease.getInterpolation(f));
-            for (int i = 0; i < box.getChildCount(); i++) {
-                View c = box.getChildAt(i);
-                c.setAlpha(w);
-                c.setTranslationY((1f - w) * -dp(4));
-            }
-            box.requestLayout();
-        });
-        box.setTag(a);
-        a.start();
+        date.animate().alpha(0f).setDuration(110).setStartDelay(0).setInterpolator(new AccelerateInterpolator())
+                .withEndAction(() -> {
+                    date.setText(label);
+                    date.animate().alpha(1f).setDuration(180).setInterpolator(new DecelerateInterpolator()).start();
+                }).start();
     }
 
     /** Finishes a details drawer's animation at once, if it has one running. */
