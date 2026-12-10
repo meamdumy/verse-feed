@@ -28,10 +28,16 @@ struct VerseFeedApp: App {
 
 struct RootView: View {
     @EnvironmentObject var app: AppState
+    @State private var warming = true // see NoteWarmup
 
     var body: some View {
         ZStack {
             BackgroundView(backdrop: app.backdrop, style: app.theme)
+
+            if warming {
+                NoteWarmup()
+                    .onAppear { DispatchQueue.main.asyncAfter(deadline: .now() + 1.5) { warming = false } }
+            }
 
             if let bible = app.bible {
                 ScreensView(app: app, bible: bible, current: app.screenID, beside: app.beside?.id)
@@ -512,5 +518,25 @@ struct Segmented: View {
         }
         .padding(4)
         .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(c.track))
+    }
+}
+
+/// The note card's parts, drawn once unseen while the app starts: the first text editor an app shows sets
+/// up the text system and loads the serif font, and the first frosted glass sets up its blur, which made
+/// the card late the first time its pencil was tapped. Nothing is focused, so no keyboard is involved.
+private struct NoteWarmup: View {
+    @State private var text = "Warm"
+
+    var body: some View {
+        ZStack {
+            RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.ultraThinMaterial)
+            TextEditor(text: $text)
+                .font(.system(size: 17, design: .serif))
+                .scrollContentBackground(.hidden)
+        }
+        .frame(width: 60, height: 40)
+        .opacity(0.001)
+        .allowsHitTesting(false)
+        .accessibilityHidden(true)
     }
 }
