@@ -109,7 +109,9 @@ struct RootView: View {
             }
         }
         .background(SwipeCatcher(app: app))
-        .modifier(RootKeyboard(on: app.uiTest && app.testArg("rootkb")))
+        // Only the note card uses the keyboard, and it stays where it is: nothing here makes room for it
+        // (which would lay everything out again on each frame of the keyboard sliding up).
+        .ignoresSafeArea(.keyboard)
         .preferredColorScheme(app.theme.isLight ? .light : .dark)
     }
 }
@@ -510,13 +512,5 @@ struct Segmented: View {
         }
         .padding(4)
         .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(c.track))
-    }
-}
-
-/// Timing test variant: the whole root ignores the keyboard.
-private struct RootKeyboard: ViewModifier {
-    let on: Bool
-    func body(content: Content) -> some View {
-        if on { content.ignoresSafeArea(.keyboard) } else { content }
     }
 }

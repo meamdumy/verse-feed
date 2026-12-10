@@ -118,6 +118,7 @@ final class AnimationTour: XCTestCase {
         let pencil = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Write a note' OR label BEGINSWITH 'Your note'")).allElementsBoundByIndex.first { $0.isHittable }
         if let pencil {
             pencil.tap(); step("note-open"); pause(1.8)
+            app.textViews.firstMatch.tap(); pause(0.8) // the keyboard comes when you tap to write
             app.typeText("Glass"); pause(0.5)
             tap("Done", "note-close"); pause(1.8)
         } else { XCTFail("no pencil") }

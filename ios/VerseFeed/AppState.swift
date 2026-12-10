@@ -131,7 +131,6 @@ final class AppState: ObservableObject {
     /// UI-test runs only (launched with `-uitest YES`): a hidden button flashes the screen magenta
     /// so the recorded video can be lined up with the test's steps. Never shown normally.
     let uiTest = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)["uitest"] != nil
-    func testArg(_ k: String) -> Bool { UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)[k] != nil }
 
     /// The timing test: frames are measured (see HitchMeter).
     lazy var hitchLog: Bool = {
@@ -164,9 +163,7 @@ final class AppState: ObservableObject {
             // Read the verse notes once the app is up, so the first info tap opens them at once.
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { _ = Notes.load(codes: b.codes) }
             DispatchQueue.main.async {
-                // While only the loading spinner shows: the keyboard's first-time setup, which would
-                // otherwise freeze the note card the first time it opens.
-                if !(self.hitchLog && self.testArg("nowarm")) { KeyboardWarmup.run(log: self.hitchLog) }
+                _ = self.hitchLog // timing test runs: the frame meter starts now
                 self.bible = b
                 self.topicOrder = self.topicTag.map { b.tags.lists[$0].map(Int.init) } ?? []
                 self.reminder.app = self

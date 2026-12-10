@@ -147,7 +147,6 @@ struct NoteOverlay: View {
     @State private var text: String
     @State private var shown = false
     @State private var had: Bool // whether there was a note when the card opened (Delete shows then)
-    @FocusState private var focused: Bool
 
     init(editing: NoteEditing, text: String) {
         self.editing = editing
@@ -178,7 +177,7 @@ struct NoteOverlay: View {
                         .popIn(shown, delay: 0.07)
                     ZStack(alignment: .topLeading) {
                         if text.isEmpty {
-                            Text("Write what this verse says to you…")
+                            Text("Tap to write what this verse says to you…")
                                 .font(.system(size: 17, design: .serif))
                                 .foregroundStyle(c.subtext)
                                 .padding(.horizontal, 14).padding(.vertical, 12)
@@ -188,7 +187,6 @@ struct NoteOverlay: View {
                             .font(.system(size: 17, design: .serif))
                             .foregroundStyle(c.text)
                             .scrollContentBackground(.hidden)
-                            .focused($focused)
                             .onChange(of: text) { _, t in app.noteDraft = t }
                             .padding(.horizontal, 9).padding(.vertical, 4)
                             .accessibilityLabel("Your note on " + editing.ref)
@@ -229,16 +227,10 @@ struct NoteOverlay: View {
         }
         .ignoresSafeArea(.keyboard)
         .onAppear {
+            // No keyboard until you tap where you write. Bringing one up stalls the app for a moment (the
+            // first time for most of a second), which made the card stutter as it grew; tapped, the card
+            // is already still. (The timing workflow measured it: see PerfTests.)
             withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.8)) { shown = true }
-            // The keyboard once the card has grown: bringing it up takes the app a moment (the first time
-            // most of all), which would stall the card halfway.
-            DispatchQueue.main.asyncAfter(deadline: .now() + (calm ? 0.05 : 0.3)) {
-                if app.hitchLog {
-                    if app.testArg("nofocus") { return } // timing test: the card without the keyboard
-                    HitchMeter.shared.mark("keyboard asked for")
-                }
-                focused = true
-            }
         }
         .onChange(of: app.noteLeaving) { _, leaving in
             if leaving { withAnimation(calm ? nil : .easeIn(duration: 0.2)) { shown = false } }

@@ -13,13 +13,12 @@ final class HitchMeter: NSObject {
 
     func start() {
         guard link == nil else { return }
-        let args = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        let variant = ["nowarm", "nofocus", "rootkb"].filter { args[$0] != nil }.joined(separator: "+")
-        // A keyboard showing at a moment nothing asked for one (the warm-up must never show it).
+        // When the keyboard comes up (it should only when you tap where you write), and its frames.
         NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
             self?.note("keyboard will show")
+            self?.mark("keyboard")
         }
-        write("== launch (" + (variant.isEmpty ? "as is" : variant) + ")\n")
+        write("== launch\n")
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         l.add(to: .main, forMode: .common)
         link = l

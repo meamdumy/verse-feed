@@ -22,9 +22,7 @@ final class PerfTests: XCTestCase {
         return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY))
     }
 
-    func testA_Warm() { run([]) }
-    func testB_WarmRootIgnoresKeyboard() { run(["-rootkb", "YES"]) }
-    func testC_NoWarm() { run(["-nowarm", "YES"]) }
+    func testNoteCard() { run([]) }
 
     private func run(_ extra: [String]) {
         let id = { (b: Int, c: Int, v: Int) in (b << 16) | (c << 8) | v }
@@ -44,6 +42,10 @@ final class PerfTests: XCTestCase {
             spot(pencil).tap()
             pause(2.2)
             XCTAssertTrue(app.buttons["Done"].firstMatch.exists, "the card is open")
+            XCTAssertFalse(app.keyboards.firstMatch.exists, "no keyboard until you tap to write")
+            spot(app.textViews.firstMatch).tap() // the keyboard comes up: timed as "keyboard"
+            pause(2.2)
+            XCTAssertTrue(app.keyboards.firstMatch.exists, "the keyboard came up")
             spot(app.buttons["Done"].firstMatch).tap()
             pause(2.2)
         }
