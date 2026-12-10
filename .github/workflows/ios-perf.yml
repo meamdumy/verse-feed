@@ -38,13 +38,15 @@ jobs:
           xcodebuild test -project VerseFeed.xcodeproj -scheme VerseFeed -resultBundlePath perf.xcresult \
             -only-testing:VerseFeedUITests/PerfTests \
             -destination "id=$DEVICE" -derivedDataPath simperf CODE_SIGNING_ALLOWED=NO 2>&1 \
-            | tee perf.log | grep -E "PERF|Test Case|error:|failed|\*\* TEST" || true
-          echo "----"
-          grep "PERF" perf.log | sort -u
+            | tee perf.log | grep -E "Test Case|error:|failed|\*\* TEST" || true
+          echo "---- frame times (Documents/hitch.txt)"
+          cat "$(xcrun simctl get_app_container "$DEVICE" com.versefeed.ios data)/Documents/hitch.txt" | tee hitch.txt || true
           grep -q "TEST SUCCEEDED" perf.log
 
       - uses: actions/upload-artifact@v4
         if: always()
         with:
           name: VerseFeed-timing
-          path: ios/perf.log
+          path: |
+            ios/perf.log
+            ios/hitch.txt

@@ -1,8 +1,8 @@
 import XCTest
 
-/// Times opening and closing the note card (and, to compare, Your notes and Saved verses): how long
-/// each frame took while it happened, from the app's frame meter. Nothing is asked of the app while a
-/// step is being timed, so the test itself doesn't slow the frames down. Prints lines starting "PERF".
+/// Opens and closes the note card three times, then Your notes, Saved verses and Settings, waiting
+/// between steps without asking anything of the app. The app (launched with -hitchlog) times the frames
+/// of each and writes them to Documents/hitch.txt, which the iOS timing workflow prints.
 final class PerfTests: XCTestCase {
 
     private var app: XCUIApplication!
@@ -22,23 +22,6 @@ final class PerfTests: XCTestCase {
         return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY))
     }
 
-    /// Resets the meter, does what's timed, waits, and reports.
-    private func time(_ name: String, wait: Double = 1.6, _ step: () -> Void) {
-        let reset = app.buttons["HitchReset"].firstMatch, read = app.buttons["HitchRead"].firstMatch
-        reset.tap()
-        pause(0.3)
-        step()
-        pause(wait)
-        read.tap()
-        pause(0.3)
-        let r = app.staticTexts["HitchReport"].firstMatch.label
-        print("PERF \(name): \(r)")
-        let a = XCTAttachment(string: r)
-        a.name = name
-        a.lifetime = .keepAlways
-        add(a)
-    }
-
     func testNoteCard() {
         let id = { (b: Int, c: Int, v: Int) in (b << 16) | (c << 8) | v }
         let notes = "{\"\(id(42, 3, 16))\":{\"t\":\"God so loved the world\",\"at\":1796670370907},"
@@ -49,29 +32,29 @@ final class PerfTests: XCTestCase {
         app.launch()
         pause(4)
         app.buttons["Read"].firstMatch.tap()
-        pause(2)
+        pause(2.5)
 
-        for round in 1...3 {
+        for _ in 1...3 {
             let pencil = app.buttons.matching(NSPredicate(format: "label == 'Write a note'")).allElementsBoundByIndex.first { $0.isHittable }
             guard let pencil else { XCTFail("no pencil"); return }
-            let at = spot(pencil)
-            time("note card open \(round)") { at.tap() }
+            spot(pencil).tap()
+            pause(2.2)
             XCTAssertTrue(app.textViews.firstMatch.exists, "the card is open")
-            let done = spot(app.buttons["Done"].firstMatch)
-            time("note card close \(round)") { done.tap() }
+            spot(app.buttons["Done"].firstMatch).tap()
+            pause(2.2)
         }
 
         app.buttons["Home"].firstMatch.tap()
-        pause(2)
-        let mine = spot(button("Your notes"))
-        time("your notes page open") { mine.tap() }
+        pause(2.5)
+        spot(button("Your notes")).tap()
+        pause(2.2)
         app.buttons["Home"].firstMatch.tap()
-        pause(2)
-        let saved = spot(button("Saved verses"))
-        time("saved verses page open") { saved.tap() }
+        pause(2.5)
+        spot(button("Saved verses")).tap()
+        pause(2.2)
         app.buttons["Home"].firstMatch.tap()
-        pause(2)
-        let gear = spot(app.buttons["Settings"].firstMatch)
-        time("settings open") { gear.tap() }
+        pause(2.5)
+        spot(app.buttons["Settings"].firstMatch).tap()
+        pause(2.2)
     }
 }

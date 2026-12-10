@@ -28,7 +28,6 @@ struct VerseFeedApp: App {
 
 struct RootView: View {
     @EnvironmentObject var app: AppState
-    @State private var hitchReport = "" // test runs only (see HitchMeter)
 
     var body: some View {
         ZStack {
@@ -90,17 +89,6 @@ struct RootView: View {
             }
 
             if app.uiTest { // test runs only: lines the recorded video up with the test's steps
-                if app.hitchLog { // and, for the timing test, the frame meter's controls
-                    VStack(spacing: 0) {
-                        Button("HitchReset") { HitchMeter.shared.reset() }.frame(width: 44, height: 44)
-                        Button("HitchRead") { hitchReport = HitchMeter.shared.report() }.frame(width: 44, height: 44)
-                        Text(hitchReport).font(.system(size: 6)).accessibilityIdentifier("HitchReport")
-                    }
-                    .opacity(0.02)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottomLeading)
-                    .padding(.bottom, 180)
-                    .zIndex(3)
-                }
                 Button("SyncFlash") { app.flashForSync() }
                     .frame(width: 44, height: 44)
                     .opacity(0.02)

@@ -218,6 +218,7 @@ final class AppState: ObservableObject {
     /// Changes screen with a push: the new screen slides fully in from `edge` while the old one
     /// slides fully out the other side, so the see-through screens never overlap.
     func go(_ s: Screen, from edge: Edge) {
+        if hitchLog { HitchMeter.shared.mark("go to \(s)") }
         finishSwipe()
         pushEdge = edge
         counterStays = screen.isFeed && s.isFeed
@@ -294,12 +295,14 @@ final class AppState: ObservableObject {
         noteDraft = myNotes.text(id)
         noteLeaving = false
         noteEditing = NoteEditing(id: id, ref: ref, from: from) // the card animates itself in
+        if hitchLog { HitchMeter.shared.mark("note card open") }
     }
 
     /// Saves the note (an empty one is deleted) and shrinks its card back into the pencil.
     func closeNote(_ text: String) {
         guard let e = noteEditing, !noteLeaving else { return }
         let changed = myNotes.set(e.id, text), has = myNotes.has(e.id)
+        if hitchLog { HitchMeter.shared.mark("note card close") }
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         // The card stays on screen while it shrinks back into its pencil (a view's own removal
         // transition is all SwiftUI animates, so the card animates itself out first).
@@ -453,6 +456,7 @@ final class AppState: ObservableObject {
     // MARK: settings
 
     func openSettings() {
+        if hitchLog { HitchMeter.shared.mark("settings open") }
         settingsShown = true // the card animates itself in
         withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { settingsOpen = true }
     }
