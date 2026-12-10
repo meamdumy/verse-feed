@@ -271,6 +271,18 @@ struct NotesScreen: View {
     @State private var exporting = false
     @State private var importing = false
     @State private var file = NotesFile(data: Data())
+    @State private var live = false // the real search field is in (see search)
+    @FocusState private var searching: Bool
+
+    /// The notes are listed from the first frame, so the page isn't laid out twice as it slides in.
+    init(app: AppState, bible: Bible) {
+        self.bible = bible
+        let list = app.matchingNotes
+        _notes = State(initialValue: list)
+        _all = State(initialValue: app.myNotes.count)
+        _query = State(initialValue: app.notesQuery)
+        app.notedOrder = list.compactMap { Likes.index(bible, $0.id) }
+    }
 
     var body: some View {
         let c = app.ui
@@ -292,16 +304,10 @@ struct NotesScreen: View {
                 .popIn(shown, delay: 0.07)
                 .id(-1)
                 if all > 0 {
-                    TextField("Search your notes", text: $query)
-                        .font(.system(size: 16))
-                        .foregroundStyle(c.text)
-                        .textInputAutocapitalization(.never)
-                        .autocorrectionDisabled()
-                        .submitLabel(.search)
+                    search(c)
                         .padding(.horizontal, 16).frame(height: 48)
                         .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(c.surface))
                         .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(c.stroke, lineWidth: 1))
-                        .accessibilityLabel("Search your notes")
                         .popIn(shown, delay: 0.09)
                         .onChange(of: query) { _, q in
                             app.notesQuery = q
@@ -337,8 +343,11 @@ struct NotesScreen: View {
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.immediately)
         .onAppear {
-            query = app.notesQuery
-            reload()
+            // Listed in init; again only if something changed since (a note written on its verse).
+            let now = app.matchingNotes
+            if now.map(\.id) != notes.map(\.id) || now.map(\.at) != notes.map(\.at) { reload() }
+            // The real search field once the page has slid in (or straight away, when tapped).
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { live = true }
             if let at = app.notesTop { // back from a verse: the same spot, already in place
                 app.notesTop = nil
                 shown = true
@@ -355,6 +364,36 @@ struct NotesScreen: View {
         }
         .fileImporter(isPresented: $importing, allowedContentTypes: [.json, .plainText, .data]) { r in
             if case .success(let url) = r { load(url) }
+        }
+    }
+
+    /// The search field. The first text field an app shows loads the keyboard's machinery, which can stall
+    /// a frame or two; so while the page slides in, a look-alike stands in for it.
+    @ViewBuilder
+    private func search(_ c: UIColors) -> some View {
+        if live {
+            TextField("Search your notes", text: $query)
+                .font(.system(size: 16))
+                .foregroundStyle(c.text)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .submitLabel(.search)
+                .focused($searching)
+                .accessibilityLabel("Search your notes")
+        } else {
+            Button {
+                live = true
+                DispatchQueue.main.async { searching = true }
+            } label: {
+                Text(query.isEmpty ? "Search your notes" : query)
+                    .font(.system(size: 16))
+                    .foregroundStyle(query.isEmpty ? Color(uiColor: .placeholderText) : c.text)
+                    .lineLimit(1)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                    .contentShape(Rectangle())
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("Search your notes")
         }
     }
 

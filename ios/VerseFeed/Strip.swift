@@ -75,7 +75,7 @@ private struct ScreenContent: View {
         case .testament(let t):
             TestamentScreen(tracker: app.tracker, bible: bible, which: t)
         case .notes:
-            NotesScreen(bible: bible)
+            NotesScreen(app: app, bible: bible)
         case .topics:
             TopicsScreen(bible: bible)
         }
