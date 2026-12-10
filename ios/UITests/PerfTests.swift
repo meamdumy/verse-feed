@@ -22,9 +22,9 @@ final class PerfTests: XCTestCase {
         return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY))
     }
 
-    func testA_AsIs() { run([]) }
-    func testB_NoKeyboard() { run(["-nofocus", "YES"]) }
-    func testC_Prewarm() { run(["-prewarm", "YES"]) }
+    func testA_Warm() { run([]) }
+    func testB_WarmRootIgnoresKeyboard() { run(["-rootkb", "YES"]) }
+    func testC_NoWarm() { run(["-nowarm", "YES"]) }
 
     private func run(_ extra: [String]) {
         let id = { (b: Int, c: Int, v: Int) in (b << 16) | (c << 8) | v }

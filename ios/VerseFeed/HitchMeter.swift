@@ -14,7 +14,11 @@ final class HitchMeter: NSObject {
     func start() {
         guard link == nil else { return }
         let args = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
-        let variant = ["prewarm", "nofocus"].filter { args[$0] != nil }.joined(separator: "+")
+        let variant = ["nowarm", "nofocus", "rootkb"].filter { args[$0] != nil }.joined(separator: "+")
+        // A keyboard showing at a moment nothing asked for one (the warm-up must never show it).
+        NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillShowNotification, object: nil, queue: .main) { [weak self] _ in
+            self?.note("keyboard will show")
+        }
         write("== launch (" + (variant.isEmpty ? "as is" : variant) + ")\n")
         let l = CADisplayLink(target: self, selector: #selector(tick(_:)))
         l.add(to: .main, forMode: .common)
@@ -42,6 +46,13 @@ final class HitchMeter: NSObject {
             self.write(name + head + worst + tail + when + "\n")
         }
     }
+
+    /// A line of its own, with the time since launch.
+    func note(_ s: String) {
+        write(String(format: "%.2fs ", CACurrentMediaTime() - HitchMeter.launched) + s + "\n")
+    }
+
+    private static let launched = CACurrentMediaTime()
 
     private func write(_ line: String) {
         print("HITCH " + line, terminator: "")

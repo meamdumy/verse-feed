@@ -109,6 +109,7 @@ struct RootView: View {
             }
         }
         .background(SwipeCatcher(app: app))
+        .modifier(RootKeyboard(on: app.uiTest && app.testArg("rootkb")))
         .preferredColorScheme(app.theme.isLight ? .light : .dark)
     }
 }
@@ -509,5 +510,13 @@ struct Segmented: View {
         }
         .padding(4)
         .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(c.track))
+    }
+}
+
+/// Timing test variant: the whole root ignores the keyboard.
+private struct RootKeyboard: ViewModifier {
+    let on: Bool
+    func body(content: Content) -> some View {
+        if on { content.ignoresSafeArea(.keyboard) } else { content }
     }
 }

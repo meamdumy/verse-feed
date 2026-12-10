@@ -164,6 +164,9 @@ final class AppState: ObservableObject {
             // Read the verse notes once the app is up, so the first info tap opens them at once.
             DispatchQueue.global(qos: .utility).asyncAfter(deadline: .now() + 1) { _ = Notes.load(codes: b.codes) }
             DispatchQueue.main.async {
+                // While only the loading spinner shows: the keyboard's first-time setup, which would
+                // otherwise freeze the note card the first time it opens.
+                if !(self.hitchLog && self.testArg("nowarm")) { KeyboardWarmup.run(log: self.hitchLog) }
                 self.bible = b
                 self.topicOrder = self.topicTag.map { b.tags.lists[$0].map(Int.init) } ?? []
                 self.reminder.app = self
@@ -171,9 +174,6 @@ final class AppState: ObservableObject {
                 self.translationStatus = b.translation.title
                 self.backdrop.animate(to: Palettes.forVerse(self.dailyIndex))
                 self.applyLaunchScreen()
-                if self.hitchLog, self.testArg("prewarm") { // timing test: does loading the keyboard early help?
-                    DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { KeyboardWarmup.run() }
-                }
                 if self.reminder.takePending() { self.openDaily() } // opened by a tap on the daily notification
                 else { DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { self.maybeTour() } } // the first time only
                 #if DEBUG
