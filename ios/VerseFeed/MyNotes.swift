@@ -183,13 +183,21 @@ struct NoteOverlay: View {
                                 .padding(.horizontal, 14).padding(.vertical, 12)
                                 .allowsHitTesting(false)
                         }
-                        TextEditor(text: $text)
-                            .font(.system(size: 17, design: .serif))
-                            .foregroundStyle(c.text)
-                            .scrollContentBackground(.hidden)
-                            .onChange(of: text) { _, t in app.noteDraft = t }
-                            .padding(.horizontal, 9).padding(.vertical, 4)
-                            .accessibilityLabel("Your note on " + editing.ref)
+                        Group {
+                            if NoteVariant.uikit {
+                                NoteTextView(text: $text, color: UIColor(c.text), label: "Your note on " + editing.ref)
+                                    .padding(.horizontal, 9).padding(.vertical, 4)
+                            } else {
+                                TextEditor(text: $text)
+                                    .font(.system(size: 17, design: .serif))
+                                    .foregroundStyle(c.text)
+                                    .scrollContentBackground(.hidden)
+                                    .autocorrectionDisabled(NoteVariant.noAutocorrect)
+                                    .padding(.horizontal, 9).padding(.vertical, 4)
+                                    .accessibilityLabel("Your note on " + editing.ref)
+                            }
+                        }
+                        .onChange(of: text) { _, t in app.noteDraft = t }
                     }
                     .frame(minHeight: 96, maxHeight: min(300, g.size.height * 0.36))
                     .fixedSize(horizontal: false, vertical: true)
@@ -255,5 +263,50 @@ struct NoteOverlay: View {
                 .background(Capsule().fill(fill))
         }
         .buttonStyle(BounceStyle())
+    }
+}
+
+/// Timing test variants of the note's text box (launch arguments; the app itself uses the default).
+enum NoteVariant {
+    private static let args = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+    static let uikit = args["uitest"] != nil && args["uikitnote"] != nil
+    static let noAutocorrect = args["uitest"] != nil && args["noautocorrect"] != nil
+}
+
+/// The note's text box as UIKit's own text view, without SwiftUI's TextEditor around it.
+struct NoteTextView: UIViewRepresentable {
+    @Binding var text: String
+    let color: UIColor
+    let label: String
+
+    func makeUIView(context: Context) -> UITextView {
+        let v = UITextView()
+        let base = UIFont.systemFont(ofSize: 17).fontDescriptor
+        v.font = UIFont(descriptor: base.withDesign(.serif) ?? base, size: 17)
+        v.backgroundColor = .clear
+        v.textContainerInset = UIEdgeInsets(top: 8, left: 0, bottom: 8, right: 0)
+        v.text = text
+        v.textColor = color
+        v.accessibilityLabel = label
+        v.delegate = context.coordinator
+        return v
+    }
+
+    func updateUIView(_ v: UITextView, context: Context) {
+        if v.text != text { v.text = text }
+        v.textColor = color
+    }
+
+    func sizeThatFits(_ proposal: ProposedViewSize, uiView v: UITextView, context: Context) -> CGSize? {
+        let w = proposal.width ?? 300
+        return CGSize(width: w, height: v.sizeThatFits(CGSize(width: w, height: .greatestFiniteMagnitude)).height)
+    }
+
+    func makeCoordinator() -> Coordinator { Coordinator(self) }
+
+    final class Coordinator: NSObject, UITextViewDelegate {
+        var view: NoteTextView
+        init(_ v: NoteTextView) { view = v }
+        func textViewDidChange(_ v: UITextView) { view.text = v.text }
     }
 }

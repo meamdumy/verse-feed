@@ -22,7 +22,9 @@ final class PerfTests: XCTestCase {
         return app.windows.firstMatch.coordinate(withNormalizedOffset: .zero).withOffset(CGVector(dx: f.midX, dy: f.midY))
     }
 
-    func testNoteCard() { run([]) }
+    func testA_TextEditor() { run([]) }
+    func testB_NoAutocorrect() { run(["-noautocorrect", "YES"]) }
+    func testC_UIKitTextView() { run(["-uikitnote", "YES"]) }
 
     private func run(_ extra: [String]) {
         let id = { (b: Int, c: Int, v: Int) in (b << 16) | (c << 8) | v }

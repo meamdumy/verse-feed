@@ -25,7 +25,8 @@ final class HitchMeter: NSObject, UIGestureRecognizerDelegate {
             guard let self else { return }
             self.note(String(format: "keyboard fully up %.0f ms after the touch", (CACurrentMediaTime() - self.touchUp) * 1000))
         }
-        write("== launch\n")
+        let a = UserDefaults.standard.volatileDomain(forName: UserDefaults.argumentDomain)
+        write("== launch " + ["noautocorrect", "uikitnote"].filter { a[$0] != nil }.joined(separator: " ") + "\n")
         if let w = UIApplication.shared.connectedScenes.compactMap({ ($0 as? UIWindowScene)?.keyWindow }).first {
             let spy = TouchSpy { [weak self] t in self?.touchUp = t }
             spy.delegate = self
