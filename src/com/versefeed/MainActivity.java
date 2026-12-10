@@ -3030,7 +3030,16 @@ public final class MainActivity extends Activity {
         sheet.setClipToOutline(true);
         sheet.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
                 ViewGroup.LayoutParams.WRAP_CONTENT));
+        if (keepSettingsTop >= 0) {
+            lp.topMargin = keepSettingsTop;
+            keepSettingsTop = -1;
+        }
         panel.addView(sheet, lp);
+        if (keepSettingsScroll > 0) {
+            final int y = keepSettingsScroll;
+            sheet.post(() -> sheet.scrollTo(0, y));
+            keepSettingsScroll = 0;
+        }
 
         // Below the theme-switch cover if one is still blurring away, otherwise on top of everything.
         int at = coverView != null && coverView.getParent() == decor
@@ -3060,6 +3069,7 @@ public final class MainActivity extends Activity {
     }
 
     private TextView reminderStatus;
+    private int keepSettingsTop = -1, keepSettingsScroll; // the card's place across a theme switch
 
     /** Takes the settings card away at once (to put it back as it is now). */
     private void closeSettingsNow() {
@@ -4898,6 +4908,11 @@ public final class MainActivity extends Activity {
         navBar.setBehind(background, root);
         requestFastestDisplay();
         boolean settingsOpen = settingsPanel != null;
+        if (settingsOpen && settingsPanel.getChildCount() > 1) { // reopened exactly where it is, scrolled as it is
+            View sheet = settingsPanel.getChildAt(1);
+            keepSettingsTop = ((FrameLayout.LayoutParams) sheet.getLayoutParams()).topMargin;
+            keepSettingsScroll = sheet.getScrollY();
+        }
         if (settingsOpen) { // rebuild the card in the new colours, already open
             ViewGroup parent = (ViewGroup) settingsPanel.getParent();
             if (parent != null) parent.removeView(settingsPanel);
