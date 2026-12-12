@@ -29,6 +29,21 @@ final class SwipeTests: XCTestCase {
         app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: x, dy: y))
     }
 
+    /// Scrolls Home until e is clear of the bottom bar: a long verse of the day pushes the rows below it.
+    private func reveal(_ e: XCUIElement) {
+        let h = app.windows.firstMatch.frame.height
+        for _ in 0..<5 where e.exists && e.frame.maxY > h - 130 {
+            point(0.5, 0.62).press(forDuration: 0.05, thenDragTo: point(0.5, 0.42), withVelocity: 400, thenHoldForDuration: 0.3)
+            pause(0.6)
+        }
+    }
+
+    private func homeTap(_ label: String) {
+        let e = button(label)
+        reveal(e)
+        e.tap()
+    }
+
     /// A drag that stops before the finger lifts (so nothing is flicked), or a quick flick.
     private func drag(_ x0: CGFloat, _ x1: CGFloat, y: CGFloat = 0.45, y1: CGFloat? = nil, hold: Double = 0.4) {
         point(x0, y).press(forDuration: 0.02, thenDragTo: point(x1, y1 ?? y), withVelocity: 500, thenHoldForDuration: hold)
@@ -90,7 +105,9 @@ final class SwipeTests: XCTestCase {
     func test2ButtonsAndLists() {
         launch()
         // A swipe that starts on a row changes tab and doesn't open the row.
-        let row = button("Saved verses"), y = row.frame.midY / app.windows.firstMatch.frame.height
+        let row = button("Saved verses")
+        reveal(row)
+        let y = row.frame.midY / app.windows.firstMatch.frame.height
         flick(1, y: y); XCTAssertEqual(place, "Read: feed", "a swipe starting on a row"); flick(-1)
         row.tap(); pause(1.5); XCTAssertEqual(place, "Home: Saved verses", "a tap opens it"); app.buttons["Home"].firstMatch.tap(); pause(1.5)
         app.buttons["Go to"].firstMatch.tap(); pause(1.5)
@@ -119,12 +136,12 @@ final class SwipeTests: XCTestCase {
         XCTAssertEqual(place, "Home: Saved verses"); shot("saved")
         drag(0.01, 0.2); XCTAssertEqual(place, "Home: Saved verses", "a short edge drag goes back"); shot("saved-short")
         drag(0.01, 0.6); XCTAssertEqual(place, "Home", "from the left edge: home"); shot("saved-edge")
-        button("Saved verses").tap(); pause(1.5); XCTAssertEqual(place, "Home: Saved verses")
+        homeTap("Saved verses"); pause(1.5); XCTAssertEqual(place, "Home: Saved verses")
         point(0.005, 0.5).press(forDuration: 0.02, thenDragTo: point(0.5, 0.5), withVelocity: 1400, thenHoldForDuration: 0); pause(1)
         XCTAssertEqual(place, "Home", "a quick flick from the very edge")
-        button("Saved verses").tap(); pause(1.5)
+        homeTap("Saved verses"); pause(1.5)
         flick(-1); XCTAssertEqual(place, "Home", "from the middle too")
-        button("Saved verses").tap(); pause(1.5)
+        homeTap("Saved verses"); pause(1.5)
         button("Genesis 1:9").tap(); pause(2); XCTAssertEqual(place, "Home: feed"); XCTAssertEqual(verseRef, "GENESIS 1:9")
         drag(0.01, 0.2); XCTAssertEqual(verseRef, "GENESIS 1:9", "a short drag stays"); shot("saved-feed-short")
         app.windows.firstMatch.swipeUp(velocity: .fast); pause(1); XCTAssertNotEqual(verseRef, "GENESIS 1:9", "and it still swipes"); XCTAssertNotEqual(verseRef, "?")
@@ -134,7 +151,7 @@ final class SwipeTests: XCTestCase {
         drag(0.01, 0.6); XCTAssertEqual(place, "Home", "and then home")
         flick(1); XCTAssertEqual(place, "Read: feed")
         // Saved is part of Home: a swipe left goes on to Read.
-        app.buttons["Home"].firstMatch.tap(); pause(1.5); button("Saved verses").tap(); pause(1.5)
+        app.buttons["Home"].firstMatch.tap(); pause(1.5); homeTap("Saved verses"); pause(1.5)
         flick(1); XCTAssertEqual(place, "Read: feed", "left from Saved"); flick(-1); XCTAssertEqual(place, "Home")
     }
 

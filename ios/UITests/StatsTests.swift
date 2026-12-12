@@ -29,6 +29,21 @@ final class StatsTests: XCTestCase {
 
     private func pause(_ s: Double) { Thread.sleep(forTimeInterval: s) }
 
+    /// Scrolls Home until e is clear of the bottom bar: a long verse of the day pushes the rows below it.
+    private func reveal(_ e: XCUIElement) {
+        let h = app.windows.firstMatch.frame.height
+        for _ in 0..<5 where e.exists && e.frame.maxY > h - 130 {
+            point(0.5, 0.62).press(forDuration: 0.05, thenDragTo: point(0.5, 0.42), withVelocity: 400, thenHoldForDuration: 0.3)
+            pause(0.6)
+        }
+    }
+
+    private func homeTap(_ label: String) {
+        let e = button(label)
+        reveal(e)
+        e.tap()
+    }
+
     private func shot(_ name: String) {
         let a = XCTAttachment(screenshot: XCUIScreen.main.screenshot())
         a.name = name
@@ -262,6 +277,7 @@ final class StatsTests: XCTestCase {
             + "\"\(id(18, 23, 1))\":{\"t\":\"The Lord is my shepherd: peace\",\"at\":1796000000000}}"
         launch(days: [1], extra: ["-my_notes_b64", Data(notes.utf8).base64EncodedString(), "-likes", "\(id(18, 23, 2))=1796000000000"])
         let saved = button("Saved verses"), mine = button("Your notes")
+        reveal(mine)
         XCTAssertTrue(saved.exists && mine.exists)
         XCTAssertEqual(saved.frame.midY, mine.frame.midY, accuracy: 1, "side by side")
         XCTAssertGreaterThan(mine.frame.minX, saved.frame.maxX, "notes right of saved")
@@ -284,7 +300,7 @@ final class StatsTests: XCTestCase {
         XCTAssertTrue(text("Your notes").exists, "back to the list")
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
 
-        button("Topics").tap(); pause(1.5)
+        homeTap("Topics"); pause(1.5)
         XCTAssertTrue(text("Your top 10").exists)
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'of yours'")).firstMatch
         XCTAssertTrue(first.exists, "a topic of yours")
