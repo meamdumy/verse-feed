@@ -109,7 +109,7 @@ final class SwipeTests: XCTestCase {
         reveal(row)
         let y = row.frame.midY / app.windows.firstMatch.frame.height
         flick(1, y: y); XCTAssertEqual(place, "Read: feed", "a swipe starting on a row"); flick(-1)
-        row.tap(); pause(1.5); XCTAssertEqual(place, "Home: Saved verses", "a tap opens it"); app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        reveal(row); row.tap(); pause(1.5); XCTAssertEqual(place, "Home: Saved verses", "a tap opens it"); app.buttons["Home"].firstMatch.tap(); pause(1.5)
         app.buttons["Go to"].firstMatch.tap(); pause(1.5)
         point(0.5, 0.7).press(forDuration: 0.02, thenDragTo: point(0.5, 0.55), withVelocity: 300, thenHoldForDuration: 0.4); pause(1.5)
         let job = app.buttons["Job"].firstMatch, at = job.frame.minY
