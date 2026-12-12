@@ -409,7 +409,7 @@ public final class MainActivity extends Activity {
             runOnUiThread(() -> {
                 if (isFinishing() || isDestroyed()) return;
                 bible = b;
-                topicOrder = topicTag() >= 0 ? b.tags.versesWith(topicTag()) : null;
+                topicOrder = topicTag() >= 0 ? topicVerses(b, topicTag()) : null;
                 restore(pendingState);
                 pendingState = null;
                 writeReminders();
@@ -3882,13 +3882,52 @@ public final class MainActivity extends Activity {
         }
     }
 
-    /** A topic's verses as a feed, in Bible order; it keeps your place while it's the last one you opened. */
+    /**
+     * A topic's verses as a feed, in a random order (like Shuffle, without the learning). The last topic you
+     * opened keeps its order and your place; another topic gets an order of its own.
+     */
     private void openTopic(int t) {
-        boolean same = t == topicTag();
-        topicOrder = bible.tags.versesWith(t);
-        if (!same) prefs.edit().putInt("topic_tag", t).putInt("topic_pos", 0).putInt("topic_part", 0).apply();
+        boolean same = t == topicTag() && prefs.getInt("topic_seed", 0) != 0;
+        if (!same) {
+            prefs.edit().putInt("topic_tag", t).putInt("topic_pos", 0).putInt("topic_part", 0)
+                    .putInt("topic_seed", newSeed()).apply();
+        }
+        topicOrder = topicVerses(bible, t);
         navDir = 1;
         showFeed(MODE_TOPIC, same ? -1 : 0);
+    }
+
+    /** A seed for a topic's order: any 32-bit number but 0 (which means none yet). */
+    private static int newSeed() {
+        int s = new java.util.Random().nextInt();
+        return s == 0 ? 1 : s;
+    }
+
+    /** Topic t's verses, shuffled by its seed (the same order every time for the same seed, on every platform). */
+    private int[] topicVerses(Bible b, int t) {
+        int seed = prefs.getInt("topic_seed", 0);
+        if (seed == 0) { // a topic opened before topics were shuffled
+            seed = newSeed();
+            prefs.edit().putInt("topic_seed", seed).apply();
+        }
+        return seededShuffle(b.tags.versesWith(t), seed);
+    }
+
+    /** A copy of list in an order set by seed (Fisher-Yates, with the small generator mulberry32, as on the web). */
+    static int[] seededShuffle(int[] list, int seed) {
+        int[] out = list.clone();
+        int a = seed;
+        for (int i = out.length - 1; i > 0; i--) {
+            a += 0x6D2B79F5;
+            int t = (a ^ (a >>> 15)) * (1 | a);
+            t = (t + (t ^ (t >>> 7)) * (61 | t)) ^ t;
+            long r = (t ^ (t >>> 14)) & 0xFFFFFFFFL; // 0 to 2^32 - 1
+            int j = (int) ((r * (i + 1)) >>> 32);
+            int x = out[i];
+            out[i] = out[j];
+            out[j] = x;
+        }
+        return out;
     }
 
     // ------------------------------------------------------------------ your notes

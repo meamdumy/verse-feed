@@ -165,7 +165,7 @@ final class AppState: ObservableObject {
             DispatchQueue.main.async {
                 _ = self.hitchLog // timing test runs: the frame meter starts now
                 self.bible = b
-                self.topicOrder = self.topicTag.map { b.tags.lists[$0].map(Int.init) } ?? []
+                self.topicOrder = self.topicTag.map { self.topicVerses(b, $0) } ?? []
                 self.reminder.app = self
                 self.reminder.schedule(b)
                 self.translationStatus = b.translation.title
@@ -338,17 +338,53 @@ final class AppState: ObservableObject {
     /// The verses a feed over a list runs through.
     func order(_ m: FeedMode) -> [Int] { m == .topic ? topicOrder : m == .noted ? notedOrder : savedOrder }
 
-    /// A topic's verses as a feed, in Bible order; it keeps your place while it's the last one you opened.
+    /// A topic's verses as a feed, in a random order (like Shuffle, without the learning). The last topic
+    /// you opened keeps its order and your place; another topic gets an order of its own.
     func openTopic(_ t: Int) {
         guard let bible else { return }
-        let same = t == topicTag
-        topicOrder = bible.tags.lists[t].map(Int.init)
+        let same = t == topicTag && defaults.integer(forKey: "topic_seed") != 0
         if !same {
             defaults.set(t, forKey: "topic_tag")
             defaults.set(0, forKey: "topic_pos")
             defaults.set(0, forKey: "topic_part")
+            defaults.set(Int(AppState.newSeed()), forKey: "topic_seed")
         }
+        topicOrder = topicVerses(bible, t)
         go(.feed(.topic, same ? -1 : 0), from: .trailing)
+    }
+
+    /// A seed for a topic's order: any 32-bit number but 0 (which means none yet).
+    static func newSeed() -> Int32 {
+        let s = Int32.random(in: .min ... .max)
+        return s == 0 ? 1 : s
+    }
+
+    /// Topic t's verses, shuffled by its seed (the same order every time for the same seed, on every platform).
+    func topicVerses(_ b: Bible, _ t: Int) -> [Int] {
+        var seed = Int32(truncatingIfNeeded: defaults.integer(forKey: "topic_seed"))
+        if seed == 0 { // a topic opened before topics were shuffled
+            seed = AppState.newSeed()
+            defaults.set(Int(seed), forKey: "topic_seed")
+        }
+        return AppState.seededShuffle(b.tags.lists[t].map(Int.init), seed: seed)
+    }
+
+    /// A copy of list in an order set by seed (Fisher-Yates, with the small generator mulberry32, as on
+    /// Android and the web).
+    static func seededShuffle(_ list: [Int], seed: Int32) -> [Int] {
+        var out = list
+        var a = UInt32(bitPattern: seed)
+        var i = out.count - 1
+        while i > 0 {
+            a = a &+ 0x6D2B79F5
+            var t = (a ^ (a >> 15)) &* (1 | a)
+            t = (t &+ ((t ^ (t >> 7)) &* (61 | t))) ^ t
+            let r = UInt64(t ^ (t >> 14)) // 0 to 2^32 - 1
+            let j = Int((r * UInt64(i + 1)) >> 32)
+            out.swapAt(i, j)
+            i -= 1
+        }
+        return out
     }
 
     var topicTag: Int? {
@@ -604,7 +640,7 @@ final class AppState: ObservableObject {
                 self.defaults.set(0, forKey: "shuffle_part")
                 self.shuffle = nil
                 self.savedOrder = self.savedIndexes(nb)
-                self.topicOrder = self.topicTag.map { nb.tags.lists[$0].map(Int.init) } ?? []
+                self.topicOrder = self.topicTag.map { self.topicVerses(nb, $0) } ?? []
                 self.notedOrder = self.matchingNotes.compactMap { Likes.index(nb, $0.id) }
                 self.reminder.schedule(nb)
                 let cover = self.coverScreen()

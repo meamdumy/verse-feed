@@ -2946,14 +2946,44 @@ function showTopics() {
   });
 }
 
-/** A topic's verses as a feed, in Bible order; it keeps your place while it's the last one you opened. */
+/**
+ * A topic's verses as a feed, in a random order (like Shuffle, without the learning). The last topic you
+ * opened keeps its order and your place; another topic gets an order of its own.
+ */
 function openTopic(t) {
-  const same = t === prefs.get('topic_tag', -1);
+  const same = t === prefs.get('topic_tag', -1) && prefs.get('topic_seed', 0) !== 0;
+  if (!same) prefs.put({ topic_tag: t, topic_pos: 0, topic_part: 0, topic_seed: newSeed() });
   topicTag = t;
-  topicOrder = bible.tags.lists[t];
-  if (!same) prefs.put({ topic_tag: t, topic_pos: 0, topic_part: 0 });
+  topicOrder = topicVerses(t);
   navDir = 1;
   showFeed(TOPIC, same ? -1 : 0);
+}
+
+/** A seed for a topic's order: any 32-bit number but 0 (which means none yet). */
+const newSeed = () => (Math.random() * 4294967295 | 0) || 1;
+
+/** Topic t's verses, shuffled by its seed (the same order every time for the same seed, on every platform). */
+function topicVerses(t) {
+  let seed = prefs.get('topic_seed', 0);
+  if (!seed) prefs.put({ topic_seed: seed = newSeed() }); // a topic opened before topics were shuffled
+  return seededShuffle(bible.tags.lists[t], seed);
+}
+
+/** A copy of list in an order set by seed (Fisher-Yates, with the small generator mulberry32). */
+function seededShuffle(list, seed) {
+  const out = Array.from(list);
+  let a = seed | 0;
+  const next = () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    const x = out[i]; out[i] = out[j]; out[j] = x;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- your notes
@@ -2968,7 +2998,11 @@ function matchingNotes() {
 }
 
 /** The verses of a feed over a list, and the page it's opened from. */
-const listOf = (m) => (m === MY_SAVED ? savedOrder : m === TOPIC ? topicOrder : notedOrder) || [];
+const listOf = (m) => {
+  // A topic feed put back after a reload: its verses again, in the same order.
+  if (m === TOPIC && !topicOrder && topicTag >= 0 && bible) topicOrder = topicVerses(topicTag);
+  return (m === MY_SAVED ? savedOrder : m === TOPIC ? topicOrder : notedOrder) || [];
+};
 function showListPage(m) {
   if (m === MY_SAVED) showSaved(); else if (m === TOPIC) showTopics(); else showNotes();
 }
@@ -3652,7 +3686,7 @@ async function switchTranslation(target) {
   bible = nb;
   shuffle = null;
   savedOrder = savedIndexes();
-  topicOrder = topicTag >= 0 ? bible.tags.lists[topicTag] : null;
+  topicOrder = topicTag >= 0 ? topicVerses(topicTag) : null;
   if (notedOrder) notedOrder = matchingNotes().map(([k]) => likes.indexIn(bible, k)).filter((i) => i >= 0);
   if (translationStatus) {
     const t = translationStatus;

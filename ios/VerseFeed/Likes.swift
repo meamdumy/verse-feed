@@ -130,6 +130,13 @@ final class Likes: ObservableObject {
         let first = list.first { ($0["ref"] as? String) == "Genesis 1:1" }
         guard (o?["app"] as? String) == "Verse Feed", list.count == 7, (first?["book"] as? Int) == 1,
               (list.last?["ref"] as? String) == "John 3:16" else { return "format" }
+        // A topic's random order: the same as Android's and the web's for the same seed.
+        let forty = (0..<40).map { $0 * 3 }
+        guard AppState.seededShuffle(forty, seed: 1) == [63, 78, 36, 51, 45, 87, 54, 57, 66, 84, 117, 99, 6, 12, 96, 105, 21, 114, 72, 15,
+                                                        48, 24, 3, 33, 81, 18, 30, 9, 42, 93, 90, 39, 69, 111, 27, 102, 108, 60, 0, 75],
+              AppState.seededShuffle(forty, seed: -123456789) == [0, 18, 93, 30, 36, 54, 78, 27, 21, 66, 39, 63, 108, 90, 87, 15, 117, 114, 81, 48,
+                                                                  57, 69, 12, 9, 99, 75, 105, 24, 6, 42, 84, 45, 51, 72, 102, 60, 3, 96, 33, 111]
+        else { return "topic shuffle" }
         return "ok"
     }
     #endif

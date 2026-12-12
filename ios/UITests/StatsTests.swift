@@ -289,8 +289,16 @@ final class StatsTests: XCTestCase {
         let first = app.buttons.matching(NSPredicate(format: "label CONTAINS 'of yours'")).firstMatch
         XCTAssertTrue(first.exists, "a topic of yours")
         shot("topics")
+        let topic = first.label
         first.tap(); pause(2)
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label == 'Read in context'")).firstMatch.exists, "a topic's feed")
+        let verse = app.staticTexts.matching(NSPredicate(format: "label MATCHES '^[0-9A-Z ]+ [0-9]+:[0-9]+$'")).firstMatch.label
+        shot("topic-feed")
+        // The same topic again: the same (random) order, and the same place.
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
+        button(String(topic.prefix(while: { $0 != "," }))).tap(); pause(2)
+        XCTAssertEqual(app.staticTexts.matching(NSPredicate(format: "label MATCHES '^[0-9A-Z ]+ [0-9]+:[0-9]+$'")).firstMatch.label, verse,
+                       "the topic's order and place are kept")
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
 
