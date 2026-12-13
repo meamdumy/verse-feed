@@ -215,7 +215,9 @@ struct NoteOverlay: View {
                     }
                     .environment(\.colorScheme, app.theme.isLight ? .light : .dark))
                 .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(c.stroke, lineWidth: 1))
-                .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
+                // The shadow comes from a fixed outline, so it isn't redrawn from the card's pixels on every
+                // frame of the grow (that halved the frame rate on an iPhone).
+                .background(CardShadow(radius: 24).allowsHitTesting(false))
                 .accessibilityElement(children: .contain)
                 .padding(.top, NoteOverlay.top)
                 // Grows out of the pencil and shrinks back into it. The overlay stays on screen while
@@ -230,11 +232,16 @@ struct NoteOverlay: View {
             // No keyboard until you tap where you write. Bringing one up stalls the app for a moment (the
             // first time for most of a second), which made the card stutter as it grew; tapped, the card
             // is already still. (The timing workflow measured it: see PerfTests.)
+            // Left alone, the phone runs this at 60 frames a second or less; the swipes ask for 120.
+            if !calm { FastFrames.hold(0.6) }
             withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.8)) { shown = true }
             if app.hitchLog { HitchMeter.shared.shown("note card") }
         }
         .onChange(of: app.noteLeaving) { _, leaving in
-            if leaving { withAnimation(calm ? nil : .easeIn(duration: 0.2)) { shown = false } }
+            if leaving {
+                if !calm { FastFrames.hold(0.3) }
+                withAnimation(calm ? nil : .easeIn(duration: 0.2)) { shown = false }
+            }
         }
     }
 
@@ -255,5 +262,58 @@ struct NoteOverlay: View {
                 .background(Capsule().fill(fill))
         }
         .buttonStyle(BounceStyle())
+    }
+}
+
+/// Asks the screen for 120 frames a second for a little while, as the swipes do with their own display
+/// links. SwiftUI's animations don't ask on their own, so on a ProMotion iPhone they ran at 60 or less.
+final class FastFrames: NSObject {
+    private static let shared = FastFrames()
+    private var link: CADisplayLink?
+    private var until: CFTimeInterval = 0
+
+    static func hold(_ seconds: Double) {
+        let s = shared
+        s.until = max(s.until, CACurrentMediaTime() + seconds)
+        guard s.link == nil else { return }
+        let link = CADisplayLink(target: s, selector: #selector(tick))
+        link.preferredFrameRateRange = CAFrameRateRange(minimum: 120, maximum: 120, preferred: 120)
+        link.add(to: .main, forMode: .common)
+        s.link = link
+    }
+
+    @objc private func tick(_ link: CADisplayLink) {
+        if CACurrentMediaTime() >= until { link.invalidate(); self.link = nil }
+    }
+}
+
+/// A card's drop shadow drawn from a set outline (a layer shadow path), which costs next to nothing to
+/// draw, rather than worked out again from everything on the card each frame like SwiftUI's .shadow.
+struct CardShadow: UIViewRepresentable {
+    var radius: CGFloat
+
+    final class Box: UIView {
+        var corner: CGFloat = 24
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: corner).cgPath
+        }
+    }
+
+    func makeUIView(context: Context) -> Box {
+        let v = Box()
+        v.backgroundColor = .clear
+        v.isUserInteractionEnabled = false
+        v.layer.shadowColor = UIColor.black.cgColor
+        v.layer.shadowOpacity = 0.25
+        v.layer.shadowRadius = 12 // a CALayer's shadow radius blurs about twice as far as SwiftUI's
+        v.layer.shadowOffset = CGSize(width: 0, height: 10)
+        v.corner = radius
+        return v
+    }
+
+    func updateUIView(_ v: Box, context: Context) {
+        v.corner = radius
+        v.setNeedsLayout()
     }
 }
