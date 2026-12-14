@@ -261,7 +261,7 @@ final class LikesTests: XCTestCase {
         slide(0.08, 0.99)
         slide(0.92, 0.01); shot("algorithm-cleared")
         XCTAssertTrue(app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Cleared'")).firstMatch.exists)
-        point(0.5, 0.9).tap(); pause(1.5)
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
         XCTAssertTrue(button(containing: "8 verses").exists, "saved verses stay")
         XCTAssertLessThan(gospels(10), 7, "random again")
         // New likes teach it again: one chapter of Psalms (119, by a psalmist, about God's Word).

@@ -244,7 +244,7 @@ final class StatsTests: XCTestCase {
         shot("clear-done")
         pause(2.5)
         XCTAssertTrue(button("Clear progress").exists, "a button again")
-        point(0.5, 0.92).tap(); pause(1.5)
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
         XCTAssertTrue(button("Statistics: 0% of the Bible read").exists)
     }
 
