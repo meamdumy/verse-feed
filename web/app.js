@@ -2704,7 +2704,7 @@ function openVerse(i) {
 function openFilter(onChange) {
   if (filterSheet) return;
   const anim = transitionsOn(), T = bible.tags;
-  const panel = el('fill'), dim = el('fill dim'), card = el('sheet filter');
+  const panel = el('fill fpanel'), dim = el('fill dim'), card = el('sheet filter');
   card.setAttribute('role', 'dialog');
   card.setAttribute('aria-label', 'Filter');
   const chips = [];
