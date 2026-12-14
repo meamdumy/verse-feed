@@ -2621,10 +2621,10 @@ function monthCard(y, m, today) {
 
 let picked = null; // the day open on the streak calendar: { card, cell, day, box }
 
-/** How long, in words: "Under 1 min", "18 min", "1 hr 5 min". */
+/** How long, in words: "< 1 min", "18 min", "1 hr 5 min". */
 function duration(s) {
   const min = Math.floor(s / 60);
-  if (min < 1) return 'Under 1 min';
+  if (min < 1) return '< 1 min';
   return min < 60 ? min + ' min' : Math.floor(min / 60) + ' hr' + (min % 60 ? ' ' + (min % 60) + ' min' : '');
 }
 
@@ -2638,8 +2638,9 @@ function pickDay(card, cell, day, label) {
     old.cell.setAttribute('aria-expanded', 'false');
     cell.classList.add('picked');
     cell.setAttribute('aria-expanded', 'true');
+    const dir = day > old.day ? 1 : -1; // a later day comes in from the right
     Object.assign(old, { cell, day });
-    swapDay(old.box, day, label);
+    swapDay(old.box, day, label, dir);
     return;
   }
   if (old) closeDay(old);
@@ -2663,13 +2664,27 @@ function pickDay(card, cell, day, label) {
 
 /** A day's details: its date, then what you read and how long you were in the app. */
 function dayInner(day, label) {
-  const [v, s, all] = dayLog.get(day);
-  // Long values ("Under 1 min") get a smaller size so they fit on one line.
-  const tile = (value, sub) => el('stat tall dtile', [text(value, value.length > 9 ? 14 : value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true, cls: 'one' }), text(sub, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
-  return el('', [text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8 }),
-    el('row', [tile(v.toLocaleString(), v === 1 ? 'verse read' : 'verses read'), tile(percent(all, bible.count), 'through the Bible'),
-      tile(duration(s), 'in the app')], { gap: '8px' })],
+  const tile = (i) => el('stat tall dtile', [dayText(day, i)]);
+  return el('', [el('dslot', [dateText(label)]),
+    el('row', [tile(0), tile(1), tile(2)], { gap: '8px' })],
   { paddingTop: '12px' });
+}
+
+function dateText(label) {
+  return text(label, 13, { color: C.sub, bold: true, pad: '0 4px', mb: 8 });
+}
+
+/** What tile i of a day's details says: a value, and under it what it counts. */
+function dayText(day, i) {
+  const [v, s, all] = dayLog.get(day);
+  const [value, sub] = i === 0 ? [v.toLocaleString(), v === 1 ? 'verse read' : 'verses read']
+    : i === 1 ? [percent(all, bible.count), 'through the Bible'] : [duration(s), 'in the app'];
+  // Long values ("1 hr 30 min") get a smaller size so they fit on one line.
+  // Its line is always as tall as a 20 one, so a smaller value doesn't make the tile shorter.
+  const line = (Math.ceil(ROBOTO.top * 20 * D) + Math.ceil(ROBOTO.bottom * 20 * D)) / D;
+  const val = el('dval', [text(value, value.length > 9 ? 14 : value.length > 7 ? 16 : 20, { color: C.text, bold: true, center: true, cls: 'one' })],
+    { height: line + 'px' });
+  return el('dtext', [val, text(sub, 12, { color: C.sub, bold: true, center: true, mt: 2 })]);
 }
 
 function dayLabel(box, day, label) {
@@ -2678,27 +2693,40 @@ function dayLabel(box, day, label) {
 }
 
 /**
- * New day in open details: the old numbers fade out (100 ms), then the new ones fade in (200 ms). The
- * drawer keeps its height, easing to the new one only if it differs.
+ * New day in open details. The tiles stay where they are: the text in each, and the date above them,
+ * slides and shrinks out one way as the next day's slides and grows in from the other (dir 1: a later
+ * day, from the right). The drawer keeps its height.
  */
-function swapDay(box, day, label) {
-  box.getAnimations().forEach((a) => a.finish());
+function swapDay(box, day, label, dir) {
   dayLabel(box, day, label);
-  const next = dayInner(day, label);
-  if (!transitionsOn()) { box.replaceChildren(next); return; }
-  const prev = box.firstChild;
-  const from = getComputedStyle(prev).opacity; // a quick second tap catches it mid-fade
+  const inner = box.firstChild, tiles = inner.querySelectorAll('.dtile');
+  const w = tiles[0].offsetWidth * 0.6;
+  slideSwap(inner.firstChild, dateText(label), dir, w, 'left center');
+  tiles.forEach((t, i) => slideSwap(t, dayText(day, i), dir, w));
+}
+
+/**
+ * Puts next in holder in place of what's there: the old slides out (dir 1: to the left) as the new slides
+ * in from the other side. Each zooms as it slides (out: shrinking, in: growing), and the new one starts a
+ * little later, so the two never sit on top of each other. origin: the point they zoom around.
+ */
+function slideSwap(holder, next, dir, w, origin) {
+  // A quick second tap: whatever was still leaving goes now.
+  holder.querySelectorAll(':scope > .leaving').forEach((x) => x.remove());
+  const prev = holder.firstElementChild;
+  holder.appendChild(next);
+  if (!prev) return;
+  if (!transitionsOn()) { prev.remove(); return; }
+  if (origin) prev.style.transformOrigin = next.style.transformOrigin = origin;
+  const at = getComputedStyle(prev).transform, op = getComputedStyle(prev).opacity;
   prev.getAnimations().forEach((a) => a.cancel());
-  const out = prev.animate([{ opacity: from }, { opacity: 0 }], { duration: 100, easing: 'ease-in', fill: 'forwards' });
-  box.swap = out;
-  out.onfinish = () => {
-    if (box.swap !== out || !box.isConnected) return;
-    const h0 = box.offsetHeight;
-    box.replaceChildren(next);
-    const h1 = box.offsetHeight;
-    if (h1 !== h0) box.animate([{ height: h0 + 'px' }, { height: h1 + 'px' }], { duration: 200, easing: 'cubic-bezier(.2,0,0,1)' });
-    next.animate([{ opacity: 0, transform: 'translateY(-4px)' }, { opacity: 1, transform: 'none' }], { duration: 200, easing: 'ease-out' });
-  };
+  prev.classList.add('leaving');
+  // It starts fading at once (it would seem to blink out if it faded only at the end of its slide).
+  prev.animate([{ opacity: op }, { opacity: 0 }], { duration: 180, easing: 'cubic-bezier(0,0,.4,1)', fill: 'forwards' });
+  prev.animate([{ transform: at === 'none' ? 'none' : at }, { transform: `translateX(${-dir * w}px) scale(.5)` }],
+    { duration: 200, easing: 'cubic-bezier(.4,0,1,1)', fill: 'forwards' }).onfinish = () => prev.remove();
+  next.animate([{ transform: `translateX(${dir * w}px) scale(.5)`, opacity: 0 }, { transform: 'none', opacity: 1 }],
+    { duration: 300, delay: 90, easing: 'cubic-bezier(.2,0,0,1)', fill: 'backwards' });
 }
 
 function closeDay(p) {
@@ -2918,14 +2946,44 @@ function showTopics() {
   });
 }
 
-/** A topic's verses as a feed, in Bible order; it keeps your place while it's the last one you opened. */
+/**
+ * A topic's verses as a feed, in a random order (like Shuffle, without the learning). The last topic you
+ * opened keeps its order and your place; another topic gets an order of its own.
+ */
 function openTopic(t) {
-  const same = t === prefs.get('topic_tag', -1);
+  const same = t === prefs.get('topic_tag', -1) && prefs.get('topic_seed', 0) !== 0;
+  if (!same) prefs.put({ topic_tag: t, topic_pos: 0, topic_part: 0, topic_seed: newSeed() });
   topicTag = t;
-  topicOrder = bible.tags.lists[t];
-  if (!same) prefs.put({ topic_tag: t, topic_pos: 0, topic_part: 0 });
+  topicOrder = topicVerses(t);
   navDir = 1;
   showFeed(TOPIC, same ? -1 : 0);
+}
+
+/** A seed for a topic's order: any 32-bit number but 0 (which means none yet). */
+const newSeed = () => (Math.random() * 4294967295 | 0) || 1;
+
+/** Topic t's verses, shuffled by its seed (the same order every time for the same seed, on every platform). */
+function topicVerses(t) {
+  let seed = prefs.get('topic_seed', 0);
+  if (!seed) prefs.put({ topic_seed: seed = newSeed() }); // a topic opened before topics were shuffled
+  return seededShuffle(bible.tags.lists[t], seed);
+}
+
+/** A copy of list in an order set by seed (Fisher-Yates, with the small generator mulberry32). */
+function seededShuffle(list, seed) {
+  const out = Array.from(list);
+  let a = seed | 0;
+  const next = () => {
+    a = (a + 0x6D2B79F5) | 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+  for (let i = out.length - 1; i > 0; i--) {
+    const j = Math.floor(next() * (i + 1));
+    const x = out[i]; out[i] = out[j]; out[j] = x;
+  }
+  return out;
 }
 
 // ---------------------------------------------------------------- your notes
@@ -2940,7 +2998,11 @@ function matchingNotes() {
 }
 
 /** The verses of a feed over a list, and the page it's opened from. */
-const listOf = (m) => (m === MY_SAVED ? savedOrder : m === TOPIC ? topicOrder : notedOrder) || [];
+const listOf = (m) => {
+  // A topic feed put back after a reload: its verses again, in the same order.
+  if (m === TOPIC && !topicOrder && topicTag >= 0 && bible) topicOrder = topicVerses(topicTag);
+  return (m === MY_SAVED ? savedOrder : m === TOPIC ? topicOrder : notedOrder) || [];
+};
 function showListPage(m) {
   if (m === MY_SAVED) showSaved(); else if (m === TOPIC) showTopics(); else showNotes();
 }
@@ -3624,7 +3686,7 @@ async function switchTranslation(target) {
   bible = nb;
   shuffle = null;
   savedOrder = savedIndexes();
-  topicOrder = topicTag >= 0 ? bible.tags.lists[topicTag] : null;
+  topicOrder = topicTag >= 0 ? topicVerses(topicTag) : null;
   if (notedOrder) notedOrder = matchingNotes().map(([k]) => likes.indexIn(bible, k)).filter((i) => i >= 0);
   if (translationStatus) {
     const t = translationStatus;
