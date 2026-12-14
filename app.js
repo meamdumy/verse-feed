@@ -1507,7 +1507,7 @@ function showFeed(mode, start) {
         if (!partOf(k)) topicViews.saw(bible, verseAt(seqOf(k)));
       }
     },
-    onHold: (pg) => { if (!pg.notes && !pg.notesWait) toggleNotes(pg); },
+    onHold: (pg) => { if (!pg.notesWait) toggleNotes(pg); }, // opens the notes, or closes them if they're open
     onDoubleTap: (pg) => {
       if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* not allowed here */ } }
       popHeart(pg);
@@ -2459,6 +2459,7 @@ function updateNavBar() {
     if (i === active) c.setAttribute('aria-current', 'page'); else c.removeAttribute('aria-current');
   });
   const changed = active !== navActive;
+  if (changed && navActive === 3) clearFilter(); // left the Search tab
   if (changed && transitionsOn() && navActive >= 0) {
     const ic = nav.icons[active];
     if (ic.bump) ic.bump.cancel();
@@ -2538,6 +2539,8 @@ let booksSearch = null;
 /** What the search is narrowed to. Each kind lets any of its choices through; the kinds all have to agree. */
 const filter = { only: new Set(), testament: new Set(), topics: new Set(), speakers: new Set() };
 const filterCount = () => filter.only.size + filter.testament.size + filter.topics.size + filter.speakers.size;
+/** Back to no filter: when the swipe-down search closes or you leave the Search tab. */
+const clearFilter = () => { for (const set of Object.values(filter)) set.clear(); };
 
 /** Which verses the filter lets through (1 = yes), or null when nothing is filtered. */
 function filterMask() {
@@ -2728,7 +2731,7 @@ function openFilter(onChange) {
     return g;
   };
   const clear = pill('Clear', 'var(--track)', C.text, () => {
-    for (const set of Object.values(filter)) set.clear();
+    clearFilter();
     for (const x of chips) { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false'); }
     clear.hidden = true;
     onChange();
@@ -2844,6 +2847,7 @@ function closeSpot(anim) {
   const s = spot;
   if (!s) return;
   spot = null;
+  clearFilter();
   if (s.anim) s.anim.cancel();
   s.box.input.blur();
   syncHistory();
@@ -3834,7 +3838,7 @@ function showSettings(page) {
 const TOUR = [
   [null, 'Welcome to Verse Feed', 'Here’s a quick look at how to get around.', null],
   ['tab1', 'Read', 'Tap Read to read the Bible from Genesis on. Swipe up for the next verse, and down to go back.', 'up'],
-  [null, 'Hold a verse', 'Hold any verse to open its footnotes and study notes. The button in its corner shows it in both translations.', 'hold'],
+  [null, 'Hold a verse', 'Hold any verse to open its footnotes and study notes, and hold again to close them. The compare button shows it in both translations.', 'hold'],
   ['tab2', 'Shuffle', 'An endless feed of verses that learns from the ones you save.', null],
   ['tab3', 'Search', 'Search everything: verses, your notes and saved verses, topics and who’s speaking. The button beside the bar filters it.', null],
   [null, 'Swipe down to search', 'On Home, pull down from the top and the search drops in, wherever you are on the page.', 'down'],
