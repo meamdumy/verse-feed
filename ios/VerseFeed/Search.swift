@@ -386,6 +386,7 @@ struct FilterSheet: View {
             .offset(y: shown ? 0 : 40)
             .scaleEffect(shown ? 1 : 0.94, anchor: .bottom)
             .opacity(shown ? 1 : 0)
+            .accessibilityElement(children: .contain)
             .accessibilityIdentifier("FilterSheet")
         }
         .onAppear { withAnimation(.spring(response: 0.34, dampingFraction: 0.8)) { shown = true } }
@@ -487,10 +488,71 @@ struct SpotlightOverlay: View {
         })
         .onChange(of: app.spotOpen) { _, open in if open { focused = true } }
         .onAppear { if app.spotOpen { focused = true } }
+        .accessibilityElement(children: .contain)
         .accessibilityIdentifier("Spotlight")
     }
 }
 
 final class SpotQuery: ObservableObject {
     @Published var query = ""
+}
+
+/// Reads how far the scroll view it sits in is pulled down past its top, straight from UIKit (SwiftUI's
+/// own geometry can't tell where the top rests), and when the finger lets go.
+struct TopPullReader: UIViewRepresentable {
+    let onPull: (CGFloat) -> Void
+    let onRelease: (CGFloat) -> Void
+
+    func makeUIView(context: Context) -> ReaderView { ReaderView() }
+
+    func updateUIView(_ v: ReaderView, context: Context) {
+        v.onPull = onPull
+        v.onRelease = onRelease
+        v.attach()
+    }
+
+    final class ReaderView: UIView {
+        var onPull: (CGFloat) -> Void = { _ in }
+        var onRelease: (CGFloat) -> Void = { _ in }
+        private weak var scroll: UIScrollView?
+        private var watch: NSKeyValueObservation?
+
+        override init(frame: CGRect) {
+            super.init(frame: frame)
+            isUserInteractionEnabled = false
+            backgroundColor = .clear
+        }
+
+        required init?(coder: NSCoder) { fatalError("not used") }
+
+        override func didMoveToWindow() {
+            super.didMoveToWindow()
+            attach()
+        }
+
+        override func layoutSubviews() {
+            super.layoutSubviews()
+            attach()
+        }
+
+        private func over(_ s: UIScrollView) -> CGFloat { max(0, -(s.contentOffset.y + s.adjustedContentInset.top)) }
+
+        func attach() {
+            guard scroll == nil, window != nil else { return }
+            var v = superview
+            while let s = v, !(s is UIScrollView) { v = s.superview }
+            guard let s = v as? UIScrollView else { return }
+            scroll = s
+            watch = s.observe(\.contentOffset, options: [.new]) { [weak self] s, _ in
+                guard let self else { return }
+                DispatchQueue.main.async { self.onPull(self.over(s)) }
+            }
+            s.panGestureRecognizer.addTarget(self, action: #selector(panned(_:)))
+        }
+
+        @objc private func panned(_ g: UIPanGestureRecognizer) {
+            guard let s = scroll, g.state == .ended || g.state == .cancelled else { return }
+            onRelease(over(s))
+        }
+    }
 }

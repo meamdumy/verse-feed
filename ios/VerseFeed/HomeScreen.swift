@@ -1,10 +1,5 @@
 import SwiftUI
 
-private struct TopEdgeKey: PreferenceKey {
-    static var defaultValue: CGFloat = 0
-    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
-}
-
 private struct BottomEdgeKey: PreferenceKey {
     static var defaultValue: CGFloat = .infinity
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
@@ -15,7 +10,6 @@ struct HomeScreen: View {
     @ObservedObject var likes: Likes
     let bible: Bible
     @State private var pull: CGFloat = 0
-    @State private var restTop: CGFloat? // where the top of the page sits when it isn't pulled
     @State private var topPull: CGFloat = 0 // how far it's pulled down past the top (the search comes with it)
     @State private var opened = false
     @State private var bob = false
@@ -36,9 +30,21 @@ struct HomeScreen: View {
                             .foregroundStyle(c.subtext)
                             .padding(.top, 8)
                             .id("top")
-                            .background(GeometryReader { g in
-                                Color.clear.preference(key: TopEdgeKey.self, value: g.frame(in: .named("home")).minY)
-                            })
+                            .background(TopPullReader(onPull: { over in
+                                // Past the top, the page bounces down: that overshoot brings the search down with it.
+                                if (over >= 77) != (topPull >= 77) { UISelectionFeedbackGenerator().selectionChanged() }
+                                topPull = over
+                                guard !app.spotOpen, app.screen == .home, app.swipe == nil, !app.tourOn else { return }
+                                let p = min(1.6, over / 110)
+                                guard abs(p - app.spot) > 0.001 else { return }
+                                var tx = Transaction()
+                                tx.disablesAnimations = true
+                                withTransaction(tx) { app.spot = p }
+                            }, onRelease: { over in
+                                guard over >= 77, !app.spotOpen, app.screen == .home else { return }
+                                UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                                app.openSpot()
+                            }))
                         HStack {
                             Text("Verse Feed").font(.app(size: 32, weight: .bold)).foregroundStyle(c.text)
                             Spacer()
@@ -135,24 +141,7 @@ struct HomeScreen: View {
                     pull = over
                 }
                 // Like Android: it opens when you let go, if you pulled far enough.
-                .onPreferenceChange(TopEdgeKey.self) { y in
-                    // Past the top, the page bounces down: that overshoot brings the search down with it.
-                    guard let rest = restTop else { restTop = y; return }
-                    let over = max(0, y - rest)
-                    if (over >= 77) != (topPull >= 77) { UISelectionFeedbackGenerator().selectionChanged() }
-                    topPull = over
-                    if !app.spotOpen && app.screen == .home && app.swipe == nil && !app.tourOn {
-                        var tx = Transaction()
-                        tx.disablesAnimations = true
-                        withTransaction(tx) { app.spot = min(1.6, over / 110) }
-                    }
-                }
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { _ in
-                    if topPull >= 77 && !app.spotOpen {
-                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
-                        app.openSpot()
-                        return
-                    }
                     if pull >= trigger && !opened {
                         opened = true
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
