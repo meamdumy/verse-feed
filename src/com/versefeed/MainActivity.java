@@ -251,7 +251,8 @@ public final class MainActivity extends Activity {
     }
 
     private static final class PageHolder {
-        TextView ref, verse, dots, context, share;
+        TextView ref, verse, dots, context;
+        ImageView share;
         ImageView like;
         HeartDrawable heart;
         ValueAnimator likeAnim;
@@ -1871,31 +1872,7 @@ public final class MainActivity extends Activity {
         h.ref.setTypeface(Fonts.bold());
         h.ref.setLetterSpacing(0.12f);
         h.ref.setAllCaps(true);
-        LinearLayout refRow = horizontal();
-        refRow.setGravity(Gravity.CENTER_VERTICAL);
-        refRow.addView(h.ref, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        // Both translations of this verse, on a card.
-        ImageView cmp = new ImageView(this);
-        cmp.setImageResource(R.drawable.ic_compare);
-        cmp.setImageTintList(ColorStateList.valueOf(fSub));
-        cmp.setPadding(dp(6), dp(6), dp(6), dp(6));
-        cmp.setBackground(ripple(Color.TRANSPARENT, dp(17), false));
-        cmp.setContentDescription("Compare translations");
-        cmp.setOnClickListener(v -> {
-            bump(v);
-            openCompare(h);
-        });
-        h.cmp = cmp;
-        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        clp.setMargins(dp(4), 0, 0, 0);
-        refRow.addView(cmp, clp);
-        // The row reaches into the box's right padding so the button sits near the corner; the box
-        // must not clip to its padding, or the button's right side is cut off.
-        LinearLayout.LayoutParams rlp = matchWrap(0, dp(4));
-        rlp.rightMargin = -dp(10);
-        box.addView(refRow, rlp);
-        box.setClipToPadding(false);
-        box.setPadding(dp(BOX_PAD_DP), dp(11), dp(BOX_PAD_DP), dp(22)); // the row is the button's height
+        box.addView(h.ref, matchWrap(0, dp(4)));
 
         h.verse = verseText();
         box.addView(h.verse, matchWrap(0, 0));
@@ -1916,6 +1893,11 @@ public final class MainActivity extends Activity {
         h.actions = actions;
         h.context = pill("Read in context", fPill, fText, null);
         actions.addView(h.context);
+        // The round buttons stay together: when the row is too narrow, "Read in context" takes a line
+        // of its own.
+        LinearLayout icons = horizontal();
+        icons.setGravity(Gravity.CENTER_VERTICAL);
+        actions.addView(icons);
         h.like = new ImageView(this);
         h.heart = new HeartDrawable(fText);
         h.like.setImageDrawable(h.heart);
@@ -1928,9 +1910,7 @@ public final class MainActivity extends Activity {
             if (on) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             setLiked(h, on);
         });
-        actions.addView(h.like, new ViewGroup.LayoutParams(dp(52), dp(37)));
-        h.share = pill("Share", fPill, fText, null);
-        actions.addView(h.share);
+        icons.addView(h.like, new LinearLayout.LayoutParams(dp(52), dp(37)));
         // Your note on this verse.
         h.writeGap = new View(this);
         FrameLayout write = new FrameLayout(this);
@@ -1964,7 +1944,7 @@ public final class MainActivity extends Activity {
         h.write = write;
         h.writeIcon = writeIcon;
         h.writeDot = dot;
-        actions.addView(write, new ViewGroup.LayoutParams(dp(37), dp(37)));
+        icons.addView(write, iconLp());
         // Notes on this verse: they open inside the box, below the verse.
         ImageView info = new ImageView(this);
         info.setImageResource(R.drawable.ic_info);
@@ -1984,7 +1964,16 @@ public final class MainActivity extends Activity {
             toggleNotes(h);
         });
         h.info = info;
-        actions.addView(info, new ViewGroup.LayoutParams(dp(37), dp(37)));
+        icons.addView(info, iconLp());
+        // Share, then both translations of this verse on a card, at the far right.
+        h.share = iconPill(R.drawable.ic_share, "Share");
+        icons.addView(h.share, iconLp());
+        h.cmp = iconPill(R.drawable.ic_compare, "Compare translations");
+        h.cmp.setOnClickListener(v -> {
+            bump(v);
+            openCompare(h);
+        });
+        icons.addView(h.cmp, iconLp());
         col.addView(actions, matchWrap(dp(18), 0));
 
         col.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
@@ -6340,6 +6329,24 @@ public final class MainActivity extends Activity {
             }
         });
         va.start();
+    }
+
+    /** Where a round button under a verse goes: 8dp after the one before it. */
+    private LinearLayout.LayoutParams iconLp() {
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(dp(37), dp(37));
+        lp.leftMargin = dp(8);
+        return lp;
+    }
+
+    /** A round button with an icon, as the ones under a verse. */
+    private ImageView iconPill(int icon, String label) {
+        ImageView b = new ImageView(this);
+        b.setImageResource(icon);
+        b.setImageTintList(ColorStateList.valueOf(fText));
+        b.setPadding(dp(8), dp(8), dp(8), dp(8));
+        b.setBackground(ripple(fPill, dp(20), false));
+        b.setContentDescription(label);
+        return b;
     }
 
     private TextView pill(String label, int fill, View.OnClickListener click) {

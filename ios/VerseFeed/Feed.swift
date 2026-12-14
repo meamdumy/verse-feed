@@ -166,7 +166,6 @@ struct PageView: View {
                         .font(.app(size: 12, weight: .bold))
                         .tracking(1.4)
                         .foregroundStyle(colors.sub)
-                        .padding(.trailing, 28) // clear of the compare button
                     Text(revealed(words))
                         .font(.app(size: Paginator.fontSize, design: .serif))
                         .lineSpacing(6)
@@ -201,25 +200,6 @@ struct PageView: View {
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(colors.boxFill))
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(colors.boxStroke, lineWidth: 1))
-            .overlay(alignment: .topTrailing) {
-                // Both translations of this verse, on a card.
-                Button(action: onCompare) {
-                    Image(systemName: "rectangle.split.2x1")
-                        .font(.system(size: 15, weight: .semibold))
-                        .foregroundStyle(colors.sub)
-                        .frame(width: 38, height: 38)
-                        .contentShape(Rectangle())
-                }
-                .buttonStyle(BounceStyle())
-                .accessibilityLabel("Compare translations")
-                .accessibilityIdentifier("CompareButton")
-                .background(GeometryReader { g in
-                    Color.clear
-                        .onAppear { model.compareFrame = g.frame(in: .global) }
-                        .onChange(of: g.frame(in: .global)) { _, f in model.compareFrame = f }
-                })
-                .padding(.top, 9).padding(.trailing, 9)
-            }
             .background(GeometryReader { g in
                 Color.clear
                     .onAppear { model.boxFrame = g.frame(in: .global) }
@@ -240,23 +220,35 @@ struct PageView: View {
             // breaking its word.
             FlowLayout(spacing: 8, centered: true, hug: true) {
                 if showContext { pill("Read in context", action: onContext) }
-                Button(action: onLike) {
-                    HeartIcon(on: model.liked, size: 21, color: colors.text)
-                        .frame(width: 52, height: 35)
-                        .background(Capsule().fill(colors.pill))
-                }
-                .buttonStyle(BounceStyle())
-                .accessibilityLabel(model.liked ? "Unlike" : "Like")
-                pill("Share", action: onShare)
-                if showWrite {
-                    NoteButton(colors: colors, light: light, on: model.writing, has: model.hasNote, action: onWrite)
+                // The round buttons stay together: when the row is too narrow, "Read in context" takes a
+                // line of its own.
+                HStack(spacing: 8) {
+                    Button(action: onLike) {
+                        HeartIcon(on: model.liked, size: 21, color: colors.text)
+                            .frame(width: 52, height: 35)
+                            .background(Capsule().fill(colors.pill))
+                    }
+                    .buttonStyle(BounceStyle())
+                    .accessibilityLabel(model.liked ? "Unlike" : "Like")
+                    if showWrite {
+                        NoteButton(colors: colors, light: light, on: model.writing, has: model.hasNote, action: onWrite)
+                            .background(GeometryReader { g in
+                                Color.clear
+                                    .onAppear { model.writeFrame = g.frame(in: .global) }
+                                    .onChange(of: g.frame(in: .global)) { _, f in model.writeFrame = f }
+                            })
+                    }
+                    VerseInfoButton(colors: colors, light: light, open: model.notesOpen, action: onInfo)
+                    // Share, then both translations of this verse on a card, at the far right.
+                    iconButton("square.and.arrow.up", label: "Share", action: onShare)
+                    iconButton("rectangle.split.2x1", label: "Compare translations", action: onCompare)
+                        .accessibilityIdentifier("CompareButton")
                         .background(GeometryReader { g in
                             Color.clear
-                                .onAppear { model.writeFrame = g.frame(in: .global) }
-                                .onChange(of: g.frame(in: .global)) { _, f in model.writeFrame = f }
+                                .onAppear { model.compareFrame = g.frame(in: .global) }
+                                .onChange(of: g.frame(in: .global)) { _, f in model.compareFrame = f }
                         })
                 }
-                VerseInfoButton(colors: colors, light: light, open: model.notesOpen, action: onInfo)
             }
             .background(GeometryReader { g in
                 Color.clear
@@ -300,6 +292,19 @@ struct PageView: View {
             out += piece
         }
         return out
+    }
+
+    /// A round button with an icon, as the others under the verse.
+    private func iconButton(_ symbol: String, label: String, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Image(systemName: symbol)
+                .font(.app(size: 16, weight: .semibold))
+                .foregroundStyle(colors.text)
+                .frame(width: 35, height: 35)
+                .background(Circle().fill(colors.pill))
+        }
+        .buttonStyle(BounceStyle())
+        .accessibilityLabel(label)
     }
 
     private func pill(_ label: String, action: @escaping () -> Void) -> some View {
