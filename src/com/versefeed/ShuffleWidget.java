@@ -9,8 +9,8 @@ import org.json.JSONException;
 import java.util.Random;
 
 /**
- * Plain Shuffle: a random verse. The right arrow brings another (or, after going back, the next one
- * already shown); the left arrow goes back through the last 50.
+ * Plain Shuffle: a random verse. The down arrow brings another (or, after going back, the next one
+ * already shown); the up arrow goes back through the last 50.
  */
 public final class ShuffleWidget extends VerseWidget {
     private static final int KEEP = 50;

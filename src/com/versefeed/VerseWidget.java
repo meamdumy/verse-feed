@@ -17,9 +17,10 @@ import java.time.LocalDate;
 import java.util.HashMap;
 
 /**
- * The two home screen widgets. Each shows one verse with an arrow on each side: the verse of the
- * day, whose arrows walk through the verses around it (its context), and Shuffle, whose arrows step
- * back through the verses it showed and on to new random ones. Tapping the verse opens it in the app.
+ * The two home screen widgets. Each shows one verse with an up and a down arrow on its right: the
+ * verse of the day, whose arrows walk through the verses around it (its context), and Shuffle,
+ * whose arrows step back through the verses it showed and on to new random ones. Tapping the verse
+ * opens it in the app.
  */
 public abstract class VerseWidget extends AppWidgetProvider {
     static final String OPEN_REF = "open_ref";

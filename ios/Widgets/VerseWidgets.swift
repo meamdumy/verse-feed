@@ -2,9 +2,9 @@ import WidgetKit
 import SwiftUI
 import AppIntents
 
-// The two home screen widgets. Each shows one verse with an arrow on each side: the verse of the day,
-// whose arrows walk through the verses around it (its context), and Shuffle, whose arrows step back
-// through the verses it showed and on to new random ones. Tapping the verse opens it in the app.
+// The two home screen widgets. Each shows one verse with an up and a down arrow on its right: the verse
+// of the day, whose arrows walk through the verses around it (its context), and Shuffle, whose arrows
+// step back through the verses it showed and on to new random ones. Tapping the verse opens it in the app.
 
 @main
 struct VerseWidgets: WidgetBundle {
@@ -268,10 +268,7 @@ struct VerseWidgetView: View {
     @Environment(\.widgetFamily) private var family
 
     var body: some View {
-        HStack(spacing: 6) {
-            arrow("chevron.left", back: true)
-                .opacity(entry.canGoBack ? 1 : 0.35)
-                .disabled(!entry.canGoBack)
+        HStack(spacing: 10) {
             VStack(alignment: .leading, spacing: 4) {
                 Text(entry.heading)
                     .font(.system(size: 11, weight: .bold)).tracking(1.2)
@@ -288,9 +285,16 @@ struct VerseWidgetView: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            arrow("chevron.right", back: false)
+            // The arrows, one above the other: up goes back, down goes on.
+            VStack(spacing: 0) {
+                arrow("chevron.up", back: true)
+                    .opacity(entry.canGoBack ? 1 : 0.35)
+                    .disabled(!entry.canGoBack)
+                Spacer(minLength: 8)
+                arrow("chevron.down", back: false)
+            }
         }
-        .padding(.horizontal, 10).padding(.vertical, 14)
+        .padding(.leading, 18).padding(.trailing, 10).padding(.vertical, 12)
         .widgetURL(URL(string: "versefeed://verse/" + (entry.key.addingPercentEncoding(withAllowedCharacters: .urlPathAllowed) ?? "")))
         .containerBackground(for: .widget) {
             LinearGradient(colors: entry.colors, startPoint: .topLeading, endPoint: .bottomTrailing)
