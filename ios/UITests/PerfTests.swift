@@ -67,7 +67,11 @@ final class PerfTests: XCTestCase {
         // A verse's two translations, on a card that grows out of its button.
         app.buttons["Read"].firstMatch.tap()
         pause(2.5)
-        spot(app.buttons["CompareButton"].firstMatch).tap()
+        // The one on screen (the pages above and below are ready too).
+        guard let cmp = app.buttons.matching(identifier: "CompareButton").allElementsBoundByIndex.first(where: { $0.isHittable }) else {
+            XCTFail("no compare button"); return
+        }
+        spot(cmp).tap()
         pause(2.2)
         let done = app.buttons["CompareDone"].firstMatch
         XCTAssertTrue(done.waitForExistence(timeout: 3) || app.buttons["Done"].firstMatch.exists, "the compare card is open")
