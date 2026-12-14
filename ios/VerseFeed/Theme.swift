@@ -13,7 +13,7 @@ enum ThemeStyle: Int, CaseIterable, Identifiable {
     var isLight: Bool { self == .blurLight || (self == .custom && Custom.isLight(Custom.background)) }
 }
 
-/// The Custom theme: the background's colour, and the bubbles' colour, speed and number.
+/// The Custom theme's background colour, and every theme's bubbles: their colour, speed and number.
 enum Custom {
     static let defaultBackground: UInt32 = 0x312E81, defaultBubbles: UInt32 = 0xFFFFFF
 
@@ -23,16 +23,20 @@ enum Custom {
     }
 
     static var background: UInt32 { color("custom_bg", defaultBackground) }
-    static var bubbles: UInt32 { color("bubble_color", defaultBubbles) }
+
+    /// Every theme has bubbles of your own colour, speed and number, each theme its own (Custom's keys
+    /// have no suffix; they were there first).
+    static func key(_ k: String, _ s: ThemeStyle) -> String { s == .custom ? k : "\(k)_\(s.rawValue)" }
+    static func bubbles(_ s: ThemeStyle) -> UInt32 { color(key("bubble_color", s), defaultBubbles) }
     /// 0 (still) to 3; 1 as usual.
-    static var speed: Double {
-        let d = UserDefaults.standard
-        return d.object(forKey: "bubble_speed") == nil ? 1 : Double(max(0, min(300, d.integer(forKey: "bubble_speed")))) / 100
+    static func speed(_ s: ThemeStyle) -> Double {
+        let d = UserDefaults.standard, k = key("bubble_speed", s)
+        return d.object(forKey: k) == nil ? 1 : Double(max(0, min(300, d.integer(forKey: k)))) / 100
     }
     /// 0 to 40; 14 as usual.
-    static var count: Int {
-        let d = UserDefaults.standard
-        return d.object(forKey: "bubble_amount") == nil ? 14 : max(0, min(40, d.integer(forKey: "bubble_amount")))
+    static func count(_ s: ThemeStyle) -> Int {
+        let d = UserDefaults.standard, k = key("bubble_amount", s)
+        return d.object(forKey: k) == nil ? 14 : max(0, min(40, d.integer(forKey: k)))
     }
 
     /// WCAG relative luminance above which dark words read better than white ones (as on Android and the web).

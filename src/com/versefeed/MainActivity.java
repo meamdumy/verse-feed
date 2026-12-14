@@ -332,13 +332,22 @@ public final class MainActivity extends Activity {
                 bgStyle == BG_COLORFUL ? FeedBackground.STYLE_COLOR
                         : bgStyle == BG_CUSTOM ? FeedBackground.STYLE_CUSTOM : FeedBackground.STYLE_BUBBLES,
                 bgStyle == BG_BLUR_DARK);
-        if (bgStyle == BG_CUSTOM) applyCustom(f);
+        applyCustom(f);
         return f;
     }
 
+    /**
+     * Each theme has bubbles of your own colour, speed and number, each theme its own (Custom's keys
+     * have no suffix; they were there first).
+     */
+    private String bubbleKey(String key) {
+        int s = prefs.getInt("bg_style", BG_COLORFUL);
+        return s == BG_CUSTOM ? key : key + "_" + s;
+    }
+
     private void applyCustom(FeedBackground f) {
-        f.setCustom(prefs.getInt("custom_bg", DEF_BG), prefs.getInt("bubble_color", DEF_BUBBLE),
-                prefs.getInt("bubble_speed", 100) / 100f, prefs.getInt("bubble_amount", 14));
+        f.setCustom(prefs.getInt("custom_bg", DEF_BG), prefs.getInt(bubbleKey("bubble_color"), DEF_BUBBLE),
+                prefs.getInt(bubbleKey("bubble_speed"), 100) / 100f, prefs.getInt(bubbleKey("bubble_amount"), 14));
     }
 
     @Override
@@ -3895,7 +3904,7 @@ public final class MainActivity extends Activity {
                 LinearLayout s2 = settingSection(col, "Theme", new String[]{"Colorful", "Light", "Dark", "Custom"},
                         new int[]{BG_COLORFUL, BG_BLUR_LIGHT, BG_BLUR_DARK, BG_CUSTOM}, "bg_style", BG_COLORFUL,
                         v -> switchTheme());
-                if (prefs.getInt("bg_style", BG_COLORFUL) == BG_CUSTOM) s2.addView(customControls(), matchWrap(dp(10), 0));
+                s2.addView(bubbleControls(), matchWrap(dp(10), 0));
                 parts.add(s2);
                 break;
             }
@@ -4047,20 +4056,22 @@ public final class MainActivity extends Activity {
         return box;
     }
 
-    /** Custom theme: the background's colour, and the bubbles' colour, speed and number. */
-    private View customControls() {
+    /** The theme's bubbles: their colour, speed and number (and on Custom, the background's colour first). */
+    private View bubbleControls() {
         LinearLayout box = vertical();
         box.setPadding(dp(14), dp(4), dp(14), dp(12));
         box.setBackground(ripple(color(R.color.track), dp(15), false));
         final boolean light = lightLook(prefs);
         Runnable restyle = () -> { if (background != null) applyCustom(background); };
         Runnable flip = () -> { if (lightLook(prefs) != light) switchTheme(); };
-        box.addView(colorRow("Background", "custom_bg", DEF_BG, restyle, flip), matchWrap(0, 0));
-        box.addView(colorRow("Bubbles", "bubble_color", DEF_BUBBLE, restyle, () -> { }), matchWrap(0, 0));
-        box.addView(sliderRow("Bubble speed", "bubble_speed", 0, 300, 10, 100,
+        if (prefs.getInt("bg_style", BG_COLORFUL) == BG_CUSTOM) {
+            box.addView(colorRow("Background", "custom_bg", DEF_BG, restyle, flip), matchWrap(0, 0));
+        }
+        box.addView(colorRow("Bubbles", bubbleKey("bubble_color"), DEF_BUBBLE, restyle, () -> { }), matchWrap(0, 0));
+        box.addView(sliderRow("Bubble speed", bubbleKey("bubble_speed"), 0, 300, 10, 100,
                 v -> v == 0 ? "Still" : (v % 100 == 0 ? String.valueOf(v / 100) : String.valueOf(v / 100f)) + "×",
                 v -> restyle.run(), v -> { }), matchWrap(dp(8), 0));
-        box.addView(sliderRow("Bubble amount", "bubble_amount", 0, 40, 1, 14,
+        box.addView(sliderRow("Bubble amount", bubbleKey("bubble_amount"), 0, 40, 1, 14,
                 v -> v == 0 ? "None" : String.valueOf(v), v -> restyle.run(), v -> { }), matchWrap(dp(8), 0));
         return box;
     }

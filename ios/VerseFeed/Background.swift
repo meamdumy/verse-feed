@@ -157,11 +157,11 @@ final class BubbleView: UIView {
         clipsToBounds = true
         layer.addSublayer(fill)
         backdrop.onCustom = { [weak self] in self?.customChanged() }
-        pace = style == .custom ? Custom.speed : 1
+        pace = Custom.speed(style)
         build()
     }
 
-    // Custom: the bubbles' speed, kept smooth when it changes.
+    // The bubbles' speed, kept smooth when it changes.
     private var pace = 1.0, since = Date.timeIntervalSinceReferenceDate
     private lazy var timeShift = since * BubbleView.pace // the bubbles' clock where `since` was
 
@@ -169,7 +169,7 @@ final class BubbleView: UIView {
         let now = Date.timeIntervalSinceReferenceDate
         timeShift += (now - since) * BubbleView.pace * pace
         since = now
-        pace = style == .custom ? Custom.speed : 1
+        pace = Custom.speed(style)
         build()
     }
 
@@ -191,11 +191,12 @@ final class BubbleView: UIView {
         build()
     }
 
-    private static func make(light: Bool, custom: Bool) -> [Bubble] {
+    /// `own`: a colour of your own (or Custom), which shows a little stronger than the usual white.
+    private static func make(light: Bool, own: Bool, count: Int) -> [Bubble] {
         var rng = SplitMix64(seed: 7)
         func rnd() -> Double { Double(rng.next() >> 11) / Double(1 << 53) }
-        let peak = custom ? 0.3 : light ? 0.9775 : 0.115
-        return (0..<(custom ? Custom.count : 14)).map { _ in
+        let peak = own ? 0.3 : light ? 0.9775 : 0.115
+        return (0..<count).map { _ in
             let depth = 0.25 + rnd() * 0.75
             let core = 0.04 + 0.16 * depth * rnd() + 0.03 * depth
             return Bubble(x: rnd(), y: rnd(), r: core * 2.4, speed: 5 + 14 * depth, phase: rnd() * 6.283,
@@ -216,8 +217,8 @@ final class BubbleView: UIView {
         let a = across / length, b = down / length, k = 1 / (a * a + b * b)
         fill.startPoint = .zero
         fill.endPoint = CGPoint(x: a * k, y: b * k)
-        let custom = style == .custom
-        let want = custom ? Custom.count : 14
+        let custom = style == .custom, color = Custom.bubbles(style)
+        let want = Custom.count(style)
         if glows.count != want {
             glows.forEach { $0.removeFromSuperlayer() }
             glows = (0..<want).map { _ in
@@ -230,9 +231,9 @@ final class BubbleView: UIView {
                 return g
             }
         }
-        bubbles = BubbleView.make(light: style == .blurLight, custom: custom)
+        bubbles = BubbleView.make(light: style == .blurLight, own: custom || color != Custom.defaultBubbles, count: want)
         let unit = min(W, H)
-        let tint = RGB.hex(custom ? Custom.bubbles : 0xFFFFFF)
+        let tint = RGB.hex(color)
         for (g, o) in zip(glows, bubbles) {
             let d = 2 * o.r * unit
             g.bounds = CGRect(x: 0, y: 0, width: d, height: d)

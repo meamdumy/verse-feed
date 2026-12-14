@@ -184,40 +184,57 @@ struct SettingSlider: View {
 
 private struct ThemePage: View {
     @EnvironmentObject var app: AppState
-    @State private var bg = RGB.hex(Custom.background).color
-    @State private var bubbles = RGB.hex(Custom.bubbles).color
 
     var body: some View {
-        let c = app.ui
         VStack(alignment: .leading, spacing: 8) {
             SettingLabel(text: "Theme")
             Segmented(options: ThemeStyle.allCases.map(\.label), selected: app.theme.rawValue) {
                 app.setTheme(ThemeStyle(rawValue: $0) ?? .colorful)
             }
-            if app.theme == .custom {
-                VStack(alignment: .leading, spacing: 10) {
-                    ColorPicker(selection: $bg, supportsOpacity: false) {
-                        Text("Background").font(.app(size: 15)).foregroundStyle(c.text)
-                    }
-                    .accessibilityIdentifier("CustomBackground")
-                    ColorPicker(selection: $bubbles, supportsOpacity: false) {
-                        Text("Bubbles").font(.app(size: 15)).foregroundStyle(c.text)
-                    }
-                    .accessibilityIdentifier("CustomBubbles")
-                    SettingSlider(title: "Bubble speed", key: "bubble_speed", range: 0...300, step: 10, def: 100,
-                                  format: { $0 == 0 ? "Still" : "\(Double($0) / 100)".replacingOccurrences(of: ".0", with: "") + "\u{00D7}" },
-                                  onChange: { _ in app.backdrop.customChanged() })
-                    SettingSlider(title: "Bubble amount", key: "bubble_amount", range: 0...40, step: 1, def: 14,
-                                  format: { $0 == 0 ? "None" : "\($0)" },
-                                  onChange: { _ in app.backdrop.customChanged() })
-                }
-                .padding(.horizontal, 14).padding(.vertical, 12)
-                .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(c.track))
+            // Made again for each theme: each has its own bubbles.
+            BubbleControls(style: app.theme)
+                .id(app.theme)
                 .padding(.top, 6)
-                .transition(.opacity.combined(with: .offset(y: -8)))
-            }
+                .transition(.opacity)
         }
         .appearIn(0.07)
+    }
+}
+
+/// The theme's bubbles: their colour, speed and number (and on Custom, the background's colour first).
+private struct BubbleControls: View {
+    @EnvironmentObject var app: AppState
+    let style: ThemeStyle
+    @State private var bg = RGB.hex(Custom.background).color
+    @State private var bubbles: Color
+
+    init(style: ThemeStyle) {
+        self.style = style
+        _bubbles = State(initialValue: RGB.hex(Custom.bubbles(style)).color)
+    }
+
+    var body: some View {
+        let c = app.ui
+        VStack(alignment: .leading, spacing: 10) {
+            if style == .custom {
+                ColorPicker(selection: $bg, supportsOpacity: false) {
+                    Text("Background").font(.app(size: 15)).foregroundStyle(c.text)
+                }
+                .accessibilityIdentifier("CustomBackground")
+            }
+            ColorPicker(selection: $bubbles, supportsOpacity: false) {
+                Text("Bubbles").font(.app(size: 15)).foregroundStyle(c.text)
+            }
+            .accessibilityIdentifier("CustomBubbles")
+            SettingSlider(title: "Bubble speed", key: Custom.key("bubble_speed", style), range: 0...300, step: 10, def: 100,
+                          format: { $0 == 0 ? "Still" : "\(Double($0) / 100)".replacingOccurrences(of: ".0", with: "") + "\u{00D7}" },
+                          onChange: { _ in app.backdrop.customChanged() })
+            SettingSlider(title: "Bubble amount", key: Custom.key("bubble_amount", style), range: 0...40, step: 1, def: 14,
+                          format: { $0 == 0 ? "None" : "\($0)" },
+                          onChange: { _ in app.backdrop.customChanged() })
+        }
+        .padding(.horizontal, 14).padding(.vertical, 12)
+        .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(c.track))
         .onChange(of: bg) { _, v in
             let was = ThemeStyle.custom.isLight
             UserDefaults.standard.set(Int(Custom.hex(v)), forKey: "custom_bg")
@@ -226,7 +243,7 @@ private struct ThemePage: View {
             if ThemeStyle.custom.isLight != was { app.restyle() }
         }
         .onChange(of: bubbles) { _, v in
-            UserDefaults.standard.set(Int(Custom.hex(v)), forKey: "bubble_color")
+            UserDefaults.standard.set(Int(Custom.hex(v)), forKey: Custom.key("bubble_color", style))
             app.backdrop.customChanged()
         }
     }

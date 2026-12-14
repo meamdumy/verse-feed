@@ -517,8 +517,10 @@ const background = (() => {
   }
 
   function makeBubbles() {
-    const custom = style === CUSTOM, tint = custom ? rgbOf(bubbleColor()) : null;
-    const peak = style === BLUR_LIGHT ? .9775 : custom ? .3 : .115, count = custom ? bubbleCount() : 14;
+    // Each theme's bubbles are white unless you pick a colour; a colour of your own shows a little stronger.
+    const custom = style === CUSTOM, color = bubbleColor(style), own = custom || color !== DEF_BUBBLE;
+    const tint = own ? rgbOf(color) : null, count = bubbleCount(style);
+    const peak = own ? .3 : style === BLUR_LIGHT ? .9775 : .115;
     const rnd = JavaRandom(7), unit = Math.min(w, h), out = [];
     for (let i = 0; i < count; i++) {
       const o = {};
@@ -574,7 +576,7 @@ const background = (() => {
     setStyle(s) {
       if (blend) blend.cancel();
       blend = held = null;
-      style = s; travel = base = last = 0; a = GRADIENTS[0][0]; b = GRADIENTS[0][1]; t0 = performance.now(); timeShift = 0; pace = s === CUSTOM ? bubbleSpeed() : 1;
+      style = s; travel = base = last = 0; a = GRADIENTS[0][0]; b = GRADIENTS[0][1]; t0 = performance.now(); timeShift = 0; pace = bubbleSpeed(s);
       size();
       browserColor();
       cancelAnimationFrame(loop);
@@ -583,7 +585,7 @@ const background = (() => {
     resize: size,
     /** The custom colours or bubbles changed: draw them now, keeping the bubbles where they are. */
     restyle() {
-      const p = style === CUSTOM ? bubbleSpeed() : 1;
+      const p = bubbleSpeed(style);
       if (p !== pace) { timeShift += (performance.now() - t0) / 1000 * PACE * pace; t0 = performance.now(); pace = p; }
       bubbles = makeBubbles();
       browserColor();
@@ -1027,12 +1029,14 @@ let feedWidth = 0, feed = null;
 let swipe = null;
 
 const bgStyle = () => prefs.get('bg_style', COLORFUL);
-// Custom: one colour of your own for the background, and bubbles of your own colour, speed and number.
+// Custom: one colour of your own for the background. Every theme has bubbles of your own colour, speed
+// and number, each theme its own (Custom's keys have no suffix; they were there first).
 const DEF_BG = 0x312E81, DEF_BUBBLE = 0xFFFFFF;
 const customBg = () => prefs.get('custom_bg', DEF_BG);
-const bubbleColor = () => prefs.get('bubble_color', DEF_BUBBLE);
-const bubbleSpeed = () => prefs.get('bubble_speed', 100) / 100;
-const bubbleCount = () => prefs.get('bubble_amount', 14);
+const bubbleKey = (k, s) => (s === CUSTOM ? k : k + '_' + s);
+const bubbleColor = (s) => prefs.get(bubbleKey('bubble_color', s), DEF_BUBBLE);
+const bubbleSpeed = (s) => prefs.get(bubbleKey('bubble_speed', s), 100) / 100;
+const bubbleCount = (s) => prefs.get(bubbleKey('bubble_amount', s), 14);
 const rgbOf = (n) => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 const hexOf = (n) => '#' + (n & 0xFFFFFF).toString(16).padStart(6, '0');
 /** WCAG relative luminance, 0 (black) to 1 (white). */
@@ -3796,7 +3800,7 @@ function showSettings(page) {
     add(s1);
   } else if (page === 'look') {
     const s2 = section('Theme', ['Colorful', 'Light', 'Dark', 'Custom'], [COLORFUL, BLUR_LIGHT, BLUR_DARK, CUSTOM], 'bg_style', COLORFUL, switchTheme);
-    if (bgStyle() === CUSTOM) s2.appendChild(customControls());
+    s2.appendChild(bubbleControls());
     add(s2);
   } else if (page === 'text') {
     add(textControls());
@@ -4285,17 +4289,17 @@ function importFont() {
   input.click();
 }
 
-/** Custom theme: the background's colour, and the bubbles' colour, speed and number. */
-function customControls() {
-  const night = isNight();
+/** The theme's bubbles: their colour, speed and number (and on Custom, the background's colour first). */
+function bubbleControls() {
+  const night = isNight(), s = bgStyle();
   const restyle = () => background.restyle();
-  const box = el('custom', [
-    colorRow('Background', 'custom_bg', DEF_BG, restyle, () => { if (isNight() !== night) switchTheme(); }),
-    colorRow('Bubbles', 'bubble_color', DEF_BUBBLE, restyle),
-    sliderRow('Bubble speed', 'bubble_speed', 0, 300, 10, 100, (v) => (v ? v / 100 + '×' : 'Still'), restyle),
-    sliderRow('Bubble amount', 'bubble_amount', 0, 40, 1, 14, (v) => (v ? String(v) : 'None'), restyle),
-  ]);
-  return box;
+  const rows = [
+    colorRow('Bubbles', bubbleKey('bubble_color', s), DEF_BUBBLE, restyle),
+    sliderRow('Bubble speed', bubbleKey('bubble_speed', s), 0, 300, 10, 100, (v) => (v ? v / 100 + '×' : 'Still'), restyle),
+    sliderRow('Bubble amount', bubbleKey('bubble_amount', s), 0, 40, 1, 14, (v) => (v ? String(v) : 'None'), restyle),
+  ];
+  if (s === CUSTOM) rows.unshift(colorRow('Background', 'custom_bg', DEF_BG, restyle, () => { if (isNight() !== night) switchTheme(); }));
+  return el('custom', rows);
 }
 
 function segmented(labels, values, prefKey, def, onPick, size) {

@@ -37,7 +37,7 @@ final class FeedBackground extends View {
     private final boolean animate;
     private final float density;
     private long t0 = SystemClock.uptimeMillis();
-    private float timeShift, pace = 1f; // Custom: the bubbles' speed, kept smooth when it changes
+    private float timeShift, pace = 1f; // the bubbles' speed, kept smooth when it changes
     private int customBg = 0xFF312E81, bubbleColor = 0xFFFFFF, bubbleCount = BUBBLE_COUNT;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -169,7 +169,10 @@ final class FeedBackground extends View {
         buildBubbles();
     }
 
-    /** Custom: the background's colour, and the bubbles' colour, speed (1 = as usual) and number. */
+    /**
+     * The bubbles' colour, speed (1 = as usual) and number, which every style has; and Custom's
+     * background colour.
+     */
     void setCustom(int bg, int bubbles, float speed, int count) {
         if (speed != pace) {
             long now = SystemClock.uptimeMillis();
@@ -213,9 +216,10 @@ final class FeedBackground extends View {
     private void buildBubbles() {
         Random rnd = new Random(7);
         float unit = Math.min(w, h);
-        boolean custom = style == STYLE_CUSTOM;
-        float peak = custom ? 0.3f : night || style == STYLE_COLOR ? 0.115f : 0.9775f;
-        int count = custom ? bubbleCount : BUBBLE_COUNT, tint = custom ? bubbleColor : 0xFFFFFF;
+        // White unless you pick a colour; a colour of your own shows a little stronger.
+        boolean own = style == STYLE_CUSTOM || bubbleColor != 0xFFFFFF;
+        float peak = own ? 0.3f : night || style == STYLE_COLOR ? 0.115f : 0.9775f;
+        int count = bubbleCount, tint = bubbleColor;
         bubbles = new Bubble[count];
         for (int i = 0; i < count; i++) {
             Bubble b = new Bubble();
