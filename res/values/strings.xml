@@ -1,4 +1,8 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">Verse Feed</string>
+    <string name="widget_daily">Verse of the day</string>
+    <string name="widget_daily_desc">Today’s verse; the arrows read the verses around it</string>
+    <string name="widget_shuffle">Shuffle</string>
+    <string name="widget_shuffle_desc">A random verse; the arrows go back or on to another</string>
 </resources>

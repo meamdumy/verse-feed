@@ -61,7 +61,7 @@ private struct ScreenContent: View {
         case .feed(let mode, let start):
             FeedScreen(app: app, bible: bible, mode: mode, start: start, layer: layer.id)
         case .books:
-            BooksScreen(bible: bible)
+            SearchScreen(bible: bible)
         case .chapters(let b):
             ChaptersScreen(bible: bible, book: b)
         case .verses(let b, let c):
@@ -78,6 +78,8 @@ private struct ScreenContent: View {
             NotesScreen(app: app, bible: bible)
         case .topics:
             TopicsScreen(bible: bible)
+        case .settings(let page):
+            SettingsScreen(page: page)
         }
     }
 }

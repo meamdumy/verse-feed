@@ -26,6 +26,7 @@ final class FeedBackground extends View {
 
     static final int STYLE_COLOR = 0;
     static final int STYLE_BUBBLES = 1;
+    static final int STYLE_CUSTOM = 2; // one colour of your own, with bubbles of your own colour, speed and number
 
     private static final int BUBBLE_COUNT = 14;
     private static final float BLUR_SPREAD = 2.4f; // glow radius / bubble radius
@@ -35,7 +36,9 @@ final class FeedBackground extends View {
     private final boolean night;
     private final boolean animate;
     private final float density;
-    private final long t0 = SystemClock.uptimeMillis();
+    private long t0 = SystemClock.uptimeMillis();
+    private float timeShift, pace = 1f; // Custom: the bubbles' speed, kept smooth when it changes
+    private int customBg = 0xFF312E81, bubbleColor = 0xFFFFFF, bubbleCount = BUBBLE_COUNT;
 
     private final Paint fill = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint shaded = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -166,9 +169,37 @@ final class FeedBackground extends View {
         buildBubbles();
     }
 
+    /** Custom: the background's colour, and the bubbles' colour, speed (1 = as usual) and number. */
+    void setCustom(int bg, int bubbles, float speed, int count) {
+        if (speed != pace) {
+            long now = SystemClock.uptimeMillis();
+            timeShift += (now - t0) / 1000f * PACE * pace;
+            t0 = now;
+            pace = speed;
+        }
+        boolean rebuild = bubbles != bubbleColor || count != bubbleCount;
+        customBg = bg | 0xFF000000;
+        bubbleColor = bubbles & 0xFFFFFF;
+        bubbleCount = count;
+        buildFill();
+        if (rebuild && w > 0) buildBubbles();
+        invalidate();
+    }
+
+    /** The custom background's ends: a little lighter at the top left, a little darker at the bottom right. */
+    static int[] customEnds(int c) {
+        int r = (c >> 16) & 0xFF, g = (c >> 8) & 0xFF, b = c & 0xFF;
+        int up = 0xFF000000 | (Math.round(r + (255 - r) * 0.1f) << 16) | (Math.round(g + (255 - g) * 0.1f) << 8) | Math.round(b + (255 - b) * 0.1f);
+        int down = 0xFF000000 | (Math.round(r * 0.72f) << 16) | (Math.round(g * 0.72f) << 8) | Math.round(b * 0.72f);
+        return new int[]{up, down};
+    }
+
     private void buildFill() {
         if (w <= 0 || h <= 0) return;
-        if (style == STYLE_COLOR) {
+        if (style == STYLE_CUSTOM) {
+            int[] e = customEnds(customBg);
+            fill.setShader(new LinearGradient(0, 0, w, h, e[0], e[1], Shader.TileMode.CLAMP));
+        } else if (style == STYLE_COLOR) {
             fill.setShader(new LinearGradient(0, 0, w, h, colorA, colorB, Shader.TileMode.CLAMP));
         } else {
             int[] c = night
@@ -182,9 +213,11 @@ final class FeedBackground extends View {
     private void buildBubbles() {
         Random rnd = new Random(7);
         float unit = Math.min(w, h);
-        float peak = night || style == STYLE_COLOR ? 0.115f : 0.9775f;
-        bubbles = new Bubble[BUBBLE_COUNT];
-        for (int i = 0; i < BUBBLE_COUNT; i++) {
+        boolean custom = style == STYLE_CUSTOM;
+        float peak = custom ? 0.3f : night || style == STYLE_COLOR ? 0.115f : 0.9775f;
+        int count = custom ? bubbleCount : BUBBLE_COUNT, tint = custom ? bubbleColor : 0xFFFFFF;
+        bubbles = new Bubble[count];
+        for (int i = 0; i < count; i++) {
             Bubble b = new Bubble();
             b.depth = 0.25f + rnd.nextFloat() * 0.75f; // nearer bubbles are bigger and faster
             float core = unit * (0.04f + 0.16f * b.depth * rnd.nextFloat() + 0.03f * b.depth);
@@ -198,8 +231,8 @@ final class FeedBackground extends View {
             b.sway = density * (6f + 10f * rnd.nextFloat());
             float a = peak * (0.6f + 0.4f * rnd.nextFloat());
             b.body = new RadialGradient(0, 0, b.r,
-                    new int[]{white(a), white(a * 0.88f), white(a * 0.61f), white(a * 0.32f),
-                            white(a * 0.12f), white(0f)},
+                    new int[]{tint(a, tint), tint(a * 0.88f, tint), tint(a * 0.61f, tint), tint(a * 0.32f, tint),
+                            tint(a * 0.12f, tint), tint(0f, tint)},
                     new float[]{0f, 0.2f, 0.4f, 0.6f, 0.8f, 1f}, Shader.TileMode.CLAMP);
             bubbles[i] = b;
         }
@@ -209,7 +242,7 @@ final class FeedBackground extends View {
     protected void onDraw(Canvas c) {
         if (w <= 0 || h <= 0) return;
         c.drawRect(0, 0, w, h, fill);
-        float time = (SystemClock.uptimeMillis() - t0) / 1000f * PACE;
+        float time = (SystemClock.uptimeMillis() - t0) / 1000f * PACE * pace + timeShift;
         if (bubbles == null) return;
         for (Bubble b : bubbles) {
             float span = h + 2 * b.r;
@@ -236,8 +269,8 @@ final class FeedBackground extends View {
         return r < 0 ? r + m : r;
     }
 
-    private static int white(float a) {
-        return (Math.round(Math.max(0f, Math.min(1f, a)) * 255) << 24) | 0xFFFFFF;
+    private static int tint(float a, int rgb) {
+        return (Math.round(Math.max(0f, Math.min(1f, a)) * 255) << 24) | (rgb & 0xFFFFFF);
     }
 
     private static int lerp(int a, int b, float t) {

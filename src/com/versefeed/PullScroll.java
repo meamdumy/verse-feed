@@ -21,17 +21,27 @@ final class PullScroll extends ScrollView {
         void onPull();
     }
 
+    /** A pull down from the top (Home's search): progress as it goes, then whether it was let go far enough. */
+    interface TopListener {
+        void onTopProgress(float progress);
+
+        void onTopRelease(boolean open);
+    }
+
     private static final float RESISTANCE = 0.45f;
 
     private final float threshold;
     private final int slop;
     private Listener listener;
-    private float downY, lastY, pullStartY, lift;
-    private boolean pulling;
+    private TopListener top;
+    private float downY, downX, lastY, pullStartY, lift;
+    private boolean pulling, pullingDown, sideways;
+    private final float topThreshold;
 
     PullScroll(Context c) {
         super(c);
         threshold = 80 * c.getResources().getDisplayMetrics().density;
+        topThreshold = 110 * c.getResources().getDisplayMetrics().density;
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
         setOverScrollMode(OVER_SCROLL_NEVER);
     }
@@ -40,16 +50,39 @@ final class PullScroll extends ScrollView {
         listener = l;
     }
 
+    void setTopListener(TopListener l) {
+        top = l;
+    }
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
         switch (e.getActionMasked()) {
             case MotionEvent.ACTION_DOWN:
                 downY = lastY = e.getY();
-                pulling = false;
+                downX = e.getX();
+                pulling = pullingDown = sideways = false;
                 lift = 0;
                 break;
             case MotionEvent.ACTION_MOVE: {
                 float y = e.getY();
+                if (!pulling && !pullingDown && !sideways && Math.abs(e.getX() - downX) > slop
+                        && Math.abs(e.getX() - downX) > Math.abs(y - downY)) sideways = true;
+                if (top != null && !pulling && !pullingDown && !sideways && y > lastY && y - downY > slop
+                        && !canScrollVertically(-1)) {
+                    // At the top and dragging down: the search comes down with the finger.
+                    pullingDown = true;
+                    pullStartY = y;
+                    MotionEvent cancel = MotionEvent.obtain(e);
+                    cancel.setAction(MotionEvent.ACTION_CANCEL);
+                    super.dispatchTouchEvent(cancel);
+                    cancel.recycle();
+                }
+                if (pullingDown) {
+                    lastY = y;
+                    lift = Math.max(0f, y - pullStartY);
+                    top.onTopProgress(Math.min(1.6f, lift / topThreshold));
+                    return true;
+                }
                 if (!pulling && y < lastY && downY - y > slop && !canScrollVertically(1)) {
                     // At the bottom and still dragging up: take over from the scroll view/buttons.
                     pulling = true;
@@ -71,6 +104,11 @@ final class PullScroll extends ScrollView {
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
+                if (pullingDown) {
+                    pullingDown = false;
+                    top.onTopRelease(e.getActionMasked() == MotionEvent.ACTION_UP && lift >= topThreshold * 0.7f);
+                    return true;
+                }
                 if (pulling) {
                     pulling = false;
                     boolean fire = e.getActionMasked() == MotionEvent.ACTION_UP && lift >= threshold;

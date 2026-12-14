@@ -35,6 +35,7 @@ struct RootView: View {
 
             if let bible = app.bible {
                 ScreensView(app: app, bible: bible, current: app.screenID, beside: app.beside?.id)
+                    .id(app.styleVersion) // text or colours changed: every screen made again
                     .ignoresSafeArea()
 
                 StatusFade(app: app, light: app.theme.isLight, shown: !app.screen.isFeed)
@@ -59,7 +60,7 @@ struct RootView: View {
                 VStack {
                     Spacer()
                     Text(s)
-                        .font(.system(size: 14)).foregroundStyle(app.ui.text)
+                        .font(.app(size: 14)).foregroundStyle(app.ui.text)
                         .multilineTextAlignment(.center)
                         .padding(.horizontal, 18).padding(.vertical, 11)
                         .background(Capsule().fill(.regularMaterial))
@@ -72,8 +73,19 @@ struct RootView: View {
                 .zIndex(1)
             }
 
-            if app.settingsShown {
-                SettingsOverlay()
+            if let bible = app.bible, app.spot > 0 || app.spotOpen {
+                SpotlightOverlay(bible: bible)
+                    .zIndex(1.5)
+            }
+
+            if let bible = app.bible, app.filterOpen {
+                FilterSheet(filter: app.searchFilter, bible: bible)
+                    .zIndex(2.5)
+            }
+
+            if let c = app.compare, let bible = app.bible {
+                CompareOverlay(bible: bible, compare: c)
+                    .id(c.verse)
                     .zIndex(2)
             }
 
@@ -97,7 +109,7 @@ struct RootView: View {
                     .zIndex(3)
                 #if DEBUG
                 if let b = app.bible {
-                    VStack { Text("selftest " + Likes.selfTest(b)); Text("algorithm " + app.algorithmTest) }.font(.system(size: 6)).opacity(0.02)
+                    VStack { Text("selftest " + Likes.selfTest(b)); Text("algorithm " + app.algorithmTest) }.font(.app(size: 6)).opacity(0.02)
                         .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topTrailing)
                         .allowsHitTesting(false)
                         .zIndex(3)
@@ -109,6 +121,8 @@ struct RootView: View {
             }
         }
         .background(SwipeCatcher(app: app))
+        // A verse tapped on a widget (versefeed://verse/JHN%203:16): that verse, in context.
+        .onOpenURL { url in app.openURL(url) }
         // Only the note card uses the keyboard, and it stays where it is: nothing here makes room for it
         // (which would lay everything out again on each frame of the keyboard sliding up).
         .ignoresSafeArea(.keyboard)
@@ -128,7 +142,7 @@ extension AnyTransition {
     }
 }
 
-/// The universal bottom bar (TikTok-style): Home, Read, Shuffle, Go to. A glowing indicator glides
+/// The universal bottom bar (TikTok-style): Home, Read, Shuffle, Search. A glowing indicator glides
 /// to the active tab and its icon pops.
 struct BottomBar: View {
     @EnvironmentObject var app: AppState
@@ -139,7 +153,7 @@ struct BottomBar: View {
     static let height: CGFloat = 4 + 4 + 9 + 36 + 10
 
     private let icons = ["house.fill", "book.closed.fill", "shuffle", "magnifyingglass"]
-    private let names = ["Home", "Read", "Shuffle", "Go to"]
+    private let names = ["Home", "Read", "Shuffle", "Search"]
 
     var body: some View {
         let active = app.screen.tab
@@ -152,7 +166,7 @@ struct BottomBar: View {
                         Color.clear.frame(width: 32, height: 4)
                             .padding(.bottom, 9)
                         Image(systemName: icons[i])
-                            .font(.system(size: 30, weight: .semibold))
+                            .font(.system(size: 30, weight: .semibold)) // the bar keeps its size
                             .foregroundStyle(i == active ? c.text : c.subtext)
                             .scaleEffect(i == active ? 1 : 0.9)
                             .frame(height: 36)
@@ -184,126 +198,6 @@ struct BottomBar: View {
                 .overlay(alignment: .top) { Rectangle().fill(c.stroke).frame(height: 0.5) }
                 .ignoresSafeArea(edges: .bottom)
         }
-    }
-}
-
-/// The settings card. It grows out of the gear (top right of Home) while the screen dims.
-struct SettingsOverlay: View {
-    @EnvironmentObject var app: AppState
-    @State private var shown = false
-    @State private var reminderOn = UserDefaults.standard.integer(forKey: Reminder.key) != 0
-
-    var body: some View {
-        let c = app.ui
-        ZStack(alignment: .top) {
-            Color.black.opacity(shown ? 0.4 : 0)
-                .ignoresSafeArea()
-                .onTapGesture { app.closeSettings() }
-
-            FitOrScroll(maxHeight: UIScreen.main.bounds.height - 300) { // clear of the bottom bar
-            VStack(alignment: .leading, spacing: 0) {
-                Text("Settings").font(.system(size: 20, weight: .bold)).foregroundStyle(c.text)
-                    .popIn(shown, delay: 0.06)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    label("Translation")
-                    Segmented(options: Translation.allCases.map(\.abbr),
-                              selected: app.translation.rawValue) { app.setTranslation(Translation(rawValue: $0) ?? .web) }
-                    Text(app.translationStatus)
-                        .font(.system(size: 13)).foregroundStyle(c.subtext)
-                        .padding(.top, 8).padding(.leading, 4)
-                        .transaction { $0.animation = nil } // changes in place, no ghosting
-                }
-                .popIn(shown, delay: 0.10)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    label("Theme")
-                    Segmented(options: ThemeStyle.allCases.map(\.label),
-                              selected: app.theme.rawValue) { app.setTheme(ThemeStyle(rawValue: $0) ?? .colorful) }
-                }
-                .popIn(shown, delay: 0.145)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    label("Shuffle algorithm")
-                    Segmented(options: ["On", "Off"], selected: app.algorithmOn ? 0 : 1) { app.setAlgorithm($0 == 0) }
-                    Text(app.algorithmState)
-                        .font(.system(size: 13)).foregroundStyle(c.subtext)
-                        .padding(.top, 8).padding(.leading, 4)
-                        .transaction { $0.animation = nil } // changes in place, no ghosting
-                    ClearButton(label: "Clear algorithm") { app.clearAlgorithm() }
-                        .padding(.top, 10)
-                }
-                .popIn(shown, delay: 0.19)
-
-                VStack(alignment: .leading, spacing: 0) {
-                    label("Reading progress")
-                    ProgressLine(tracker: app.tracker)
-                    ClearButton(label: "Clear progress") { app.tracker.clearReading() }
-                        .padding(.top, 10)
-                }
-                .popIn(shown, delay: 0.235)
-
-                // A notification with the verse of the day each morning (off until turned on).
-                VStack(alignment: .leading, spacing: 0) {
-                    label("Daily reminder")
-                    Segmented(options: ["On", "Off"], selected: reminderOn ? 0 : 1) { i in
-                        let on = i == 0
-                        reminderOn = on
-                        guard let b = app.bible else { return }
-                        app.reminder.set(on, b) { ok in
-                            reminderOn = ok
-                            if on && !ok { app.say("Allow notifications for Verse Feed to get the daily reminder") }
-                        }
-                    }
-                    Text(reminderOn ? "The verse of the day, each morning" : "Get the verse of the day as a notification")
-                        .font(.system(size: 13)).foregroundStyle(c.subtext)
-                        .padding(.horizontal, 4).padding(.top, 8)
-                }
-                .popIn(shown, delay: 0.28)
-
-                // The tour of Home that opens the first time, again.
-                VStack(alignment: .leading, spacing: 0) {
-                    label("Help")
-                    Button {
-                        app.closeSettings()
-                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.25) { app.showTour() }
-                    } label: {
-                        Text("Replay tutorial")
-                            .font(.system(size: 14, weight: .bold))
-                            .foregroundStyle(c.text)
-                            .frame(maxWidth: .infinity)
-                            .padding(.vertical, 13)
-                            .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(c.track))
-                    }
-                    .buttonStyle(BounceStyle())
-                }
-                .popIn(shown, delay: 0.325)
-            }
-            .padding(.horizontal, 18).padding(.top, 16).padding(.bottom, 20)
-            }
-            .frame(width: min(360, UIScreen.main.bounds.width - 32))
-            .background(RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet))
-            .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(c.stroke, lineWidth: 1))
-            .shadow(color: .black.opacity(0.25), radius: 24, y: 10)
-            .accessibilityElement(children: .contain)
-            .accessibilityIdentifier("SettingsCard")
-            .padding(.top, 90) // below the title and the gear
-            // Grows out of the gear and shrinks back into it. The overlay stays on screen while it
-            // does: SwiftUI animates only a removed view's own transition, not those inside it.
-            .scaleEffect(shown ? 1 : 0.55, anchor: UnitPoint(x: 0.92, y: 0))
-            .opacity(shown ? 1 : 0)
-        }
-        .onAppear { withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { shown = true } }
-        .onChange(of: app.settingsOpen) { _, open in
-            withAnimation(open ? .spring(response: 0.34, dampingFraction: 0.78) : .easeIn(duration: 0.18)) { shown = open }
-        }
-    }
-
-    private func label(_ s: String) -> some View {
-        Text(s.uppercased())
-            .font(.system(size: 12, weight: .bold)).tracking(1.2)
-            .foregroundStyle(app.ui.subtext)
-            .padding(.top, 18).padding(.bottom, 8).padding(.leading, 4)
     }
 }
 
@@ -367,7 +261,7 @@ struct ClearButton: View {
                 .offset(x: inset)
                 .opacity(trailAlpha)
             Text(words)
-                .font(Font.system(size: 14, weight: .bold))
+                .font(Font.app(size: 14, weight: .bold))
                 .foregroundStyle(app.ui.text)
                 .lineLimit(1)
                 .frame(maxWidth: .infinity)
@@ -380,7 +274,7 @@ struct ClearButton: View {
                                      startPoint: .topLeading, endPoint: .bottomTrailing))
                 .overlay(
                     Image(systemName: "chevron.right")
-                        .font(.system(size: 15, weight: .heavy))
+                        .font(.app(size: 15, weight: .heavy))
                         .foregroundStyle(.white)
                         .rotationEffect(.degrees(back ? 180 : 0)))
                 .frame(width: s, height: s)
@@ -492,7 +386,7 @@ struct Segmented: View {
                     withAnimation(.spring(response: 0.3, dampingFraction: 0.8)) { onSelect(i) }
                 } label: {
                     Text(title)
-                        .font(.system(size: 14, weight: .bold))
+                        .font(.app(size: 14, weight: .bold))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .foregroundStyle(i == selected ? Color.white : c.text)

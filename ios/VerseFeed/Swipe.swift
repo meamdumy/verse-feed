@@ -33,6 +33,7 @@ extension AppState {
         if dir < 0 {
             switch screen {
             case .saved, .streak, .stats, .notes, .topics: return .home
+            case .settings(let p): return p.isEmpty ? .home : .settings("")
             case .testament: return .stats
             case .feed(let m, _) where m.isList: return m.listPage
             case .feed(.linked, _):

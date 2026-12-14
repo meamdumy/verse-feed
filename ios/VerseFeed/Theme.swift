@@ -5,10 +5,57 @@ enum ThemeStyle: Int, CaseIterable, Identifiable {
     case colorful = 0
     case blurLight = 1
     case blurDark = 2
+    case custom = 3 // one colour of your own (see Custom)
 
     var id: Int { rawValue }
-    var label: String { ["Colorful", "Blur light", "Blur dark"][rawValue] }
-    var isLight: Bool { self == .blurLight }
+    var label: String { ["Colorful", "Light", "Dark", "Custom"][rawValue] }
+    /// Light UI (dark words): Light, or a custom colour pale enough for them.
+    var isLight: Bool { self == .blurLight || (self == .custom && Custom.isLight(Custom.background)) }
+}
+
+/// The Custom theme: the background's colour, and the bubbles' colour, speed and number.
+enum Custom {
+    static let defaultBackground: UInt32 = 0x312E81, defaultBubbles: UInt32 = 0xFFFFFF
+
+    private static func color(_ key: String, _ def: UInt32) -> UInt32 {
+        let d = UserDefaults.standard
+        return d.object(forKey: key) == nil ? def : UInt32(truncatingIfNeeded: d.integer(forKey: key)) & 0xFFFFFF
+    }
+
+    static var background: UInt32 { color("custom_bg", defaultBackground) }
+    static var bubbles: UInt32 { color("bubble_color", defaultBubbles) }
+    /// 0 (still) to 3; 1 as usual.
+    static var speed: Double {
+        let d = UserDefaults.standard
+        return d.object(forKey: "bubble_speed") == nil ? 1 : Double(max(0, min(300, d.integer(forKey: "bubble_speed")))) / 100
+    }
+    /// 0 to 40; 14 as usual.
+    static var count: Int {
+        let d = UserDefaults.standard
+        return d.object(forKey: "bubble_amount") == nil ? 14 : max(0, min(40, d.integer(forKey: "bubble_amount")))
+    }
+
+    /// WCAG relative luminance above which dark words read better than white ones (as on Android and the web).
+    static func isLight(_ c: UInt32) -> Bool {
+        func lin(_ v: UInt32) -> Double {
+            let x = Double(v & 0xFF) / 255
+            return x <= 0.03928 ? x / 12.92 : pow((x + 0.055) / 1.055, 2.4)
+        }
+        return 0.2126 * lin(c >> 16) + 0.7152 * lin(c >> 8) + 0.0722 * lin(c) > 0.36
+    }
+
+    /// The background's two ends: a little lighter at the top left, a little darker at the bottom right.
+    static func ends(_ c: UInt32) -> PalettePair {
+        let base = RGB.hex(c)
+        return PalettePair(a: base.mix(RGB(r: 1, g: 1, b: 1), 0.1), b: RGB(r: base.r * 0.72, g: base.g * 0.72, b: base.b * 0.72))
+    }
+
+    static func hex(_ c: Color) -> UInt32 {
+        var r: CGFloat = 0, g: CGFloat = 0, b: CGFloat = 0, a: CGFloat = 0
+        UIColor(c).getRed(&r, green: &g, blue: &b, alpha: &a)
+        func v(_ x: CGFloat) -> UInt32 { UInt32(max(0, min(255, (x * 255).rounded()))) }
+        return (v(r) << 16) | (v(g) << 8) | v(b)
+    }
 }
 
 struct RGB: Equatable {
@@ -85,6 +132,8 @@ struct FeedColors {
 
     static func of(_ s: ThemeStyle) -> FeedColors {
         switch s {
+        case .custom:
+            return of(s.isLight ? .blurLight : .colorful)
         case .blurLight:
             let ink = Color(red: 0.114, green: 0.125, blue: 0.145)
             return FeedColors(text: ink, sub: ink.opacity(0.6), boxFill: Color.white.opacity(0.62),

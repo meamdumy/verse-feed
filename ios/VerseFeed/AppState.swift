@@ -36,11 +36,12 @@ enum Screen: Equatable {
     case testament(Int) // a testament's books, from Statistics
     case notes // your notes (part of Home)
     case topics // your top ten topics (part of Home)
+    case settings(String) // Settings ("") and its pages (part of Home)
 
     /// The pages off Home: Back (or a swipe to the right) returns to it.
     var isHomePage: Bool {
         switch self {
-        case .saved, .streak, .stats, .testament, .notes, .topics: return true
+        case .saved, .streak, .stats, .testament, .notes, .topics, .settings: return true
         default: return false
         }
     }
@@ -53,7 +54,7 @@ enum Screen: Equatable {
     /// Which bottom-bar tab this screen belongs to.
     var tab: Int {
         switch self {
-        case .home, .saved, .streak, .stats, .testament, .notes, .topics: return 0
+        case .home, .saved, .streak, .stats, .testament, .notes, .topics, .settings: return 0
         case .feed(let m0, _):
             let m = m0 == .linked ? FeedMode.linkedFrom : m0
             return m == .read ? 1 : m == .shuffle ? 2 : 0
@@ -73,6 +74,17 @@ final class AppState: ObservableObject {
     @Published var settingsOpen = false
     /// The settings card is on screen: true from opening until its closing animation has finished.
     @Published var settingsShown = false
+    // The one search: its words and filter (shared by the Search tab and the search over Home).
+    let searchFilter = SearchFilter()
+    @Published var searchQuery = ""
+    @Published var savedQuery = "" // Saved verses' own search
+    @Published var compare: CompareInfo? // the verse whose translations are being compared
+    @Published var compareLeaving = false
+    @Published var filterOpen = false
+    /// The search over Home: how far it has come down (0 to 1, more while still pulling), and whether it's open.
+    @Published var spot: CGFloat = 0
+    @Published var spotOpen = false
+    @Published var styleVersion = 0 // bumped when every screen has to be made again (text, custom colour)
     @Published var translationStatus = ""
     @Published var homeScrollToBottom = false
     @Published var homeScrollToTop = 0 // bumped when Home is tapped while already on Home
@@ -154,6 +166,7 @@ final class AppState: ObservableObject {
     private var translationGen = 0
 
     init() {
+        Fonts.load()
         theme = ThemeStyle(rawValue: UserDefaults.standard.integer(forKey: "bg_style")) ?? .colorful
         translation = Translation(rawValue: UserDefaults.standard.integer(forKey: "translation")) ?? .web
         let t = translation
@@ -195,7 +208,7 @@ final class AppState: ObservableObject {
         case "daily": screen = .feed(.daily, dailyIndex)
         case "books": screen = .books
         case "chapters": screen = .chapters(Bible.psalms)
-        case "settings": settingsOpen = true; settingsShown = true
+        case "settings": screen = .settings("")
         case "saved":
             if let b = bible, likes.count == 0 { for i in [0, 1, 8, 26136, 14236] { likes.add(Likes.id(b, i), time: Int64(1_700_000_000_000 + i)) } }
             screen = .saved
@@ -272,6 +285,9 @@ final class AppState: ObservableObject {
     func back() {
         finishSwipe()
         if settingsOpen { closeSettings(); return }
+        if filterOpen { filterOpen = false; return }
+        if spotOpen { closeSpot(); return }
+        if compare != nil { closeCompare(); return }
         if noteEditing != nil { closeNote(noteDraft); return }
         if tourOn { closeTour(); return }
         switch screen {
@@ -281,6 +297,7 @@ final class AppState: ObservableObject {
             else { go(m.isList ? m.listPage : .home, from: .leading) }
         case .testament: go(.stats, from: .leading)
         case .saved, .streak, .stats, .notes, .topics: go(.home, from: .leading)
+        case .settings(let p): go(p.isEmpty ? .home : .settings(""), from: .leading)
         case .books: go(browseReturn, from: .leading)
         case .chapters: go(.books, from: .leading)
         case .verses(let b, _):
@@ -493,17 +510,76 @@ final class AppState: ObservableObject {
 
     // MARK: settings
 
+    /// The search over Home, let go far enough down: it comes the rest of the way, with the keyboard.
+    func openSpot() {
+        if hitchLog { HitchMeter.shared.mark("spot open") }
+        withAnimation(UIAccessibility.isReduceMotionEnabled ? nil : .spring(response: 0.32, dampingFraction: 0.8)) {
+            spot = 1
+            spotOpen = true
+        }
+    }
+
+    /// Back up and away; at once when a result was opened.
+    func closeSpot(animated: Bool = true) {
+        guard spot > 0 || spotOpen else { return }
+        UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
+        withAnimation(animated && !UIAccessibility.isReduceMotionEnabled ? .easeIn(duration: 0.24) : nil) {
+            spot = 0
+            spotOpen = false
+        }
+    }
+
+    /// versefeed://verse/JHN%203:16, from a widget: that verse in context (once the Bible has loaded).
+    func openURL(_ url: URL) {
+        guard url.scheme == "versefeed", url.host == "verse" else { return }
+        let ref = url.path.removingPercentEncoding?.trimmingCharacters(in: CharacterSet(charactersIn: "/")) ?? ""
+        guard let b = bible else {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in self?.openURL(url) }
+            return
+        }
+        let parts = ref.split(separator: " ")
+        guard parts.count == 2, let book = b.codes[String(parts[0])] else { return }
+        let cv = parts[1].split(separator: ":")
+        guard cv.count == 2, let c = Int(cv[0]), let v = Int(cv[1]) else { return }
+        let i = b.indexOf(book, c, v) ?? b.indexAtOrAfter(book, c, v)
+        closeSpot(animated: false)
+        filterOpen = false
+        if noteEditing != nil { closeNote(noteDraft) }
+        if compare != nil { closeCompare() }
+        openLinked(i)
+    }
+
+    /// Settings is a screen of its own now (it was a card over Home).
     func openSettings() {
         if hitchLog { HitchMeter.shared.mark("settings open") }
-        settingsShown = true // the card animates itself in
-        withAnimation(.spring(response: 0.34, dampingFraction: 0.78)) { settingsOpen = true }
+        go(.settings(""), from: .trailing)
     }
 
     func closeSettings() {
-        withAnimation(.easeIn(duration: 0.18)) { settingsOpen = false } // the gear turns back, the card shrinks
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.2) { [weak self] in
-            if let self, !self.settingsOpen { self.settingsShown = false }
+        settingsOpen = false
+        settingsShown = false
+    }
+
+    /// Text size, lines or font changed: every screen is made again with them, under a picture of the old
+    /// look that fades away.
+    func textChanged() {
+        Fonts.load()
+        restyle()
+    }
+
+    /// Everything drawn again in the colours and fonts there are now (the custom colour went light or dark,
+    /// the text changed). A picture of the old look covers the change and fades away.
+    func restyle() {
+        finishSwipe()
+        let cover = coverScreen()
+        var tx = Transaction()
+        tx.disablesAnimations = true
+        withTransaction(tx) {
+            styleVersion += 1
+            screenID = UUID()
+            objectWillChange.send()
         }
+        if let cover { dissolve(cover, duration: 0.35, delay: 0.05) }
     }
 
     /// A live picture of the screen as it is right now, laid over the app (it also blocks taps).

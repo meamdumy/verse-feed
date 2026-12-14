@@ -37,16 +37,16 @@ struct BrowseHeader: View {
                 if showBack {
                     Button { app.back() } label: {
                         Image(systemName: "chevron.left")
-                            .font(.system(size: 20, weight: .semibold))
+                            .font(.app(size: 20, weight: .semibold))
                             .foregroundStyle(c.text)
                             .frame(width: 44, height: 44)
                     }
                     .accessibilityLabel("Back")
                 }
-                Text(title).font(.system(size: 26, weight: .bold)).foregroundStyle(c.text)
+                Text(title).font(.app(size: 26, weight: .bold)).foregroundStyle(c.text)
             }
             if let subtitle {
-                Text(subtitle).font(.system(size: 14)).foregroundStyle(c.subtext)
+                Text(subtitle).font(.app(size: 14)).foregroundStyle(c.subtext)
                     .padding(.leading, showBack ? 48 : 0).padding(.bottom, 10)
             }
         }
@@ -68,7 +68,7 @@ private struct TileGrid: View {
             ForEach(Array(labels.enumerated()), id: \.offset) { i, label in
                 Button { onTap(i) } label: {
                     Text(label)
-                        .font(.system(size: 15))
+                        .font(.app(size: 15))
                         .lineLimit(1)
                         .minimumScaleFactor(0.8)
                         .foregroundStyle(c.text)
@@ -92,7 +92,7 @@ private struct SectionLabel: View {
     let color: Color
     var body: some View {
         Text(text.uppercased())
-            .font(.system(size: 12, weight: .bold)).tracking(1.2)
+            .font(.app(size: 12, weight: .bold)).tracking(1.2)
             .foregroundStyle(color)
             .padding(.top, 18).padding(.bottom, 8).padding(.leading, 4)
     }
@@ -155,10 +155,10 @@ struct BooksScreen: View {
             let needle = RefSearch.normalize(query.trimmingCharacters(in: .whitespaces))
             if RefSearch.letterCount(needle) >= 3 {
                 if searching {
-                    Text("Searching verses\u{2026}").font(.system(size: 13)).foregroundStyle(c.subtext).padding(.top, 8)
+                    Text("Searching verses\u{2026}").font(.app(size: 13)).foregroundStyle(c.subtext).padding(.top, 8)
                 } else if textTotal > 0 {
                     Text("VERSES \u{00B7} \(textTotal > textHits.count ? "\(textHits.count)+" : "\(textTotal)") \(textTotal == 1 ? "match" : "matches")")
-                        .font(.system(size: 13, weight: .bold)).tracking(0.8)
+                        .font(.app(size: 13, weight: .bold)).tracking(0.8)
                         .foregroundStyle(c.subtext).padding(.top, 10)
                     ForEach(textHits, id: \.self) { idx in
                         resultRow(bible.ref(idx), highlight(bible.text[idx], needle), lines: 3) {
@@ -166,10 +166,10 @@ struct BooksScreen: View {
                         }
                     }
                 } else if hits.isEmpty {
-                    Text("No matches").font(.system(size: 13)).foregroundStyle(c.subtext).padding(.top, 8)
+                    Text("No matches").font(.app(size: 13)).foregroundStyle(c.subtext).padding(.top, 8)
                 }
             } else if hits.isEmpty {
-                Text("No matches").font(.system(size: 13)).foregroundStyle(c.subtext).padding(.top, 8)
+                Text("No matches").font(.app(size: 13)).foregroundStyle(c.subtext).padding(.top, 8)
             }
         }
         .padding(.top, 10)
@@ -224,7 +224,7 @@ struct BooksScreen: View {
             let len = norm.distance(from: r.lowerBound, to: r.upperBound)
             let s = a.index(a.startIndex, offsetByCharacters: lo)
             let e = a.index(s, offsetByCharacters: len)
-            a[s..<e].font = .system(size: 14, weight: .bold)
+            a[s..<e].font = .app(size: 14, weight: .bold)
             a[s..<e].foregroundColor = app.ui.text
             searchStart = r.upperBound
         }
@@ -235,8 +235,8 @@ struct BooksScreen: View {
         let c = app.ui
         return Button(action: action) {
             VStack(alignment: .leading, spacing: 3) {
-                Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(c.text)
-                Text(subtitle).font(.system(size: 14)).foregroundStyle(c.subtext).lineLimit(lines)
+                Text(title).font(.app(size: 16, weight: .bold)).foregroundStyle(c.text)
+                Text(subtitle).font(.app(size: 14)).foregroundStyle(c.subtext).lineLimit(lines)
                     .multilineTextAlignment(.leading)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -276,6 +276,24 @@ struct VersesScreen: View {
         BrowseScaffold(title: title, subtitle: "Choose a verse to start scrolling from", showBack: true) {
             TileGrid(labels: (start..<end).map { String(bible.verse[$0]) }, columns: 5, indexOffset: 0) {
                 app.go(.feed(.read, start + $0), from: .trailing)
+            }
+        }
+    }
+}
+
+/// The books of both testaments, as tiles (under the Search tab's bar until you type).
+struct BookTiles: View {
+    @EnvironmentObject var app: AppState
+    let bible: Bible
+
+    var body: some View {
+        let c = app.ui
+        VStack(alignment: .leading, spacing: 0) {
+            SectionLabel(text: "Old Testament", color: c.subtext)
+            TileGrid(labels: Array(Bible.names[0..<Bible.oldTestamentCount]), columns: 2, indexOffset: 0) { app.openBook($0) }
+            SectionLabel(text: "New Testament", color: c.subtext)
+            TileGrid(labels: Array(Bible.names[Bible.oldTestamentCount...]), columns: 2, indexOffset: 20) {
+                app.openBook(Bible.oldTestamentCount + $0)
             }
         }
     }

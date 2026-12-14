@@ -56,6 +56,11 @@ final class VersePager extends FrameLayout {
         /** Two quick taps on the current page (each further quick tap counts again). */
         default void onDoubleTap(float x, float y) {
         }
+
+        /** A finger held still on the current page; true if it was used (no tap follows then). */
+        default boolean onHold(float x, float y) {
+            return false;
+        }
     }
 
     private static final float DISTANCE_THRESHOLD = 0.12f; // fraction of the height
@@ -168,8 +173,47 @@ final class VersePager extends FrameLayout {
         layoutPages();
     }
 
+    // Holding a verse still opens its notes (see Listener.onHold).
+    private float holdX, holdY;
+    private boolean held;
+    private final Runnable hold = () -> {
+        if (dragging || listener == null) return;
+        if (listener.onHold(holdX, holdY)) {
+            held = true;
+            tapTime = 0;
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS);
+            // The buttons under the finger shouldn't also take it as a tap.
+            MotionEvent cancel = MotionEvent.obtain(0, 0, MotionEvent.ACTION_CANCEL, holdX, holdY, 0);
+            for (int i = 0; i < getChildCount(); i++) getChildAt(i).dispatchTouchEvent(cancel);
+            cancel.recycle();
+        }
+    };
+
     @Override
     public boolean dispatchTouchEvent(MotionEvent e) {
+        switch (e.getActionMasked()) {
+            case MotionEvent.ACTION_DOWN:
+                held = false;
+                holdX = e.getX();
+                holdY = e.getY();
+                removeCallbacks(hold);
+                postDelayed(hold, 450);
+                break;
+            case MotionEvent.ACTION_MOVE:
+                if (Math.hypot(e.getX() - holdX, e.getY() - holdY) > touchSlop) removeCallbacks(hold);
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+            case MotionEvent.ACTION_POINTER_DOWN:
+                removeCallbacks(hold);
+                break;
+            default:
+                break;
+        }
+        if (held) {
+            if (e.getActionMasked() == MotionEvent.ACTION_UP || e.getActionMasked() == MotionEvent.ACTION_CANCEL) held = false;
+            return true; // the rest of a hold is the hold's
+        }
         if (e.getActionMasked() == MotionEvent.ACTION_DOWN) {
             if (velocity == null) velocity = VelocityTracker.obtain();
             else velocity.clear();

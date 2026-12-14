@@ -21,25 +21,34 @@ import java.time.LocalDate;
 import java.time.LocalTime;
 
 /**
- * The daily notification (off unless turned on in Settings): the verse of the day, once a day, in the
- * morning. No alarm: the system runs this job about once an hour whenever it suits the phone (it
- * never wakes it), and the first run from 8 in the morning posts the day's notification. The app
+ * The daily notification (off unless turned on in Settings): the verse of the day, once a day, at the
+ * time Settings chose (8 in the morning unless changed). An inexact alarm (see {@link ReminderAlarm})
+ * posts it about then; this job, run about once an hour, posts it if the alarm didn't. The app
  * writes the next two weeks' verses ahead of time ("reminder_texts"), so nothing has to be loaded;
  * past those it just says today's verse is waiting.
  */
 public final class ReminderJob extends JobService {
-    static final String ON = "reminder", TEXTS = "reminder_texts", SENT = "reminder_sent";
+    static final String ON = "reminder", TEXTS = "reminder_texts", SENT = "reminder_sent", TIME = "reminder_time";
     static final String OPEN_DAILY = "open_daily";
     private static final int JOB = 1;
-    private static final int FROM_HOUR = 8, UNTIL_HOUR = 21; // not before 8 in the morning, nor late at night
+    private static final int DEFAULT_TIME = 8 * 60; // 8 in the morning, unless Settings says otherwise
     private static final String CHANNEL = "daily";
+
+    /** When the notification comes, in minutes after midnight. */
+    static int time(SharedPreferences p) {
+        return Math.max(0, Math.min(24 * 60 - 1, p.getInt(TIME, DEFAULT_TIME)));
+    }
 
     static SharedPreferences prefs(Context c) {
         return c.getSharedPreferences("state", Context.MODE_PRIVATE);
     }
 
-    /** Starts the hourly check, or stops it if the notification is off. */
+    /**
+     * Sets the alarm for the next time the notification is due, and starts the hourly check that
+     * backs it up (after a restart, say); or stops both if the notification is off.
+     */
     static void schedule(Context c) {
+        ReminderAlarm.set(c);
         JobScheduler js = (JobScheduler) c.getSystemService(Context.JOB_SCHEDULER_SERVICE);
         if (js == null) return;
         if (prefs(c).getInt(ON, 0) == 0) {
@@ -55,18 +64,25 @@ public final class ReminderJob extends JobService {
 
     @Override
     public boolean onStartJob(JobParameters params) {
-        SharedPreferences p = prefs(this);
-        long today = LocalDate.now().toEpochDay();
-        int hour = LocalTime.now().getHour();
-        if (p.getInt(ON, 0) != 0 && p.getLong(SENT, -1) != today && hour >= FROM_HOUR && hour < UNTIL_HOUR) {
-            if (post(this, p, today)) p.edit().putLong(SENT, today).apply();
-        }
+        due(this);
+        ReminderAlarm.set(this);
         return false; // done
     }
 
     @Override
     public boolean onStopJob(JobParameters params) {
         return true; // try again later
+    }
+
+    /** Posts today's notification if its time has come and it hasn't been posted yet. */
+    static void due(Context c) {
+        SharedPreferences p = prefs(c);
+        long today = LocalDate.now().toEpochDay();
+        LocalTime now = LocalTime.now();
+        int minute = now.getHour() * 60 + now.getMinute();
+        if (p.getInt(ON, 0) != 0 && p.getLong(SENT, -1) != today && minute >= time(p)) {
+            if (post(c, p, today)) p.edit().putLong(SENT, today).apply();
+        }
     }
 
     private static boolean post(Context c, SharedPreferences p, long today) {

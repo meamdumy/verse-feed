@@ -120,7 +120,7 @@ struct NoteButton: View {
         let ink = on ? (light ? Color.white : Color(red: 0.114, green: 0.125, blue: 0.145)) : colors.text
         Button(action: action) {
             Image(systemName: "pencil")
-                .font(.system(size: 17, weight: .semibold))
+                .font(.app(size: 17, weight: .semibold))
                 .foregroundStyle(ink)
                 .frame(width: 35, height: 35)
                 .background(Circle().fill(on ? colors.text : colors.pill))
@@ -140,12 +140,25 @@ struct NoteButton: View {
 }
 
 /// The card for writing your note. It grows out of the pencil while the screen dims, under the verse
-/// counter where the keyboard never covers it.
+/// counter where the keyboard never covers it. The growing is Core Animation's (see CardPresenter).
 struct NoteOverlay: View {
     @EnvironmentObject var app: AppState
     let editing: NoteEditing
+    let text: String
+
+    var body: some View {
+        CardPresenter(from: editing.from == .zero ? nil : CGPoint(x: editing.from.midX, y: editing.from.midY),
+                      leaving: app.noteLeaving, onDim: { app.closeNote(app.noteDraft) },
+                      card: NoteCard(editing: editing, text: text).environmentObject(app))
+            .ignoresSafeArea()
+            .onAppear { if app.hitchLog { HitchMeter.shared.shown("note card") } }
+    }
+}
+
+private struct NoteCard: View {
+    @EnvironmentObject var app: AppState
+    let editing: NoteEditing
     @State private var text: String
-    @State private var shown = false
     @State private var had: Bool // whether there was a note when the card opened (Delete shows then)
 
     init(editing: NoteEditing, text: String) {
@@ -154,109 +167,52 @@ struct NoteOverlay: View {
         _had = State(initialValue: !text.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
-    private var calm: Bool { UIAccessibility.isReduceMotionEnabled }
-
-    private var width: CGFloat { min(420, UIScreen.main.bounds.width - 24) }
-    private static let top: CGFloat = 64 // below the verse counter
-
     var body: some View {
         let c = app.ui
-        GeometryReader { g in
-            let safeTop = g.safeAreaInsets.top
-            ZStack(alignment: .top) {
-                Color.black.opacity(shown ? 0.4 : 0)
-                    .ignoresSafeArea()
-                    .onTapGesture { app.closeNote(text) }
-
-                VStack(alignment: .leading, spacing: 0) {
-                    Text("YOUR NOTE · " + editing.ref.uppercased())
-                        .font(.system(size: 12, weight: .bold)).tracking(1.2)
+        VStack(alignment: .leading, spacing: 0) {
+            Text("YOUR NOTE \u{00B7} " + editing.ref.uppercased())
+                .font(.app(size: 12, weight: .bold)).tracking(1.2)
+                .foregroundStyle(c.subtext)
+                .padding(.horizontal, 2)
+                .padding(.bottom, 10)
+            // No keyboard until you tap where you write: bringing one up stalls the app for a moment.
+            ZStack(alignment: .topLeading) {
+                if text.isEmpty {
+                    Text("Tap to write what this verse says to you\u{2026}")
+                        .font(.app(size: 17, design: .serif))
                         .foregroundStyle(c.subtext)
-                        .padding(.horizontal, 2)
-                        .padding(.bottom, 10)
-                        .popIn(shown, delay: 0.07)
-                    ZStack(alignment: .topLeading) {
-                        if text.isEmpty {
-                            Text("Tap to write what this verse says to you…")
-                                .font(.system(size: 17, design: .serif))
-                                .foregroundStyle(c.subtext)
-                                .padding(.horizontal, 14).padding(.vertical, 12)
-                                .allowsHitTesting(false)
-                        }
-                        TextEditor(text: $text)
-                            .font(.system(size: 17, design: .serif))
-                            .foregroundStyle(c.text)
-                            .scrollContentBackground(.hidden)
-                            .onChange(of: text) { _, t in app.noteDraft = t }
-                            .padding(.horizontal, 9).padding(.vertical, 4)
-                            .accessibilityLabel("Your note on " + editing.ref)
-                    }
-                    .frame(minHeight: 96, maxHeight: min(300, g.size.height * 0.36))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.track))
-                    .popIn(shown, delay: 0.11)
-                    HStack {
-                        if had { pill("Delete", fill: c.track, ink: c.text) { app.closeNote("") } }
-                        Spacer()
-                        pill("Done", fill: c.text, ink: app.theme.isLight ? .white : Color(red: 0.11, green: 0.114, blue: 0.141)) {
-                            app.closeNote(text)
-                        }
-                    }
-                    .padding(.top, 14)
-                    .popIn(shown, delay: 0.15)
+                        .padding(.horizontal, 14).padding(.vertical, 12)
+                        .allowsHitTesting(false)
                 }
-                .padding(16)
-                .frame(width: width)
-                // A touch of frosted glass, like the tab bar: the screen behind shows through, blurred.
-                .background(
-                    ZStack {
-                        RoundedRectangle(cornerRadius: 24, style: .continuous).fill(.ultraThinMaterial)
-                        RoundedRectangle(cornerRadius: 24, style: .continuous).fill(c.sheet.opacity(0.74))
-                    }
-                    .environment(\.colorScheme, app.theme.isLight ? .light : .dark))
-                .overlay(RoundedRectangle(cornerRadius: 24, style: .continuous).stroke(c.stroke, lineWidth: 1))
-                // The shadow comes from a fixed outline, so it isn't redrawn from the card's pixels on every
-                // frame of the grow (that halved the frame rate on an iPhone).
-                .background(CardShadow(radius: 24).allowsHitTesting(false))
-                .accessibilityElement(children: .contain)
-                .padding(.top, NoteOverlay.top)
-                // Grows out of the pencil and shrinks back into it. The overlay stays on screen while
-                // it does: SwiftUI animates only a removed view's own transition, not those inside it.
-                .scaleEffect(shown ? 1 : 0.4, anchor: anchor(safeTop: safeTop, screen: g.size))
-                .opacity(shown ? 1 : 0)
+                TextEditor(text: $text)
+                    .font(.app(size: 17, design: .serif))
+                    .foregroundStyle(c.text)
+                    .scrollContentBackground(.hidden)
+                    .onChange(of: text) { _, t in app.noteDraft = t }
+                    .padding(.horizontal, 9).padding(.vertical, 4)
+                    .accessibilityLabel("Your note on " + editing.ref)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-        .ignoresSafeArea(.keyboard)
-        .onAppear {
-            // No keyboard until you tap where you write. Bringing one up stalls the app for a moment (the
-            // first time for most of a second), which made the card stutter as it grew; tapped, the card
-            // is already still. (The timing workflow measured it: see PerfTests.)
-            // Left alone, the phone runs this at 60 frames a second or less; the swipes ask for 120.
-            if !calm { FastFrames.hold(0.6) }
-            withAnimation(calm ? nil : .spring(response: 0.34, dampingFraction: 0.8)) { shown = true }
-            if app.hitchLog { HitchMeter.shared.shown("note card") }
-        }
-        .onChange(of: app.noteLeaving) { _, leaving in
-            if leaving {
-                if !calm { FastFrames.hold(0.3) }
-                withAnimation(calm ? nil : .easeIn(duration: 0.2)) { shown = false }
+            .frame(minHeight: 96, maxHeight: min(300, UIScreen.main.bounds.height * 0.36))
+            .fixedSize(horizontal: false, vertical: true)
+            .background(RoundedRectangle(cornerRadius: 14, style: .continuous).fill(c.track))
+            HStack {
+                if had { pill("Delete", fill: c.track, ink: c.text) { app.closeNote("") } }
+                Spacer()
+                pill("Done", fill: c.text, ink: app.theme.isLight ? .white : Color(red: 0.11, green: 0.114, blue: 0.141)) {
+                    app.closeNote(text)
+                }
             }
+            .padding(.top, 14)
         }
-    }
-
-    /// The pencil's centre, as a point of the card (the card is about 210 pt tall).
-    private func anchor(safeTop: CGFloat, screen: CGSize) -> UnitPoint {
-        let f = editing.from
-        guard f != .zero else { return UnitPoint(x: 0.6, y: 1.8) }
-        let left = (screen.width - width) / 2, top = safeTop + NoteOverlay.top
-        return UnitPoint(x: (f.midX - left) / width, y: (f.midY - top) / 210)
+        .padding(16)
+        .modifier(CardGlass())
+        .accessibilityElement(children: .contain)
     }
 
     private func pill(_ label: String, fill: Color, ink: Color, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 14, weight: .bold))
+                .font(.app(size: 14, weight: .bold))
                 .foregroundStyle(ink)
                 .padding(.horizontal, 16).padding(.vertical, 9)
                 .background(Capsule().fill(fill))

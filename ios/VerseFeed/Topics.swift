@@ -65,7 +65,7 @@ final class TopicViews {
 
 // MARK: - The daily notification
 
-/// The daily notification (off unless turned on in Settings): the verse of the day each morning at 8.
+/// The daily notification (off unless turned on in Settings): the verse of the day at the time Settings chose.
 /// The next two weeks are set up whenever the app opens, each with its own day's verse.
 final class Reminder: NSObject, UNUserNotificationCenterDelegate {
     static let key = "reminder"
@@ -79,6 +79,15 @@ final class Reminder: NSObject, UNUserNotificationCenterDelegate {
     }
 
     var on: Bool { UserDefaults.standard.integer(forKey: Reminder.key) != 0 }
+
+    /// When it comes, in minutes after midnight (8 in the morning unless Settings says otherwise).
+    static var time: Int {
+        get {
+            let d = UserDefaults.standard
+            return d.object(forKey: "reminder_time") == nil ? 8 * 60 : max(0, min(24 * 60 - 1, d.integer(forKey: "reminder_time")))
+        }
+        set { UserDefaults.standard.set(newValue, forKey: "reminder_time") }
+    }
 
     /// Turned on or off in Settings. On asks to send notifications first; if that's declined it goes back off.
     func set(_ on: Bool, _ b: Bible, done: @escaping (Bool) -> Void) {
@@ -104,9 +113,10 @@ final class Reminder: NSObject, UNUserNotificationCenterDelegate {
         center.removePendingNotificationRequests(withIdentifiers: ids)
         guard on, !b.daily.isEmpty else { return }
         let cal = Calendar.current, now = Date()
+        let t = Reminder.time
         for k in 0..<Reminder.days {
             guard let day = cal.date(byAdding: .day, value: k, to: now),
-                  let at = cal.date(bySettingHour: 8, minute: 0, second: 0, of: day), at > now else { continue }
+                  let at = cal.date(bySettingHour: t / 60, minute: t % 60, second: 0, of: day), at > now else { continue }
             let n = Int(floor(at.timeIntervalSince1970 / 86_400)) // as AppState.dailyIndex counts days
             let i = b.daily[((n % b.daily.count) + b.daily.count) % b.daily.count]
             let content = UNMutableNotificationContent()
@@ -219,11 +229,11 @@ struct TopicsScreen: View {
                     Button { app.openTopic(t.tag) } label: {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack {
-                                Text(tags.names[t.tag]).font(.system(size: 16, weight: .bold)).foregroundStyle(c.text)
+                                Text(tags.names[t.tag]).font(.app(size: 16, weight: .bold)).foregroundStyle(c.text)
                                 Spacer()
-                                Text("\u{203A}").font(.system(size: 20)).foregroundStyle(c.subtext)
+                                Text("\u{203A}").font(.app(size: 20)).foregroundStyle(c.subtext)
                             }
-                            Text(sub).font(.system(size: 13)).foregroundStyle(c.subtext)
+                            Text(sub).font(.app(size: 13)).foregroundStyle(c.subtext)
                             if t.count > 0 {
                                 MeterBar(share: Double(t.count) / Double(most), height: 6, delay: 0.15 + Double(k) * 0.03)
                                     .padding(.top, 7)
@@ -335,15 +345,15 @@ struct NotesScreen: View {
                             reload()
                         }
                     if notes.isEmpty {
-                        Text("No notes match").font(.system(size: 13)).foregroundStyle(c.subtext).padding(.horizontal, 4).padding(.top, 4)
+                        Text("No notes match").font(.app(size: 13)).foregroundStyle(c.subtext).padding(.horizontal, 4).padding(.top, 4)
                     }
                 } else {
                     VStack(spacing: 4) {
-                        Image(systemName: "pencil").font(.system(size: 44, weight: .semibold)).foregroundStyle(c.subtext)
+                        Image(systemName: "pencil").font(.app(size: 44, weight: .semibold)).foregroundStyle(c.subtext)
                             .frame(width: 56, height: 56).padding(.bottom, 12)
-                        Text("No notes yet").font(.system(size: 17, weight: .bold)).foregroundStyle(c.text)
+                        Text("No notes yet").font(.app(size: 17, weight: .bold)).foregroundStyle(c.text)
                         Text("Tap the pencil beside a verse while you read, and what you write is kept here.")
-                            .font(.system(size: 14)).foregroundStyle(c.subtext).multilineTextAlignment(.center)
+                            .font(.app(size: 14)).foregroundStyle(c.subtext).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 24).padding(.top, 72)
@@ -392,7 +402,7 @@ struct NotesScreen: View {
     private func search(_ c: UIColors) -> some View {
         if live {
             TextField("Search your notes", text: $query)
-                .font(.system(size: 16))
+                .font(.app(size: 16))
                 .foregroundStyle(c.text)
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
@@ -405,7 +415,7 @@ struct NotesScreen: View {
                 DispatchQueue.main.async { searching = true }
             } label: {
                 Text(query.isEmpty ? "Search your notes" : query)
-                    .font(.system(size: 16))
+                    .font(.app(size: 16))
                     .foregroundStyle(query.isEmpty ? Color(uiColor: .placeholderText) : c.text)
                     .lineLimit(1)
                     .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
@@ -457,11 +467,11 @@ struct NotesScreen: View {
         } label: {
             VStack(alignment: .leading, spacing: 2) {
                 HStack {
-                    Text(Likes.ref(n.id)).font(.system(size: 16, weight: .bold)).foregroundStyle(c.text)
+                    Text(Likes.ref(n.id)).font(.app(size: 16, weight: .bold)).foregroundStyle(c.text)
                     Spacer()
-                    Text(when).font(.system(size: 12)).foregroundStyle(c.subtext)
+                    Text(when).font(.app(size: 12)).foregroundStyle(c.subtext)
                 }
-                Text(marked(flat)).font(.system(size: 14)).foregroundStyle(c.text)
+                Text(marked(flat)).font(.app(size: 14)).foregroundStyle(c.text)
                     .lineLimit(3).multilineTextAlignment(.leading)
             }
             .padding(.horizontal, 16).padding(.vertical, 12)
@@ -485,7 +495,7 @@ struct NotesScreen: View {
         while let r = f.range(of: q, range: from..<f.endIndex) {
             let lo = f.distance(from: f.startIndex, to: r.lowerBound), len = f.distance(from: r.lowerBound, to: r.upperBound)
             let start = a.index(a.startIndex, offsetByCharacters: lo), end = a.index(start, offsetByCharacters: len)
-            a[start..<end].font = .system(size: 14, weight: .bold)
+            a[start..<end].font = .app(size: 14, weight: .bold)
             from = r.upperBound
         }
         return a
@@ -495,7 +505,7 @@ struct NotesScreen: View {
         let c = app.ui
         return Button(action: action) {
             Text(label)
-                .font(.system(size: 14, weight: .bold))
+                .font(.app(size: 14, weight: .bold))
                 .foregroundStyle(c.text)
                 .padding(.horizontal, 16).padding(.vertical, 9)
                 .background(Capsule().fill(c.surface))

@@ -7,6 +7,9 @@ import QuartzCore
 final class Backdrop: NSObject, ObservableObject {
     @Published var palette = Palettes.all[0]
     @Published var travel: Double = 0
+    /// Bumped when the Custom theme's colours or bubbles change: the background draws them at once.
+    var onCustom: (() -> Void)?
+    func customChanged() { onCustom?() }
 
     private var travelBase: Double = 0
     private var lastTravel: Double = 0
@@ -143,7 +146,7 @@ final class BubbleView: UIView {
     private var link: CADisplayLink?
 
     var style: ThemeStyle {
-        didSet { if style != oldValue { build() } }
+        didSet { if style != oldValue { customChanged() } }
     }
 
     init(backdrop: Backdrop, style: ThemeStyle) {
@@ -153,6 +156,20 @@ final class BubbleView: UIView {
         isUserInteractionEnabled = false
         clipsToBounds = true
         layer.addSublayer(fill)
+        backdrop.onCustom = { [weak self] in self?.customChanged() }
+        pace = style == .custom ? Custom.speed : 1
+        build()
+    }
+
+    // Custom: the bubbles' speed, kept smooth when it changes.
+    private var pace = 1.0, since = Date.timeIntervalSinceReferenceDate
+    private lazy var timeShift = since * BubbleView.pace // the bubbles' clock where `since` was
+
+    private func customChanged() {
+        let now = Date.timeIntervalSinceReferenceDate
+        timeShift += (now - since) * BubbleView.pace * pace
+        since = now
+        pace = style == .custom ? Custom.speed : 1
         build()
     }
 
@@ -174,11 +191,11 @@ final class BubbleView: UIView {
         build()
     }
 
-    private static func make(light: Bool) -> [Bubble] {
+    private static func make(light: Bool, custom: Bool) -> [Bubble] {
         var rng = SplitMix64(seed: 7)
         func rnd() -> Double { Double(rng.next() >> 11) / Double(1 << 53) }
-        let peak = light ? 0.9775 : 0.115
-        return (0..<14).map { _ in
+        let peak = custom ? 0.3 : light ? 0.9775 : 0.115
+        return (0..<(custom ? Custom.count : 14)).map { _ in
             let depth = 0.25 + rnd() * 0.75
             let core = 0.04 + 0.16 * depth * rnd() + 0.03 * depth
             return Bubble(x: rnd(), y: rnd(), r: core * 2.4, speed: 5 + 14 * depth, phase: rnd() * 6.283,
@@ -194,13 +211,16 @@ final class BubbleView: UIView {
         CATransaction.setDisableActions(true)
         fill.frame = bounds
         // From the top left corner, at right angles in real points (a gradient layer's own are skewed).
-        let lean = style == .colorful ? 1.0 : 0.35
+        let lean = style == .colorful || style == .custom ? 1.0 : 0.35
         let across = lean * W * W, down = H * H, length = lean * lean * W * W + H * H
         let a = across / length, b = down / length, k = 1 / (a * a + b * b)
         fill.startPoint = .zero
         fill.endPoint = CGPoint(x: a * k, y: b * k)
-        if bubbles.isEmpty || glows.isEmpty {
-            glows = (0..<14).map { _ in
+        let custom = style == .custom
+        let want = custom ? Custom.count : 14
+        if glows.count != want {
+            glows.forEach { $0.removeFromSuperlayer() }
+            glows = (0..<want).map { _ in
                 let g = CAGradientLayer()
                 g.type = .radial
                 g.startPoint = CGPoint(x: 0.5, y: 0.5)
@@ -210,12 +230,18 @@ final class BubbleView: UIView {
                 return g
             }
         }
-        bubbles = BubbleView.make(light: style == .blurLight)
+        bubbles = BubbleView.make(light: style == .blurLight, custom: custom)
         let unit = min(W, H)
+        let tint = RGB.hex(custom ? Custom.bubbles : 0xFFFFFF)
         for (g, o) in zip(glows, bubbles) {
             let d = 2 * o.r * unit
             g.bounds = CGRect(x: 0, y: 0, width: d, height: d)
-            g.colors = [1, 0.88, 0.61, 0.32, 0.12, 0].map { UIColor(white: 1, alpha: o.alpha * $0).cgColor }
+            g.colors = [1, 0.88, 0.61, 0.32, 0.12, 0].map { UIColor(red: tint.r, green: tint.g, blue: tint.b, alpha: o.alpha * $0).cgColor }
+        }
+        if custom {
+            let e = Custom.ends(Custom.background)
+            fill.locations = nil
+            fill.colors = [e.a, e.b].map { UIColor(red: $0.r, green: $0.g, blue: $0.b, alpha: 1).cgColor }
         }
         shown = nil
         paint()
@@ -239,6 +265,8 @@ final class BubbleView: UIView {
                 fill.locations = nil
                 fill.colors = [p.a, p.b].map { UIColor(red: $0.r, green: $0.g, blue: $0.b, alpha: 1).cgColor }
             }
+        } else if style == .custom {
+            shown = backdrop.palette // drawn in build()
         } else if shown == nil {
             shown = backdrop.palette
             let grey: [(Double, Double, Double)] = style == .blurDark
@@ -247,7 +275,7 @@ final class BubbleView: UIView {
             fill.locations = [0, 0.5, 1]
             fill.colors = grey.map { UIColor(red: $0.0, green: $0.1, blue: $0.2, alpha: 1).cgColor }
         }
-        let time = Date.timeIntervalSinceReferenceDate * BubbleView.pace
+        let time = timeShift + (Date.timeIntervalSinceReferenceDate - since) * BubbleView.pace * pace
         let travel = backdrop.travel, unit = min(W, H)
         for (g, o) in zip(glows, bubbles) {
             let r = o.r * unit, span = H + 2 * r

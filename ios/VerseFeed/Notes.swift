@@ -139,7 +139,7 @@ final class Notes {
 
     private static func piece(_ s: Substring, _ bold: Int, _ italic: Int, _ link: String?) -> AttributedString {
         var a = AttributedString(String(s))
-        var font = Font.system(size: 15, weight: bold > 0 ? .bold : .regular)
+        var font = Font.app(size: 15, weight: bold > 0 ? .bold : .regular)
         if italic > 0 { font = font.italic() }
         a.font = font
         if let link, let q = link.addingPercentEncoding(withAllowedCharacters: .alphanumerics),
@@ -248,13 +248,13 @@ struct NotesPanel: View {
                 label("Tyndale Open Study Notes").padding(.top, result.foot.isEmpty ? 0 : 16)
                 notes(result.study)
                 Text(Notes.credit)
-                    .font(.system(size: 12))
+                    .font(.app(size: 12))
                     .foregroundStyle(colors.sub)
                     .fixedSize(horizontal: false, vertical: true)
                     .padding(.top, 12)
             }
             if result.foot.isEmpty && result.study.isEmpty {
-                Text("No notes on this verse").font(.system(size: 15)).foregroundStyle(colors.sub)
+                Text("No notes on this verse").font(.app(size: 15)).foregroundStyle(colors.sub)
             }
         }
         .frame(maxWidth: .infinity, alignment: .leading)
@@ -263,7 +263,7 @@ struct NotesPanel: View {
     /// The source, in the same letters as the verse's reference.
     private func label(_ s: String) -> some View {
         Text(s.uppercased())
-            .font(.system(size: 12, weight: .bold))
+            .font(.app(size: 12, weight: .bold))
             .tracking(1.4)
             .foregroundStyle(colors.sub)
             .padding(.bottom, 8)

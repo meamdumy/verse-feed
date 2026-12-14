@@ -103,6 +103,9 @@ final class PageModel: ObservableObject {
     var notesScroll = false
     /// Where the heart, Share and info buttons are: a double tap there isn't a like.
     var actsFrame: CGRect = .zero
+    /// Where the verse box and its compare button are (a hold on the box opens the notes; the compare card grows out of the button).
+    var boxFrame: CGRect = .zero
+    var compareFrame: CGRect = .zero
     let abbr: String
 
     init(key: Int, source: FeedSource, progress: Double) {
@@ -139,6 +142,7 @@ struct PageView: View {
     let onDoubleTap: () -> Void
     let onInfo: () -> Void
     let onWrite: () -> Void
+    let onCompare: () -> Void
     let onLink: (URL) -> Void
     let light: Bool
 
@@ -159,11 +163,12 @@ struct PageView: View {
             VStack(alignment: .leading, spacing: 0) {
                 VStack(alignment: .leading, spacing: 12) {
                     Text(model.ref.uppercased())
-                        .font(.system(size: 12, weight: .bold))
+                        .font(.app(size: 12, weight: .bold))
                         .tracking(1.4)
                         .foregroundStyle(colors.sub)
+                        .padding(.trailing, 28) // clear of the compare button
                     Text(revealed(words))
-                        .font(.system(size: Paginator.fontSize, design: .serif))
+                        .font(.app(size: Paginator.fontSize, design: .serif))
                         .lineSpacing(6)
                         .frame(maxWidth: .infinity, alignment: .leading)
                         .fixedSize(horizontal: false, vertical: true)
@@ -196,6 +201,30 @@ struct PageView: View {
             .clipShape(RoundedRectangle(cornerRadius: 26, style: .continuous))
             .background(RoundedRectangle(cornerRadius: 26, style: .continuous).fill(colors.boxFill))
             .overlay(RoundedRectangle(cornerRadius: 26, style: .continuous).stroke(colors.boxStroke, lineWidth: 1))
+            .overlay(alignment: .topTrailing) {
+                // Both translations of this verse, on a card.
+                Button(action: onCompare) {
+                    Image(systemName: "rectangle.split.2x1")
+                        .font(.system(size: 15, weight: .semibold))
+                        .foregroundStyle(colors.sub)
+                        .frame(width: 38, height: 38)
+                        .contentShape(Rectangle())
+                }
+                .buttonStyle(BounceStyle())
+                .accessibilityLabel("Compare translations")
+                .accessibilityIdentifier("CompareButton")
+                .background(GeometryReader { g in
+                    Color.clear
+                        .onAppear { model.compareFrame = g.frame(in: .global) }
+                        .onChange(of: g.frame(in: .global)) { _, f in model.compareFrame = f }
+                })
+                .padding(.top, 9).padding(.trailing, 9)
+            }
+            .background(GeometryReader { g in
+                Color.clear
+                    .onAppear { model.boxFrame = g.frame(in: .global) }
+                    .onChange(of: g.frame(in: .global)) { _, f in model.boxFrame = f }
+            })
             .overlay(alignment: .topTrailing) {
                 ForEach(model.pops, id: \.self) { n in
                     PopHeart(light: light, lean: 7 + Double(n * 5 % 9)) { model.pops.removeAll { $0 == n } }
@@ -274,7 +303,7 @@ struct PageView: View {
     private func pill(_ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 14, weight: .bold))
+                .font(.app(size: 14, weight: .bold))
                 .foregroundStyle(colors.text)
                 .padding(.horizontal, 16)
                 .padding(.vertical, 9)
@@ -290,12 +319,12 @@ final class PageController: UIHostingController<PageView> {
     init(model: PageModel, metrics: PageMetrics, colors: FeedColors, showContext: Bool, showWrite: Bool, bottomInset: CGFloat,
          light: Bool, onShare: @escaping () -> Void, onContext: @escaping () -> Void,
          onLike: @escaping () -> Void, onDoubleTap: @escaping () -> Void, onInfo: @escaping () -> Void,
-         onWrite: @escaping () -> Void, onLink: @escaping (URL) -> Void) {
+         onWrite: @escaping () -> Void, onCompare: @escaping () -> Void, onLink: @escaping (URL) -> Void) {
         self.model = model
         super.init(rootView: PageView(model: model, metrics: metrics, colors: colors, showContext: showContext,
                                       showWrite: showWrite, bottomInset: bottomInset, onShare: onShare, onContext: onContext,
                                       onLike: onLike, onDoubleTap: onDoubleTap, onInfo: onInfo, onWrite: onWrite,
-                                      onLink: onLink, light: light))
+                                      onCompare: onCompare, onLink: onLink, light: light))
         safeAreaRegions = []
         view.backgroundColor = .clear
     }
@@ -327,6 +356,7 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     private let onContext: (Int) -> Void
     private let onOpenVerse: (Int) -> Void
     private let onWrite: (Int, String, CGRect) -> Void // verse id, reference, where its pencil is
+    var onCompare: ((Int, CGRect) -> Void)? // verse, where its compare button is
     private let myNotes: MyNotes
     private var noteObserver: NSObjectProtocol?
     private let likes: Likes
@@ -413,6 +443,12 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
         double.cancelsTouchesInView = false
         double.delegate = self
         view.addGestureRecognizer(double)
+        // Holding a verse still opens its notes, as the info button does.
+        let hold = UILongPressGestureRecognizer(target: self, action: #selector(held(_:)))
+        hold.minimumPressDuration = 0.45
+        hold.cancelsTouchesInView = true
+        hold.delegate = self
+        view.addGestureRecognizer(hold)
         haptic.prepare()
         backdrop.startSegment()
         if let k = keys[1] { backdrop.animate(to: Palettes.forVerse(source.verse(k))) }
@@ -514,6 +550,10 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
                                   if model.notesOpen { self.toggleNotes(model) }
                                   model.writing = true
                                   self.onWrite(noteId, model.ref, model.writeFrame)
+                              },
+                              onCompare: { [weak self, weak model] in
+                                  guard let self, let model, self.buttonsReady else { return }
+                                  self.onCompare?(v, model.compareFrame)
                               },
                               onLink: { [weak self] url in
                                   guard let self, let i = Notes.verse(url, in: self.source.bible) else { return }
@@ -621,6 +661,13 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
     }
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldReceive touch: UITouch) -> Bool {
+        if g is UILongPressGestureRecognizer { // only on the verse, not its buttons or open notes
+            guard let m = pages[1]?.model else { return false }
+            let p = touch.location(in: nil)
+            if m.compareFrame.insetBy(dx: -4, dy: -4).contains(p) { return false }
+            if m.notes != nil, m.notesFrame.contains(p) { return false }
+            return m.boxFrame.contains(p)
+        }
         guard let tap = g as? UITapGestureRecognizer, tap.numberOfTapsRequired == 2 else { return true }
         // Not on the buttons (tapping one twice isn't a like), nor on open notes (their links).
         guard let m = pages[1]?.model else { return true }
@@ -632,6 +679,14 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
 
     func gestureRecognizer(_ g: UIGestureRecognizer, shouldRecognizeSimultaneouslyWith other: UIGestureRecognizer) -> Bool {
         g is UITapGestureRecognizer || other is UITapGestureRecognizer
+            || g is UILongPressGestureRecognizer || other is UILongPressGestureRecognizer
+    }
+
+    @objc private func held(_ g: UILongPressGestureRecognizer) {
+        guard g.state == .began, !swiping, let m = pages[1]?.model, m.progress > 0.9 else { return }
+        guard m.boxFrame.contains(g.location(in: nil)), !m.notesOpen, buttonsReady else { return }
+        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+        toggleNotes(m)
     }
 
     @objc private func doubleTapped(_ g: UITapGestureRecognizer) {
@@ -866,6 +921,7 @@ struct FeedScreen: View {
                   myNotes: app.myNotes,
                   onWrite: { id, ref, from in app.openNote(id, ref: ref, from: from) },
                   onMake: { vc in
+                      vc.onCompare = { v, from in app.openCompare(v, from: from) }
                       guard layer == app.beside?.id else { return }
                       vc.startArriving()
                       app.besideFeed = vc
@@ -903,7 +959,7 @@ struct VerseCounter: View {
             Text("verse \(bible.verse[verseIndex])/\(last)")
                 .contentTransition(.identity)
         }
-        .font(.system(size: 14, weight: .bold).monospacedDigit())
+        .font(.app(size: 14, weight: .bold).monospacedDigit())
         .foregroundStyle(colors.text)
         .padding(.horizontal, 16)
         .padding(.vertical, 8)

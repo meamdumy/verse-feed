@@ -1,7 +1,7 @@
 import SwiftUI
 
 /// One step of the tour: what it points at (nil: nothing, the screen dims), what it says, and the swipe
-/// a finger shows ("up" or "side").
+/// a finger shows ("up", "down", "side" or "hold").
 struct TourStep {
     let target: String?
     let title: String
@@ -17,13 +17,15 @@ enum Tour {
     static let steps: [TourStep] = [
         TourStep(target: nil, title: "Welcome to Verse Feed", text: "Here\u{2019}s a quick look at how to get around.", gesture: nil),
         TourStep(target: "tab1", title: "Read", text: "Tap Read to read the Bible from Genesis on. Swipe up for the next verse, and down to go back.", gesture: "up"),
+        TourStep(target: nil, title: "Hold a verse", text: "Hold any verse to open its footnotes and study notes. The button in its corner shows it in both translations.", gesture: "hold"),
         TourStep(target: "tab2", title: "Shuffle", text: "An endless feed of verses that learns from the ones you save.", gesture: nil),
-        TourStep(target: "tab3", title: "Go to", text: "Jump to any book and chapter, or search for words.", gesture: nil),
+        TourStep(target: "tab3", title: "Search", text: "Search everything: verses, your notes and saved verses, topics and who\u{2019}s speaking. The button beside the bar filters it.", gesture: nil),
+        TourStep(target: nil, title: "Swipe down to search", text: "On Home, pull down from the top and the search drops in, wherever you are on the page.", gesture: "down"),
         TourStep(target: nil, title: "Swipe between tabs", text: "Swipe left or right anywhere to move from one tab to the next.", gesture: "side"),
         TourStep(target: "topics", title: "Topics", text: "Verses gathered by topic, starting with the ones you come back to most.", gesture: nil),
-        TourStep(target: "pair", title: "Saved verses and notes", text: "Double-tap a verse to save it, or tap its pencil to write a note. They\u{2019}re all kept here.", gesture: nil),
+        TourStep(target: "pair", title: "Saved verses and notes", text: "Double-tap a verse to save it, or tap its pencil to write a note. Both have their own search.", gesture: nil),
         TourStep(target: "stats", title: "Statistics", text: "Tap here for your recap, favorite topics and how much of the Bible you\u{2019}ve read. The flame is your streak.", gesture: nil),
-        TourStep(target: "gear", title: "Settings", text: "Change the translation and look, turn on the daily reminder, or take this tour again.", gesture: nil),
+        TourStep(target: "gear", title: "Settings", text: "Your translation, a theme of your own colors, the text size and font, the daily notification, and this tour again.", gesture: nil),
     ]
 }
 
@@ -150,8 +152,8 @@ struct TourOverlay: View {
         let c = app.ui, s = Tour.steps[step], last = step == Tour.steps.count - 1
         return VStack(alignment: .leading, spacing: 0) {
             VStack(alignment: .leading, spacing: 6) {
-                Text(s.title).font(.system(size: 20, weight: .bold)).foregroundStyle(c.text)
-                Text(s.text).font(.system(size: 15)).foregroundStyle(c.subtext).fixedSize(horizontal: false, vertical: true)
+                Text(s.title).font(.app(size: 20, weight: .bold)).foregroundStyle(c.text)
+                Text(s.text).font(.app(size: 15)).foregroundStyle(c.subtext).fixedSize(horizontal: false, vertical: true)
             }
             .id(step)
             .transition(.opacity.combined(with: .offset(y: 4)))
@@ -164,7 +166,7 @@ struct TourOverlay: View {
             .padding(.top, 14)
             HStack {
                 Button { app.closeTour() } label: {
-                    Text("Skip").font(.system(size: 14, weight: .bold)).foregroundStyle(c.subtext)
+                    Text("Skip").font(.app(size: 14, weight: .bold)).foregroundStyle(c.subtext)
                         .padding(.horizontal, 16).padding(.vertical, 9)
                 }
                 .buttonStyle(BounceStyle())
@@ -173,7 +175,7 @@ struct TourOverlay: View {
                 .accessibilityLabel("Skip the tour")
                 Spacer()
                 Button { next() } label: {
-                    Text(last ? "Done" : "Next").font(.system(size: 14, weight: .bold))
+                    Text(last ? "Done" : "Next").font(.app(size: 14, weight: .bold))
                         .foregroundStyle(app.theme.isLight ? Color.white : Color(red: 0.11, green: 0.114, blue: 0.141))
                         .padding(.horizontal, 16).padding(.vertical, 9)
                         .background(Capsule().fill(c.text))
@@ -222,14 +224,18 @@ private struct Finger: View {
         TimelineView(.animation(paused: calm)) { ctx in
             let t = calm ? 0.5 : ctx.date.timeIntervalSinceReferenceDate.truncatingRemainder(dividingBy: 1.3) / 1.3
             let k = 0.5 - 0.5 * cos(.pi * t) // eased
-            let travel: CGFloat = kind == "up" ? 60 : 90
-            let d = travel - 2 * travel * k
+            let vertical = kind == "up" || kind == "down"
+            let travel: CGFloat = vertical ? 60 : 90
+            let d = (travel - 2 * travel * k) * (kind == "down" ? -1 : 1)
             let fade = t < 0.2 ? t / 0.2 : t > 0.75 ? (1 - t) / 0.25 : 1
+            // A press that stays down: it sinks in, holds, and lets go.
+            let press: CGFloat = t < 0.2 ? 1.25 - 0.25 * t / 0.2 : t < 0.7 ? 1 - 0.14 * (t - 0.2) / 0.5 : 0.86 + 0.34 * (t - 0.7) / 0.3
             Circle().fill(Color.white.opacity(0.9))
                 .overlay(Circle().stroke(Color.white.opacity(0.25), lineWidth: 8))
                 .frame(width: 44, height: 44)
                 .shadow(color: .black.opacity(0.3), radius: 8, y: 4)
-                .offset(x: kind == "up" ? 0 : d, y: kind == "up" ? d : 0)
+                .scaleEffect(kind == "hold" && !calm ? press : 1)
+                .offset(x: kind == "hold" || vertical ? 0 : d, y: kind == "hold" ? 0 : vertical ? d : 0)
                 .opacity(calm ? 1 : fade)
         }
         .frame(width: 44, height: 44)

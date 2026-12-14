@@ -46,10 +46,10 @@ struct StreakPill: View {
         Button { app.go(.streak, from: .trailing) } label: {
             HStack(spacing: 5) {
                 Image(systemName: "flame.fill")
-                    .font(.system(size: 17))
+                    .font(.app(size: 17))
                     .foregroundStyle(flameColor(app.theme.isLight))
                     .symbolEffect(.bounce, value: n)
-                Text("\(n)").font(.system(size: 17, weight: .bold)).foregroundStyle(c.text)
+                Text("\(n)").font(.app(size: 17, weight: .bold)).foregroundStyle(c.text)
                     .contentTransition(.numericText())
             }
             .padding(.leading, 12).padding(.trailing, 15)
@@ -74,8 +74,8 @@ struct ProgressTile: View {
         Button { app.go(.stats, from: .trailing) } label: {
             VStack(alignment: .leading, spacing: 9) {
                 HStack(alignment: .firstTextBaseline, spacing: 6) {
-                    Text(p).font(.system(size: 22, weight: .bold)).foregroundStyle(c.text)
-                    Text("of the Bible").font(.system(size: 12, weight: .bold)).foregroundStyle(c.subtext)
+                    Text(p).font(.app(size: 22, weight: .bold)).foregroundStyle(c.text)
+                    Text("of the Bible").font(.app(size: 12, weight: .bold)).foregroundStyle(c.subtext)
                 }
                 MeterBar(share: Double(read) / Double(bible.count), height: 6)
             }
@@ -99,7 +99,7 @@ struct VerseInfoButton: View {
     var body: some View {
         Button(action: action) {
             Image(systemName: "info.circle")
-                .font(.system(size: 18, weight: .semibold))
+                .font(.app(size: 18, weight: .semibold))
                 .foregroundStyle(open ? (light ? Color.white : Color(red: 0.114, green: 0.125, blue: 0.145)) : colors.text)
                 .frame(width: 35, height: 35)
                 .background(Circle().fill(open ? colors.text : colors.pill))
@@ -181,8 +181,8 @@ struct StreakScreen: View {
         let c = app.ui
         return Card(radius: 18) {
             VStack(spacing: 2) {
-                Text(value).font(.system(size: 22, weight: .bold)).foregroundStyle(c.text)
-                Text(label).font(.system(size: 12, weight: .bold)).foregroundStyle(c.subtext)
+                Text(value).font(.app(size: 22, weight: .bold)).foregroundStyle(c.text)
+                Text(label).font(.app(size: 12, weight: .bold)).foregroundStyle(c.subtext)
             }
             .padding(.vertical, 14).padding(.horizontal, 6)
             .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -212,13 +212,13 @@ private struct MonthCard: View {
         let opened = (0..<count).filter { tracker.opened(first + $0) }.map { String($0 + 1) }
         Card {
             VStack(alignment: .leading, spacing: 10) {
-                Text(title).font(.system(size: 16, weight: .bold)).foregroundStyle(c.text).padding(.horizontal, 4)
+                Text(title).font(.app(size: 16, weight: .bold)).foregroundStyle(c.text).padding(.horizontal, 4)
                     .accessibilityLabel(title + ": " + (opened.isEmpty ? "no days opened" : "opened on " + opened.joined(separator: ", ")))
                 Grid(horizontalSpacing: 0, verticalSpacing: 4) {
                     GridRow {
                         ForEach(0..<7, id: \.self) { i in
                             Text(Calendar.current.veryShortStandaloneWeekdaySymbols[i])
-                                .font(.system(size: 12, weight: .bold)).foregroundStyle(c.subtext)
+                                .font(.app(size: 12, weight: .bold)).foregroundStyle(c.subtext)
                                 .frame(maxWidth: .infinity)
                                 .padding(.bottom, 4)
                         }
@@ -302,7 +302,7 @@ private struct MonthCard: View {
                 }
             }
             Text("\(i + 1)")
-                .font(.system(size: 14, weight: on || isToday ? .bold : .regular))
+                .font(.app(size: 14, weight: on || isToday ? .bold : .regular))
                 .foregroundStyle(on ? Color.white : c.text)
         }
         .frame(maxWidth: .infinity)
@@ -326,7 +326,7 @@ private struct DayDetails: View {
         let percent = Tracker.percent(o.all, count), time = Tracker.duration(o.seconds)
         VStack(alignment: .leading, spacing: 8) {
             ZStack(alignment: .leading) {
-                Text(Tracker.label(day)).font(.system(size: 13, weight: .bold)).foregroundStyle(c.subtext).padding(.horizontal, 4)
+                Text(Tracker.label(day)).font(.app(size: 13, weight: .bold)).foregroundStyle(c.subtext).padding(.horizontal, 4)
                     .id(day)
                     .transition(slide(anchor: .leading))
             }
@@ -362,8 +362,8 @@ private struct DayDetails: View {
         let shape = RoundedRectangle(cornerRadius: 16, style: .continuous)
         return ZStack {
             VStack(spacing: 2) {
-                Text(value).font(.system(size: 20, weight: .bold)).foregroundStyle(app.ui.text).lineLimit(1).minimumScaleFactor(0.7)
-                Text(label).font(.system(size: 12, weight: .bold)).foregroundStyle(app.ui.subtext).multilineTextAlignment(.center)
+                Text(value).font(.app(size: 20, weight: .bold)).foregroundStyle(app.ui.text).lineLimit(1).minimumScaleFactor(0.7)
+                Text(label).font(.app(size: 12, weight: .bold)).foregroundStyle(app.ui.subtext).multilineTextAlignment(.center)
             }
             .id(day)
             .transition(slide(anchor: .center))
@@ -413,7 +413,7 @@ struct StatsScreen: View {
                 section("Favorite topics")
                 if fav.isEmpty {
                     Text("Save verses or write notes, and the topics you come back to most show here.")
-                        .font(.system(size: 14)).foregroundStyle(c.subtext)
+                        .font(.app(size: 14)).foregroundStyle(c.subtext)
                         .padding(.horizontal, 4)
                         .popIn(shown, delay: 0.1)
                 }
@@ -432,13 +432,13 @@ struct StatsScreen: View {
                 Card {
                     VStack(alignment: .leading, spacing: 0) {
                         HStack(alignment: .firstTextBaseline, spacing: 8) {
-                            Text(Tracker.percent(total, bible.count)).font(.system(size: 34, weight: .bold)).foregroundStyle(c.text)
-                            Text("of the Bible").font(.system(size: 14, weight: .bold)).foregroundStyle(c.subtext)
+                            Text(Tracker.percent(total, bible.count)).font(.app(size: 34, weight: .bold)).foregroundStyle(c.text)
+                            Text("of the Bible").font(.app(size: 14, weight: .bold)).foregroundStyle(c.subtext)
                         }
                         MeterBar(share: Double(total) / Double(bible.count), height: 10, delay: 0.3)
                             .padding(.top, 12)
                         Text("\(total.formatted()) of \(bible.count.formatted()) verses read")
-                            .font(.system(size: 13, weight: .bold)).foregroundStyle(c.subtext)
+                            .font(.app(size: 13, weight: .bold)).foregroundStyle(c.subtext)
                             .padding(.top, 10)
                     }
                     .padding(.horizontal, 12).padding(.top, 16).padding(.bottom, 12)
@@ -475,7 +475,7 @@ struct StatsScreen: View {
 
     private func section(_ s: String) -> some View {
         Text(s.uppercased())
-            .font(.system(size: 12, weight: .bold)).tracking(1.2)
+            .font(.app(size: 12, weight: .bold)).tracking(1.2)
             .foregroundStyle(app.ui.subtext)
             .padding(.top, 16).padding(.bottom, 8).padding(.leading, 4)
     }
@@ -485,11 +485,11 @@ struct StatsScreen: View {
         return Card(radius: 16) {
             VStack(alignment: .leading, spacing: 9) {
                 HStack {
-                    Text(name).font(.system(size: 15, weight: .bold)).foregroundStyle(c.text)
+                    Text(name).font(.app(size: 15, weight: .bold)).foregroundStyle(c.text)
                     Spacer()
-                    Text(value).font(.system(size: 14, weight: strong ? .bold : .regular))
+                    Text(value).font(.app(size: 14, weight: strong ? .bold : .regular))
                         .foregroundStyle(strong ? c.text : c.subtext)
-                    if more { Text("\u{203A}").font(.system(size: 20)).foregroundStyle(c.subtext).padding(.leading, 10) }
+                    if more { Text("\u{203A}").font(.app(size: 20)).foregroundStyle(c.subtext).padding(.leading, 10) }
                 }
                 MeterBar(share: share, height: 6, delay: delay)
             }
@@ -546,19 +546,19 @@ private struct RecapBody: View {
             }
             .fixedSize(horizontal: false, vertical: true)
             Text("MOST VIEWED TOPICS")
-                .font(.system(size: 12, weight: .bold)).tracking(1.2)
+                .font(.app(size: 12, weight: .bold)).tracking(1.2)
                 .foregroundStyle(c.subtext)
                 .padding(.top, 6).padding(.leading, 4)
             if r.topics.isEmpty || tags == nil {
                 Text("Read a few verses, and the topics you see most show here.")
-                    .font(.system(size: 13)).foregroundStyle(c.subtext).padding(.horizontal, 4)
+                    .font(.app(size: 13)).foregroundStyle(c.subtext).padding(.horizontal, 4)
             } else if let tags {
                 ScrollView(.horizontal, showsIndicators: false) {
                     HStack(spacing: 8) {
                         ForEach(r.topics, id: \.tag) { t in
                             Button { app.openTopic(t.tag) } label: {
                                 Text(tags.names[t.tag])
-                                    .font(.system(size: 14, weight: .bold)).foregroundStyle(c.text)
+                                    .font(.app(size: 14, weight: .bold)).foregroundStyle(c.text)
                                     .padding(.horizontal, 16).padding(.vertical, 9)
                                     .background(Capsule().fill(c.surface))
                                     .overlay(Capsule().stroke(c.stroke, lineWidth: 1))
@@ -574,9 +574,9 @@ private struct RecapBody: View {
 
     private func tile(_ value: String, _ label: String) -> some View {
         VStack(spacing: 2) {
-            Text(value).font(.system(size: value.count > 7 ? 16 : 20, weight: .bold)).foregroundStyle(app.ui.text)
+            Text(value).font(.app(size: value.count > 7 ? 16 : 20, weight: .bold)).foregroundStyle(app.ui.text)
                 .lineLimit(1).minimumScaleFactor(0.7)
-            Text(label).font(.system(size: 12, weight: .bold)).foregroundStyle(app.ui.subtext).multilineTextAlignment(.center)
+            Text(label).font(.app(size: 12, weight: .bold)).foregroundStyle(app.ui.subtext).multilineTextAlignment(.center)
         }
         .padding(.vertical, 14).padding(.horizontal, 4)
         .frame(maxWidth: .infinity, maxHeight: .infinity)
@@ -607,9 +607,9 @@ struct TestamentScreen: View {
                     Card(radius: 16) {
                         VStack(alignment: .leading, spacing: 9) {
                             HStack {
-                                Text(Bible.names[b]).font(.system(size: 15, weight: .bold)).foregroundStyle(c.text)
+                                Text(Bible.names[b]).font(.app(size: 15, weight: .bold)).foregroundStyle(c.text)
                                 Spacer()
-                                Text(p).font(.system(size: 14, weight: read > 0 ? .bold : .regular))
+                                Text(p).font(.app(size: 14, weight: read > 0 ? .bold : .regular))
                                     .foregroundStyle(read > 0 ? c.text : c.subtext)
                             }
                             MeterBar(share: all > 0 ? Double(read) / Double(all) : 0, height: 6, delay: k < 15 ? delay + 0.08 : 0)
@@ -640,7 +640,7 @@ struct ProgressLine: View {
         if let bible = app.bible {
             let n = tracker.total(bible)
             Text("\(Tracker.verses(n)) read \u{00B7} \(Tracker.percent(n, bible.count)) of the Bible")
-                .font(.system(size: 13)).foregroundStyle(app.ui.subtext)
+                .font(.app(size: 13)).foregroundStyle(app.ui.subtext)
                 .padding(.leading, 4)
                 .transaction { $0.animation = nil }
         }

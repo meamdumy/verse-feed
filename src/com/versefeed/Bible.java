@@ -258,6 +258,28 @@ final class Bible implements Tags.Index {
         return total;
     }
 
+    /** Every verse whose words contain {@code needle} (normalized), among those {@code mask} lets through (null: all). */
+    int[] searchAll(String needle, boolean[] mask) {
+        String[] t;
+        synchronized (this) {
+            if (searchText == null) {
+                String[] s = new String[count];
+                for (int i = 0; i < count; i++) s[i] = RefSearch.normalizeText(text[i]);
+                searchText = s;
+            }
+            t = searchText;
+        }
+        int[] out = new int[64];
+        int n = 0;
+        for (int i = 0; i < count; i++) {
+            if ((mask == null || mask[i]) && t[i].contains(needle)) {
+                if (n == out.length) out = java.util.Arrays.copyOf(out, n * 2);
+                out[n++] = i;
+            }
+        }
+        return java.util.Arrays.copyOf(out, n);
+    }
+
     String ref(int i) {
         String name = book[i] == PSALMS ? "Psalm" : NAMES[book[i]];
         return name + " " + chapter[i] + ":" + verse[i];

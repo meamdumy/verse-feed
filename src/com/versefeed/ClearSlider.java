@@ -62,9 +62,9 @@ final class ClearSlider extends View {
         density = c.getResources().getDisplayMetrics().density;
         inset = 4 * density;
         slop = ViewConfiguration.get(c).getScaledTouchSlop();
-        text.setTypeface(Typeface.DEFAULT_BOLD);
+        text.setTypeface(Fonts.bold());
         text.setTextAlign(Paint.Align.CENTER);
-        text.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, 14, c.getResources().getDisplayMetrics()));
+        text.setTextSize(TypedValue.applyDimension(TypedValue.COMPLEX_UNIT_SP, Fonts.sp(14), c.getResources().getDisplayMetrics()));
         shown = label;
         setClickable(true);
         setFocusable(true);

@@ -96,11 +96,11 @@ final class MonthView extends View {
         cell = 38 * d;
         gap = 4 * d;
         radius = 17 * d;
-        letters.setTextSize(sp(12));
-        letters.setTypeface(Typeface.DEFAULT_BOLD);
+        letters.setTextSize(sp(Fonts.sp(12)));
+        letters.setTypeface(Fonts.bold());
         letters.setTextAlign(Paint.Align.CENTER);
         letters.setColor(sub);
-        numbers.setTextSize(sp(14));
+        numbers.setTextSize(sp(Fonts.sp(14)));
         numbers.setTextAlign(Paint.Align.CENTER);
         band.setColor(accentB);
         band.setAlpha(89); // 35%
@@ -172,7 +172,7 @@ final class MonthView extends View {
             }
             numbers.setColor(on ? Color.WHITE : text);
             numbers.setAlpha(alpha);
-            numbers.setTypeface(on || isToday ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            numbers.setTypeface(on || isToday ? Fonts.bold() : Fonts.regular());
             canvas.drawText(String.valueOf(i + 1), cx, cy + mid, numbers);
         }
     }

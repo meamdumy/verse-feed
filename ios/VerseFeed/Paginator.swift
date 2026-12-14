@@ -5,19 +5,16 @@ import UIKit
 /// never need a seventh line.
 final class Paginator {
 
-    static let maxLines = 6
+    /// Settings: 3 to 12 (6 unless changed).
+    static var maxLines: Int { Fonts.lines }
     static let fontSize: CGFloat = 24
 
-    static var font: UIFont {
-        let base = UIFont.systemFont(ofSize: fontSize)
-        if let serif = base.fontDescriptor.withDesign(.serif) {
-            return UIFont(descriptor: serif, size: fontSize)
-        }
-        return base
-    }
+    /// The verse font at the size Settings chose (`.app(size: fontSize, design: .serif)` in SwiftUI).
+    static var font: UIFont { Fonts.ui(fontSize, serif: true) }
 
     private let width: CGFloat
     private let font: UIFont
+    private let maxLines = Paginator.maxLines
     private var partsCache: [Int: Int] = [:]
 
     init(textWidth: CGFloat) {
@@ -29,7 +26,7 @@ final class Paginator {
     func parts(_ v: Int, _ text: String) -> Int {
         if let p = partsCache[v] { return p }
         let lines = lineRanges(text).count
-        let p = max(1, (lines + Paginator.maxLines - 1) / Paginator.maxLines)
+        let p = max(1, (lines + maxLines - 1) / maxLines)
         partsCache[v] = p
         return p
     }
@@ -37,9 +34,9 @@ final class Paginator {
     /// The text of page `part` of a verse.
     func chunk(_ text: String, part: Int) -> String {
         let lines = lineRanges(text)
-        let first = part * Paginator.maxLines
+        let first = part * maxLines
         guard first < lines.count else { return text }
-        let last = min(lines.count, first + Paginator.maxLines) - 1
+        let last = min(lines.count, first + maxLines) - 1
         let start = lines[first].location
         let end = NSMaxRange(lines[last])
         let ns = text as NSString

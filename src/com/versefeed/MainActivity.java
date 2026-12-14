@@ -70,6 +70,7 @@ import android.widget.LinearLayout;
 import android.widget.ListView;
 import android.widget.ProgressBar;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import android.widget.TextView;
 import android.widget.Toast;
 import android.window.OnBackInvokedDispatcher;
@@ -77,7 +78,9 @@ import android.window.OnBackInvokedDispatcher;
 import org.json.JSONException;
 import org.json.JSONObject;
 
+import java.io.BufferedReader;
 import java.io.ByteArrayOutputStream;
+import java.io.InputStreamReader;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
@@ -108,6 +111,7 @@ public final class MainActivity extends Activity {
     private static final int SCREEN_TESTAMENT = 8; // a testament's books, from Statistics
     private static final int SCREEN_NOTES = 9; // your notes (part of Home)
     private static final int SCREEN_TOPICS = 10; // your top ten topics (part of Home)
+    private static final int SCREEN_SETTINGS = 11; // Settings and its pages (part of Home)
 
     private static final int MODE_READ = 0;
     private static final int MODE_SHUFFLE = 1;
@@ -122,10 +126,13 @@ public final class MainActivity extends Activity {
     private static final int REQUEST_EXPORT_NOTES = 3;
     private static final int REQUEST_IMPORT_NOTES = 4;
     private static final int REQUEST_NOTIFY = 5;
+    private static final int REQUEST_FONT = 6;
 
     private static final int BG_COLORFUL = 0;
     private static final int BG_BLUR_LIGHT = 1;
     private static final int BG_BLUR_DARK = 2;
+    private static final int BG_CUSTOM = 3; // one colour of your own (see customBg)
+    static final int DEF_BG = 0x312E81, DEF_BUBBLE = 0xFFFFFF;
 
 
     private static final float VERSE_SP = 24f;
@@ -160,6 +167,7 @@ public final class MainActivity extends Activity {
     private ScrollView notesScroll;
     private int pendingNotesScroll = -1;
     private boolean pendingDaily; // opened from the daily reminder: today's verse once the Bible has loaded
+    private String pendingRef; // opened from a widget: that verse once the Bible has loaded
     private Progress progress;
     private Runnable feedSeen; // counts the verse on screen as read
     private TextView homeStreak, homePercent, progressStatus;
@@ -261,6 +269,7 @@ public final class MainActivity extends Activity {
         ImageView writeIcon;
         GradientDrawable writeBg;
         View writeDot, writeGap;
+        ImageView cmp;
         ValueAnimator writeAnim;
         ValueAnimator infoAnim;
         LinearLayout notes;
@@ -289,23 +298,46 @@ public final class MainActivity extends Activity {
     @Override
     protected void attachBaseContext(Context base) {
         super.attachBaseContext(base);
-        int bgStyle = base.getSharedPreferences("state", MODE_PRIVATE).getInt("bg_style", BG_COLORFUL);
         Configuration c = new Configuration();
         c.uiMode = (base.getResources().getConfiguration().uiMode & ~Configuration.UI_MODE_NIGHT_MASK)
-                | nightFor(bgStyle);
+                | nightFor(base.getSharedPreferences("state", MODE_PRIVATE));
         applyOverrideConfiguration(c);
     }
 
-    private static int nightFor(int bgStyle) {
-        return bgStyle == BG_BLUR_LIGHT ? Configuration.UI_MODE_NIGHT_NO : Configuration.UI_MODE_NIGHT_YES;
+    private static int nightFor(SharedPreferences p) {
+        return lightLook(p) ? Configuration.UI_MODE_NIGHT_NO : Configuration.UI_MODE_NIGHT_YES;
+    }
+
+    /** Light UI (dark words): "Light", or a custom colour pale enough for them. */
+    private static boolean lightLook(SharedPreferences p) {
+        int s = p.getInt("bg_style", BG_COLORFUL);
+        return s == BG_BLUR_LIGHT || (s == BG_CUSTOM && lightColor(p.getInt("custom_bg", DEF_BG)));
+    }
+
+    /** WCAG relative luminance above which dark words read better than white ones. */
+    static boolean lightColor(int c) {
+        double[] v = new double[3];
+        for (int k = 0; k < 3; k++) {
+            double x = ((c >> (16 - 8 * k)) & 0xFF) / 255.0;
+            v[k] = x <= 0.03928 ? x / 12.92 : Math.pow((x + 0.055) / 1.055, 2.4);
+        }
+        return 0.2126 * v[0] + 0.7152 * v[1] + 0.0722 * v[2] > 0.36;
     }
 
     /** The shared backdrop behind every screen, in the chosen style. */
     private FeedBackground makeBackground() {
         int bgStyle = prefs.getInt("bg_style", BG_COLORFUL);
-        return new FeedBackground(this,
-                bgStyle == BG_COLORFUL ? FeedBackground.STYLE_COLOR : FeedBackground.STYLE_BUBBLES,
+        FeedBackground f = new FeedBackground(this,
+                bgStyle == BG_COLORFUL ? FeedBackground.STYLE_COLOR
+                        : bgStyle == BG_CUSTOM ? FeedBackground.STYLE_CUSTOM : FeedBackground.STYLE_BUBBLES,
                 bgStyle == BG_BLUR_DARK);
+        if (bgStyle == BG_CUSTOM) applyCustom(f);
+        return f;
+    }
+
+    private void applyCustom(FeedBackground f) {
+        f.setCustom(prefs.getInt("custom_bg", DEF_BG), prefs.getInt("bubble_color", DEF_BUBBLE),
+                prefs.getInt("bubble_speed", 100) / 100f, prefs.getInt("bubble_amount", 14));
     }
 
     @Override
@@ -313,6 +345,7 @@ public final class MainActivity extends Activity {
         super.onCreate(saved);
         themed = getResources(); // already in the chosen theme (see attachBaseContext)
         prefs = getSharedPreferences("state", MODE_PRIVATE);
+        Fonts.load(this, prefs);
         likes = new Likes(prefs);
         myNotes = new MyNotes(prefs);
         progress = new Progress(prefs);
@@ -320,6 +353,8 @@ public final class MainActivity extends Activity {
         pendingState = saved;
         pendingDaily = getIntent() != null && getIntent().getBooleanExtra(ReminderJob.OPEN_DAILY, false);
         if (pendingDaily) getIntent().removeExtra(ReminderJob.OPEN_DAILY);
+        pendingRef = getIntent() != null ? getIntent().getStringExtra(VerseWidget.OPEN_REF) : null;
+        if (pendingRef != null) getIntent().removeExtra(VerseWidget.OPEN_REF);
         setupWindow();
 
         root = new SwipeFrame(this); // screens go here, over the shared background
@@ -413,7 +448,11 @@ public final class MainActivity extends Activity {
                 restore(pendingState);
                 pendingState = null;
                 writeReminders();
-                if (pendingDaily) {
+                if (pendingRef != null) { // a verse tapped on a widget
+                    String ref = pendingRef;
+                    pendingRef = null;
+                    openRef(ref);
+                } else if (pendingDaily) {
                     pendingDaily = false;
                     openDaily();
                 } else {
@@ -443,18 +482,32 @@ public final class MainActivity extends Activity {
         out.putInt("browseReturn", browseReturn);
         out.putInt("testament", testament);
         out.putString("notesQuery", notesQuery);
+        out.putString("settingsPage", settingsPage);
     }
 
     @Override
     protected void onNewIntent(Intent intent) {
         super.onNewIntent(intent);
+        String ref = intent.getStringExtra(VerseWidget.OPEN_REF);
+        if (ref != null) { // a verse tapped on a widget
+            if (bible == null) {
+                pendingRef = ref;
+                return;
+            }
+            finishSwipe();
+            closeSpot(false);
+            closeFilter();
+            closeCompare();
+            if (noteEditor != null) closeNoteEditor(false);
+            openRef(ref);
+            return;
+        }
         if (!intent.getBooleanExtra(ReminderJob.OPEN_DAILY, false)) return;
         if (bible == null) {
             pendingDaily = true; // once it has loaded
             return;
         }
         finishSwipe();
-        if (settingsPanel != null) closeSettings();
         if (noteEditor != null) closeNoteEditor(false);
         if (screen == SCREEN_FEED && feedMode == MODE_DAILY) return;
         openDaily();
@@ -482,6 +535,7 @@ public final class MainActivity extends Activity {
         else if (sc == SCREEN_TESTAMENT) showTestament(testament);
         else if (sc == SCREEN_FEED) showFeed(feedMode, -1);
         else if (sc == SCREEN_BOOKS) showBooks();
+        else if (sc == SCREEN_SETTINGS) showSettings(s.getString("settingsPage", ""));
         else if (sc == SCREEN_CHAPTERS && browseBook >= 0) showChapters(browseBook);
         else if (sc == SCREEN_VERSES && verseBook >= 0 && verseChapter > 0) showVerses(verseBook, verseChapter);
         else showHome();
@@ -506,8 +560,16 @@ public final class MainActivity extends Activity {
             finish();
             return;
         }
-        if (settingsPanel != null) {
-            closeSettings();
+        if (filterPanel != null) {
+            closeFilter();
+            return;
+        }
+        if (comparePanel != null) {
+            closeCompare();
+            return;
+        }
+        if (spot != null) {
+            closeSpot(true);
             return;
         }
         if (noteEditor != null) {
@@ -529,7 +591,7 @@ public final class MainActivity extends Activity {
     /** True for the pages that open off Home: Back (or a swipe to the right) returns to it. */
     private boolean homePage() {
         return screen == SCREEN_SAVED || screen == SCREEN_STREAK || screen == SCREEN_STATS
-                || screen == SCREEN_TESTAMENT || screen == SCREEN_NOTES || screen == SCREEN_TOPICS;
+                || screen == SCREEN_TESTAMENT || screen == SCREEN_NOTES || screen == SCREEN_TOPICS || screen == SCREEN_SETTINGS;
     }
 
     private static boolean listFeed(int mode) {
@@ -560,6 +622,10 @@ public final class MainActivity extends Activity {
                 return true;
             case SCREEN_TESTAMENT:
                 showStats();
+                return true;
+            case SCREEN_SETTINGS:
+                if (!settingsPage.isEmpty()) showSettings("");
+                else showHome();
                 return true;
             case SCREEN_STREAK:
             case SCREEN_STATS:
@@ -819,14 +885,14 @@ public final class MainActivity extends Activity {
         String today = LocalDate.now().format(DateTimeFormatter.ofPattern("EEEE, MMMM d", Locale.getDefault()));
         TextView date = text(today.toUpperCase(Locale.getDefault()), 12, color(R.color.subtext));
         date.setLetterSpacing(0.08f);
-        date.setTypeface(Typeface.DEFAULT_BOLD);
+        date.setTypeface(Fonts.bold());
         col.addView(date, matchWrap(0, dp(8)));
 
         // Title with the settings gear at the top right.
         LinearLayout titleRow = horizontal();
         titleRow.setGravity(Gravity.CENTER_VERTICAL);
         TextView title = text(getString(R.string.app_name), 32, color(R.color.text));
-        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        title.setTypeface(Fonts.bold());
         titleRow.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         ImageView gear = new ImageView(this);
         gear.setImageResource(R.drawable.ic_settings);
@@ -855,17 +921,17 @@ public final class MainActivity extends Activity {
         card.setPadding(dp(22), dp(20), dp(22), dp(18));
 
         TextView label = text("VERSE OF THE DAY", 12, 0xCCFFFFFF);
-        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setTypeface(Fonts.bold());
         label.setLetterSpacing(0.12f);
         card.addView(label, matchWrap(0, dp(12)));
 
         TextView verse = text(bible.text[daily], 21, Color.WHITE);
-        verse.setTypeface(Typeface.SERIF);
+        verse.setTypeface(Fonts.serif());
         verse.setLineSpacing(0, 1.25f);
         card.addView(verse, matchWrap(0, dp(12)));
 
         TextView ref = text(bible.ref(daily), 15, Color.WHITE);
-        ref.setTypeface(Typeface.DEFAULT_BOLD);
+        ref.setTypeface(Fonts.bold());
         card.addView(ref, matchWrap(0, dp(16)));
 
         // Today's verse can be liked here too: with its heart, or a double tap anywhere on the card.
@@ -949,6 +1015,7 @@ public final class MainActivity extends Activity {
         LinearLayout savedRow = action("Saved verses", n == 0 ? "Double-tap a verse" : countOf(n),
                 v -> {
                     pendingSavedRow = -1;
+                    savedQuery = "";
                     showSaved();
                 });
         savedSub[0] = (TextView) savedRow.getChildAt(1);
@@ -977,7 +1044,7 @@ public final class MainActivity extends Activity {
         arrow.setGravity(Gravity.CENTER);
         hint.addView(arrow);
         final TextView hintText = text("Swipe up to read today’s verse in context", 13, color(R.color.subtext));
-        hintText.setTypeface(Typeface.DEFAULT_BOLD);
+        hintText.setTypeface(Fonts.bold());
         hintText.setGravity(Gravity.CENTER);
         hint.addView(hintText);
         col.addView(hint, matchWrap(dp(28), 0));
@@ -1000,6 +1067,21 @@ public final class MainActivity extends Activity {
                 }
             });
         }
+        scroll.setTopListener(new PullScroll.TopListener() {
+            @Override
+            public void onTopProgress(float p) {
+                if (swipe != null || tourPanel != null) return;
+                if (spot == null) spot = makeSpot();
+                spot.place(p);
+            }
+
+            @Override
+            public void onTopRelease(boolean open) {
+                if (spot == null) return;
+                if (open) openSpot(true);
+                else dropSpot();
+            }
+        });
         scroll.setListener(new PullScroll.Listener() {
             @Override
             public void onProgress(float p) {
@@ -1079,7 +1161,7 @@ public final class MainActivity extends Activity {
         // Measure verses at the exact width the verse text will have inside its box.
         feedWidth = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
         int textWidth = feedWidth - 2 * dp(BOX_MARGIN_DP) - 2 * dp(BOX_PAD_DP);
-        final Paginator pag = new Paginator(bible.text, new TextPaint(verseText().getPaint()), textWidth);
+        final Paginator pag = new Paginator(bible.text, new TextPaint(verseText().getPaint()), textWidth, Fonts.lines(prefs));
         paginator = pag;
 
         int seq = start >= 0 ? start : prefs.getInt(posKey, 0);
@@ -1156,6 +1238,19 @@ public final class MainActivity extends Activity {
             }
 
             @Override
+            public boolean onHold(float x, float y) {
+                PageHolder h = (PageHolder) pager.currentPage().getTag();
+                if (h == null || h.box == null || noteEditor != null || comparePanel != null) return false;
+                int[] at = new int[2], me = new int[2];
+                h.box.getLocationInWindow(at);
+                pager.getLocationInWindow(me);
+                float bx = x + me[0] - at[0], by = y + me[1] - at[1];
+                if (bx < 0 || by < 0 || bx > h.box.getWidth() || by > h.box.getHeight()) return false; // only on the verse
+                if (h.notes == null && !h.notesWait) toggleNotes(h);
+                return true;
+            }
+
+            @Override
             public void onDoubleTap(float x, float y) {
                 PageHolder h = (PageHolder) pager.currentPage().getTag();
                 pager.performHapticFeedback(Build.VERSION.SDK_INT >= 30 ? HapticFeedbackConstants.CONFIRM
@@ -1203,7 +1298,7 @@ public final class MainActivity extends Activity {
 
     private TextView counterText() {
         TextView t = text("", 14, fSub);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(Fonts.bold());
         t.setLetterSpacing(0.04f);
         t.setGravity(Gravity.CENTER);
         t.setFontFeatureSettings("tnum"); // equal-width digits, so numbers don't shift sideways
@@ -1233,7 +1328,7 @@ public final class MainActivity extends Activity {
     private static final int TAB_READ = 1;
     private static final int TAB_SHUFFLE = 2;
     private static final int TAB_GOTO = 3;
-    private static final String[] TAB_LABELS = {"Home", "Read", "Shuffle", "Go to"};
+    private static final String[] TAB_LABELS = {"Home", "Read", "Shuffle", "Search"};
     private static final int[] TAB_ICONS = {R.drawable.ic_home, R.drawable.ic_read, R.drawable.ic_shuffle,
             R.drawable.ic_search};
 
@@ -1242,7 +1337,7 @@ public final class MainActivity extends Activity {
     }
 
     /**
-     * The universal bottom bar (Home, Read, Shuffle, Go to). It lives outside the screen content,
+     * The universal bottom bar (Home, Read, Shuffle, Search). It lives outside the screen content,
      * so it stays put while screens slide underneath it.
      */
     private void buildNavBar(FrameLayout frame) {
@@ -1309,7 +1404,6 @@ public final class MainActivity extends Activity {
     private void onTab(int tab) {
         finishSwipe();
         if (bible == null) return;
-        if (settingsPanel != null) closeSettings();
         int cur = currentTab();
         if (tab == cur) { // tapping the active tab again
             if (screen == SCREEN_FEED && feedMode == MODE_LINKED) leaveLinked(); // back to the note's feed
@@ -1417,7 +1511,7 @@ public final class MainActivity extends Activity {
     private Swipe swipe;
 
     private boolean swipeAllowed(float x, float y) {
-        if (bible == null || screen == SCREEN_LOADING || settingsPanel != null || coverView != null) return false;
+        if (bible == null || screen == SCREEN_LOADING || spot != null || filterPanel != null || coverView != null) return false;
         View typing = getCurrentFocus();
         if (typing instanceof EditText) { // dragging inside the search box moves its cursor
             Rect r = new Rect();
@@ -1569,6 +1663,7 @@ public final class MainActivity extends Activity {
         if (!s.real) return;
         if (!s.committed) s.restore();
         else if (screen == SCREEN_FEED && feedSeen != null) feedSeen.run();
+        else if (screen == SCREEN_BOOKS && booksSearch != null) booksSearch.focus();
         background.release(s.committed);
     }
 
@@ -1706,7 +1801,7 @@ public final class MainActivity extends Activity {
 
     /** Colours for the feed's text, verse box, and buttons, to suit the chosen background. */
     private void applyFeedStyle(int bgStyle) {
-        if (bgStyle == BG_BLUR_LIGHT) {
+        if (bgStyle == BG_BLUR_LIGHT || (bgStyle == BG_CUSTOM && lightLook(prefs))) {
             fText = 0xFF1D2025;
             fSub = 0x991D2025;
             fBoxFill = 0xA6FFFFFF;
@@ -1733,7 +1828,7 @@ public final class MainActivity extends Activity {
     /** The verse text view; {@link Paginator} measures with the same settings. */
     private TextView verseText() {
         TextView t = text("", VERSE_SP, fText);
-        t.setTypeface(Typeface.SERIF);
+        t.setTypeface(Fonts.serif());
         t.setLineSpacing(0, 1.28f);
         t.setBreakStrategy(Layout.BREAK_STRATEGY_SIMPLE);
         t.setHyphenationFrequency(Layout.HYPHENATION_FREQUENCY_NONE);
@@ -1758,10 +1853,29 @@ public final class MainActivity extends Activity {
         box.setPadding(dp(BOX_PAD_DP), dp(20), dp(BOX_PAD_DP), dp(22));
 
         h.ref = text("", 12, fSub);
-        h.ref.setTypeface(Typeface.DEFAULT_BOLD);
+        h.ref.setTypeface(Fonts.bold());
         h.ref.setLetterSpacing(0.12f);
         h.ref.setAllCaps(true);
-        box.addView(h.ref, matchWrap(0, dp(12)));
+        LinearLayout refRow = horizontal();
+        refRow.setGravity(Gravity.CENTER_VERTICAL);
+        refRow.addView(h.ref, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        // Both translations of this verse, on a card.
+        ImageView cmp = new ImageView(this);
+        cmp.setImageResource(R.drawable.ic_compare);
+        cmp.setImageTintList(ColorStateList.valueOf(fSub));
+        cmp.setPadding(dp(6), dp(6), dp(6), dp(6));
+        cmp.setBackground(ripple(Color.TRANSPARENT, dp(17), false));
+        cmp.setContentDescription("Compare translations");
+        cmp.setOnClickListener(v -> {
+            bump(v);
+            openCompare(h);
+        });
+        h.cmp = cmp;
+        LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(34), dp(34));
+        clp.setMargins(dp(4), 0, -dp(10), 0);
+        refRow.addView(cmp, clp);
+        box.addView(refRow, matchWrap(0, dp(4)));
+        box.setPadding(dp(BOX_PAD_DP), dp(11), dp(BOX_PAD_DP), dp(22)); // the row is the button's height
 
         h.verse = verseText();
         box.addView(h.verse, matchWrap(0, 0));
@@ -1776,13 +1890,12 @@ public final class MainActivity extends Activity {
         col.addView(box, blp);
         h.box = box;
 
-        LinearLayout actions = horizontal();
+        Flow actions = new Flow(this, dp(8), dp(8));
+        actions.setCentered(true);
+        actions.setPadding(dp(12), 0, dp(12), 0);
         h.actions = actions;
-        actions.setGravity(Gravity.CENTER);
         h.context = pill("Read in context", fPill, fText, null);
         actions.addView(h.context);
-        View gap = new View(this);
-        actions.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
         h.like = new ImageView(this);
         h.heart = new HeartDrawable(fText);
         h.like.setImageDrawable(h.heart);
@@ -1795,14 +1908,11 @@ public final class MainActivity extends Activity {
             if (on) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             setLiked(h, on);
         });
-        actions.addView(h.like, new LinearLayout.LayoutParams(dp(52), dp(37)));
-        View gap2 = new View(this);
-        actions.addView(gap2, new LinearLayout.LayoutParams(dp(8), 1));
+        actions.addView(h.like, new ViewGroup.LayoutParams(dp(52), dp(37)));
         h.share = pill("Share", fPill, fText, null);
         actions.addView(h.share);
         // Your note on this verse.
         h.writeGap = new View(this);
-        actions.addView(h.writeGap, new LinearLayout.LayoutParams(dp(8), 1));
         FrameLayout write = new FrameLayout(this);
         ImageView writeIcon = new ImageView(this);
         writeIcon.setImageResource(R.drawable.ic_note);
@@ -1834,9 +1944,8 @@ public final class MainActivity extends Activity {
         h.write = write;
         h.writeIcon = writeIcon;
         h.writeDot = dot;
-        actions.addView(write, new LinearLayout.LayoutParams(dp(37), dp(37)));
+        actions.addView(write, new ViewGroup.LayoutParams(dp(37), dp(37)));
         // Notes on this verse: they open inside the box, below the verse.
-        actions.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
         ImageView info = new ImageView(this);
         info.setImageResource(R.drawable.ic_info);
         info.setImageTintList(ColorStateList.valueOf(fText));
@@ -1855,7 +1964,7 @@ public final class MainActivity extends Activity {
             toggleNotes(h);
         });
         h.info = info;
-        actions.addView(info, new LinearLayout.LayoutParams(dp(37), dp(37)));
+        actions.addView(info, new ViewGroup.LayoutParams(dp(37), dp(37)));
         col.addView(actions, matchWrap(dp(18), 0));
 
         col.addView(new View(this), new LinearLayout.LayoutParams(1, 0, 1f));
@@ -1982,7 +2091,7 @@ public final class MainActivity extends Activity {
         card.setClickable(true); // taps on the card itself don't reach the scrim
 
         TextView label = text(("Your note · " + ref).toUpperCase(Locale.getDefault()), 12, color(R.color.subtext));
-        label.setTypeface(Typeface.DEFAULT_BOLD);
+        label.setTypeface(Fonts.bold());
         label.setLetterSpacing(0.1f);
         label.setPadding(dp(2), 0, dp(2), 0);
         card.addView(label, matchWrap(0, dp(10)));
@@ -1992,8 +2101,8 @@ public final class MainActivity extends Activity {
         input.setHint("Write what this verse says to you…");
         input.setTextColor(color(R.color.text));
         input.setHintTextColor(color(R.color.subtext));
-        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-        input.setTypeface(Typeface.SERIF);
+        input.setTextSize(TypedValue.COMPLEX_UNIT_SP, Fonts.sp(17));
+        input.setTypeface(Fonts.serif());
         input.setLineSpacing(0, 1.18f);
         input.setGravity(Gravity.TOP | Gravity.START);
         input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE
@@ -2067,6 +2176,164 @@ public final class MainActivity extends Activity {
         popIn(label, 70);
         popIn(input, 110);
         popIn(row, 150);
+    }
+
+
+    // ------------------------------------------------------------------ comparing translations
+
+    private FrameLayout comparePanel;
+    private final java.util.HashMap<Integer, java.util.HashMap<String, String>> otherTexts = new java.util.HashMap<>();
+
+    /** A translation's verses by reference ("JHN 3:16"), read only for comparing (off the main thread). */
+    private java.util.HashMap<String, String> textsOf(int t) throws IOException {
+        synchronized (otherTexts) {
+            java.util.HashMap<String, String> m = otherTexts.get(t);
+            if (m != null) return m;
+        }
+        java.util.HashMap<String, String> m = new java.util.HashMap<>();
+        try (BufferedReader in = new BufferedReader(new InputStreamReader(
+                getAssets().open(Bible.TRANSLATION_IDS[t] + ".txt"), StandardCharsets.UTF_8), 1 << 16)) {
+            for (String line; (line = in.readLine()) != null; ) {
+                if (line.startsWith("﻿")) line = line.substring(1);
+                int a = line.indexOf(' '), b = a < 0 ? -1 : line.indexOf(' ', a + 1);
+                if (b < 0) continue;
+                String text = line.substring(b + 1).trim();
+                if (!text.isEmpty()) m.put(line.substring(0, b), text);
+            }
+        }
+        synchronized (otherTexts) {
+            otherTexts.put(t, m);
+        }
+        return m;
+    }
+
+    private String codeOf(int book) {
+        for (java.util.Map.Entry<String, Integer> e : bible.codes.entrySet()) if (e.getValue() == book) return e.getKey();
+        return "";
+    }
+
+    /** A verse in both translations, one above the other, on a card that grows out of the compare button. */
+    private void openCompare(PageHolder h) {
+        if (noteEditor != null || comparePanel != null || bible == null) return;
+        final Bible b = bible;
+        final int i = h.idx;
+        final String key = codeOf(b.book[i]) + " " + b.chapter[i] + ":" + b.verse[i], ref = b.ref(i);
+        final boolean anim = transitionsOn();
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        final FrameLayout panel = new FrameLayout(this);
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0x66000000);
+        scrim.setOnClickListener(v -> closeCompare());
+        panel.addView(scrim, match());
+        LinearLayout card = vertical();
+        NoteGlass bg = new NoteGlass(card, color(R.color.sheet), isNight() ? 0.7f : 0.74f, 0x66000000,
+                color(R.color.stroke), dp(24), Math.max(1, dp(1) / 2 + 1));
+        bg.capture(getWindow(), decor.getWidth(), decor.getHeight());
+        card.setBackground(bg);
+        card.setElevation(dp(18));
+        card.setPadding(dp(16), dp(16), dp(16), dp(16));
+        card.setClickable(true);
+        TextView label = text(("Compare · " + ref).toUpperCase(Locale.getDefault()), 12, color(R.color.subtext));
+        label.setTypeface(Fonts.bold());
+        label.setLetterSpacing(0.1f);
+        label.setPadding(dp(2), 0, dp(2), 0);
+        card.addView(label, matchWrap(0, dp(4)));
+        final TextView[] words = new TextView[2];
+        View[] blocks = new View[2];
+        for (int t = 0; t < 2; t++) {
+            LinearLayout blk = vertical();
+            blk.setPadding(dp(14), dp(12), dp(14), dp(14));
+            GradientDrawable fb = new GradientDrawable();
+            fb.setColor(color(R.color.track));
+            fb.setCornerRadius(dp(14));
+            blk.setBackground(fb);
+            TextView name = text(Bible.TRANSLATION_ABBR[t] + " · " + Bible.TRANSLATION_TITLES[t]
+                    + (t == b.translation ? " · reading" : ""), 12, color(R.color.subtext));
+            name.setTypeface(Fonts.bold());
+            name.setLetterSpacing(0.04f);
+            blk.addView(name, matchWrap(0, dp(6)));
+            words[t] = text(t == b.translation ? b.text[i] : "…", 18, color(R.color.text));
+            words[t].setTypeface(Fonts.serif());
+            words[t].setLineSpacing(0, 1.2f);
+            blk.addView(words[t], matchWrap(0, 0));
+            blocks[t] = blk;
+            card.addView(blk, matchWrap(dp(10), 0));
+        }
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.END);
+        row.addView(pill("Done", color(R.color.text), color(R.color.bg), v -> closeCompare()));
+        card.addView(row, matchWrap(dp(14), 0));
+        ScrollView sheet = new ScrollView(this);
+        sheet.setVerticalScrollBarEnabled(false);
+        sheet.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        sheet.addView(card);
+        int sw = decor.getWidth();
+        int w = Math.min(dp(420), sw - dp(24));
+        int top = insetTop + dp(64);
+        if (counter != null && counter.isAttachedToWindow() && counter.getHeight() > 0) {
+            int[] at = new int[2];
+            counter.getLocationInWindow(at);
+            top = at[1] + counter.getHeight() + dp(14);
+        }
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w, ViewGroup.LayoutParams.WRAP_CONTENT,
+                Gravity.TOP | Gravity.CENTER_HORIZONTAL);
+        lp.topMargin = top;
+        lp.bottomMargin = insetBottom + dp(12);
+        panel.addView(sheet, lp);
+        float pivotX = w / 2f, pivotY = 0f;
+        if (h.cmp != null && h.cmp.isAttachedToWindow()) {
+            int[] at = new int[2];
+            h.cmp.getLocationInWindow(at);
+            pivotX = at[0] + h.cmp.getWidth() / 2f - (sw - w) / 2f;
+            pivotY = at[1] + h.cmp.getHeight() / 2f - top;
+        }
+        decor.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        comparePanel = panel;
+        final int other = 1 - b.translation;
+        new Thread(() -> {
+            String found;
+            try {
+                found = textsOf(other).get(key);
+                if (found == null) found = "Not in the " + Bible.TRANSLATION_TITLES[other];
+            } catch (IOException | RuntimeException e) {
+                found = "Couldn’t load the " + Bible.TRANSLATION_TITLES[other];
+            }
+            final String show = found;
+            runOnUiThread(() -> words[other].setText(show));
+        }, "compare").start();
+        if (!anim) return;
+        scrim.setAlpha(0f);
+        scrim.animate().alpha(1f).setDuration(220).start();
+        sheet.setPivotX(pivotX);
+        sheet.setPivotY(pivotY);
+        sheet.setAlpha(0f);
+        sheet.setScaleX(0.4f);
+        sheet.setScaleY(0.4f);
+        sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(340)
+                .setInterpolator(new OvershootInterpolator(0.9f)).start();
+        popIn(label, 70);
+        popIn(blocks[0], 110);
+        popIn(blocks[1], 150);
+    }
+
+    private void closeCompare() {
+        final FrameLayout panel = comparePanel;
+        if (panel == null) return;
+        comparePanel = null;
+        Runnable gone = () -> {
+            ViewGroup parent = (ViewGroup) panel.getParent();
+            if (parent != null) parent.removeView(panel);
+        };
+        if (!transitionsOn()) {
+            gone.run();
+            return;
+        }
+        View scrim = panel.getChildAt(0), card = panel.getChildAt(1);
+        scrim.setOnClickListener(null);
+        card.setClickable(false);
+        scrim.animate().alpha(0f).setDuration(200).start();
+        card.animate().alpha(0f).scaleX(0.4f).scaleY(0.4f).setDuration(200)
+                .setInterpolator(new AccelerateInterpolator(1.4f)).withEndAction(gone).start();
     }
 
     /** Saves what's written (or deletes it) and shrinks the card back into its pencil. */
@@ -2235,11 +2502,12 @@ public final class MainActivity extends Activity {
         screen = SCREEN_SAVED;
         clearScreen();
         setLightBars(!isNight());
-        final List<Integer> ids = likes.newestFirst();
-        final int n = ids.size();
+        final List<Integer> all = likes.newestFirst();
+        final int n = all.size();
+        final List<Integer> ids = new ArrayList<>(all); // the ones the search lets through
         savedOrder = savedIndexes();
         savedTimes.clear();
-        for (int id : ids) savedTimes.put(id, likes.time(id));
+        for (int id : all) savedTimes.put(id, likes.time(id));
 
         LinearLayout head = vertical();
         addHeader(head, "Saved verses", n == 0 ? "Verses you like are kept here" : countOf(n));
@@ -2252,6 +2520,59 @@ public final class MainActivity extends Activity {
         tools.addView(glassPill("Import", v -> importLikes()));
         head.addView(tools, matchWrap(dp(2), dp(8)));
         popIn(tools, 70);
+        // Its own search: a verse's words or its reference.
+        final EditText search = new EditText(this);
+        final TextView none = note("No saved verses match");
+        final BaseAdapter[] adapter = new BaseAdapter[1];
+        if (n > 0) {
+            search.setHint("Search your saved verses");
+            search.setSingleLine(true);
+            search.setTextSize(TypedValue.COMPLEX_UNIT_SP, Fonts.sp(16));
+            search.setTypeface(Fonts.regular());
+            search.setTextColor(color(R.color.text));
+            search.setHintTextColor(color(R.color.subtext));
+            search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+            search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            search.setBackground(ripple(color(R.color.surface), dp(16), true));
+            search.setPadding(dp(16), dp(13), dp(16), dp(13));
+            search.setContentDescription("Search your saved verses");
+            search.setText(savedQuery);
+            head.addView(search, matchWrap(dp(6), dp(6)));
+            none.setVisibility(View.GONE);
+            head.addView(none, matchWrap(dp(12), 0));
+            popIn(search, 90);
+            final Runnable apply = () -> {
+                savedNeedle = RefSearch.normalizeText(savedQuery.trim());
+                ids.clear();
+                for (int id : all) {
+                    int i = Likes.indexIn(bible, id);
+                    if (savedNeedle.isEmpty() || RefSearch.normalizeText(Likes.ref(id)).contains(savedNeedle)
+                            || (i >= 0 && RefSearch.normalizeText(bible.text[i]).contains(savedNeedle))) ids.add(id);
+                }
+                none.setVisibility(ids.isEmpty() ? View.VISIBLE : View.GONE);
+                if (adapter[0] != null) adapter[0].notifyDataSetChanged();
+            };
+            apply.run();
+            search.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence q, int a, int b, int c) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence q, int a, int b, int c) {
+                }
+
+                @Override
+                public void afterTextChanged(Editable e) {
+                    savedQuery = e.toString();
+                    apply.run();
+                }
+            });
+            search.setOnEditorActionListener((v, a, ev) -> {
+                hideKeyboard();
+                return true;
+            });
+        } else savedNeedle = "";
         if (n == 0) {
             LinearLayout empty = vertical();
             empty.setGravity(Gravity.CENTER_HORIZONTAL);
@@ -2260,7 +2581,7 @@ public final class MainActivity extends Activity {
             heart.setImageDrawable(new HeartDrawable(color(R.color.subtext)));
             empty.addView(heart, new LinearLayout.LayoutParams(dp(56), dp(56)));
             TextView t = text("No saved verses yet", 17, color(R.color.text));
-            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setTypeface(Fonts.bold());
             t.setGravity(Gravity.CENTER);
             empty.addView(t, matchWrap(dp(16), 0));
             TextView s = text("Double-tap a verse while you read, or tap its heart.", 14, color(R.color.subtext));
@@ -2280,10 +2601,10 @@ public final class MainActivity extends Activity {
         list.addHeaderView(head, null, false);
         final int[] entered = {0}; // the first screenful pops in, once
         final boolean restoring = pendingSavedRow >= 0;
-        list.setAdapter(new BaseAdapter() {
+        adapter[0] = new BaseAdapter() {
             @Override
             public int getCount() {
-                return n;
+                return ids.size();
             }
 
             @Override
@@ -2311,7 +2632,8 @@ public final class MainActivity extends Activity {
                 }
                 return row;
             }
-        });
+        };
+        list.setAdapter(adapter[0]);
         savedList = list;
         root.addView(list, match());
         if (restoring) {
@@ -2354,7 +2676,7 @@ public final class MainActivity extends Activity {
         row.setBackground(ripple(color(R.color.surface), dp(16), true));
         LinearLayout words = vertical();
         r.ref = text("", 16, color(R.color.text));
-        r.ref.setTypeface(Typeface.DEFAULT_BOLD);
+        r.ref.setTypeface(Fonts.bold());
         words.addView(r.ref);
         r.verse = text("", 14, color(R.color.subtext));
         r.verse.setMaxLines(3);
@@ -2412,7 +2734,8 @@ public final class MainActivity extends Activity {
         r.index = Likes.indexIn(bible, id);
         boolean on = likes.time(id) != 0;
         r.ref.setText(Likes.ref(id));
-        r.verse.setText(r.index >= 0 ? bible.text[r.index] : "Not in the " + bible.title);
+        r.verse.setText(r.index >= 0 ? (savedNeedle.isEmpty() ? bible.text[r.index] : highlight(bible.text[r.index], savedNeedle))
+                : "Not in the " + bible.title);
         r.icon.setOn(on ? 1f : 0f);
         r.words.setAlpha(on ? 1f : 0.45f);
         r.heart.setContentDescription((on ? "Unlike " : "Like ") + Likes.ref(id));
@@ -2420,7 +2743,7 @@ public final class MainActivity extends Activity {
 
     private TextView glassPill(String label, View.OnClickListener click) {
         TextView p = text(label, 14, color(R.color.text));
-        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setTypeface(Fonts.bold());
         p.setGravity(Gravity.CENTER);
         p.setPadding(dp(16), dp(9), dp(16), dp(9));
         p.setBackground(ripple(color(R.color.surface), dp(20), true));
@@ -2456,7 +2779,9 @@ public final class MainActivity extends Activity {
         super.onActivityResult(request, result, data);
         final Uri uri = result == RESULT_OK && data != null ? data.getData() : null;
         if (uri == null) return;
-        if (request == REQUEST_EXPORT_NOTES) {
+        if (request == REQUEST_FONT) {
+            importFont(uri);
+        } else if (request == REQUEST_EXPORT_NOTES) {
             final byte[] out = myNotes.export().getBytes(StandardCharsets.UTF_8);
             final int n = myNotes.count();
             new Thread(() -> {
@@ -2544,24 +2869,8 @@ public final class MainActivity extends Activity {
     private void showBooks() {
         finishSwipe();
         screen = SCREEN_BOOKS;
-        LinearLayout col = browseScaffold("Books", null);
-
-        // YouVersion-style search: "jn 3", "1 cor 13:4", "ps 23" or any words from a verse.
-        final EditText search = new EditText(this);
-        search.setHint("Search: John 3:16, Ps 23, or words");
-        search.setSingleLine(true);
-        search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        search.setTextColor(color(R.color.text));
-        search.setHintTextColor(color(R.color.subtext));
-        search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
-        search.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
-        search.setBackground(ripple(color(R.color.surface), dp(16), true));
-        search.setPadding(dp(16), dp(13), dp(16), dp(13));
-        col.addView(search, matchWrap(dp(6), dp(6)));
-
-        final LinearLayout results = vertical();
-        results.setVisibility(View.GONE);
-        col.addView(results, matchWrap(0, 0));
+        LinearLayout col = browseScaffold("Search", null);
+        final ScrollView scroll = (ScrollView) col.getParent();
 
         final LinearLayout browse = vertical();
         sectionLabel(browse, "Old Testament");
@@ -2572,102 +2881,689 @@ public final class MainActivity extends Activity {
         String[] nt = new String[Bible.NAMES.length - Bible.OLD_TESTAMENT_BOOKS];
         System.arraycopy(Bible.NAMES, Bible.OLD_TESTAMENT_BOOKS, nt, 0, nt.length);
         browse.addView(grid(nt, 2, i -> openBook(Bible.OLD_TESTAMENT_BOOKS + i)));
+
+        SearchBox box = new SearchBox(scroll, false, idle -> browse.setVisibility(idle ? View.VISIBLE : View.GONE), null);
+        col.addView(box.row, matchWrap(dp(6), dp(6)));
+        col.addView(box.results, matchWrap(0, 0));
         col.addView(browse, matchWrap(0, 0));
-
-        search.addTextChangedListener(new TextWatcher() {
-            @Override
-            public void beforeTextChanged(CharSequence s, int a, int b, int c) {
-            }
-
-            @Override
-            public void onTextChanged(CharSequence s, int a, int b, int c) {
-            }
-
-            @Override
-            public void afterTextChanged(Editable s) {
-                runSearch(s.toString(), results, browse);
-            }
-        });
-        search.setOnEditorActionListener((v, actionId, ev) -> {
-            for (int i = 0; i < results.getChildCount(); i++) {
-                View r = results.getChildAt(i);
-                if (r.hasOnClickListeners()) {
-                    r.performClick();
-                    break;
-                }
-            }
-            return true;
-        });
-        // Keep the keyboard closed until the search box is tapped.
-        col.setFocusableInTouchMode(true);
-        col.requestFocus();
+        box.run();
+        booksSearch = box;
+        // The keyboard comes up as soon as you're here (once a swipe to the tab has finished).
+        if (swipe == null) box.focus();
     }
 
-    /** Shows reference matches at once, then verse-text matches from a background search. */
-    private void runSearch(String raw, LinearLayout results, LinearLayout browse) {
-        final int gen = ++searchGen;
-        String q = raw.trim();
-        results.removeAllViews();
-        if (q.isEmpty()) {
-            results.setVisibility(View.GONE);
-            browse.setVisibility(View.VISIBLE);
-            return;
-        }
-        results.setVisibility(View.VISIBLE);
-        browse.setVisibility(View.GONE);
+    private SearchBox booksSearch;
 
-        int shown = 0;
-        for (RefSearch.Hit hit : RefSearch.references(bible, q)) {
-            final RefSearch.Hit h = hit;
-            View row = resultRow(h.title, h.subtitle, h.kind == RefSearch.KIND_BOOK ? 1 : 3, v -> {
-                if (h.kind == RefSearch.KIND_BOOK) openBook(h.book);
-                else showFeed(MODE_READ, h.index);
-            });
-            results.addView(row, matchWrap(dp(4), dp(4)));
-            popIn(row, Math.min(shown++, 8) * 22L);
-        }
+    // ------------------------------------------------------------------ one search for everything
 
-        final String needle = RefSearch.normalizeText(q);
-        if (RefSearch.letterCount(needle) < 3) {
-            if (shown == 0) results.addView(note("No matches"), matchWrap(dp(12), 0));
-            return;
+    // What the search is narrowed to. Each kind lets any of its choices through; the kinds all have to agree.
+    private final java.util.Set<Object> fOnly = new java.util.HashSet<>(), fTestament = new java.util.HashSet<>(),
+            fTopics = new java.util.HashSet<>(), fSpeakers = new java.util.HashSet<>();
+    private String searchQuery = "";
+
+    private int filterCount() {
+        return fOnly.size() + fTestament.size() + fTopics.size() + fSpeakers.size();
+    }
+
+    /** Which verses the filter lets through, or null when nothing is filtered. */
+    private boolean[] filterMask() {
+        if (filterCount() == 0) return null;
+        int n = bible.count;
+        boolean[] mask = new boolean[n];
+        java.util.Arrays.fill(mask, true);
+        Tags tg = bible.tags;
+        if (!fOnly.isEmpty()) {
+            boolean[] m = new boolean[n];
+            if (fOnly.contains("saved")) for (int i : savedIndexes()) m[i] = true;
+            if (fOnly.contains("notes")) {
+                for (MyNotes.Note no : myNotes.all()) {
+                    int i = Likes.indexIn(bible, no.id);
+                    if (i >= 0) m[i] = true;
+                }
+            }
+            for (int i = 0; i < n; i++) mask[i] &= m[i];
         }
-        final TextView label = note("Searching verses…");
-        results.addView(label, matchWrap(dp(14), dp(4)));
-        final Bible b = bible;
-        final int refHits = shown;
-        handler.postDelayed(() -> {
-            if (gen != searchGen) return; // the user kept typing
-            new Thread(() -> {
-                final int[] found = new int[60];
-                final int total = b.search(needle, found);
-                runOnUiThread(() -> {
-                    if (gen != searchGen || screen != SCREEN_BOOKS) return;
-                    if (total == 0) {
-                        if (refHits == 0) label.setText("No matches");
-                        else results.removeView(label); // the reference results say it all
-                        return;
-                    }
-                    label.setText("VERSES · " + (total > found.length ? found.length + "+" : total)
-                            + (total == 1 ? " match" : " matches"));
-                    label.setTypeface(Typeface.DEFAULT_BOLD);
-                    label.setLetterSpacing(0.08f);
-                    int n = Math.min(total, found.length);
-                    for (int i = 0; i < n; i++) {
-                        final int idx = found[i];
-                        View row = resultRow(b.ref(idx), highlight(b.text[idx], needle), 3,
-                                v -> showFeed(MODE_READ, idx));
-                        results.addView(row, matchWrap(dp(4), dp(4)));
-                        popIn(row, Math.min(i, 8) * 22L);
-                    }
+        if (fTestament.size() == 1) {
+            boolean[] m = new boolean[n];
+            int t = Integer.valueOf(0).equals(fTestament.iterator().next()) ? tg.oldTestament : tg.newTestament;
+            for (int i : tg.versesWith(t)) m[i] = true;
+            for (int i = 0; i < n; i++) mask[i] &= m[i];
+        }
+        for (java.util.Set<Object> set : java.util.Arrays.asList(fTopics, fSpeakers)) {
+            if (set.isEmpty()) continue;
+            boolean[] m = new boolean[n];
+            for (Object t : set) for (int i : tg.versesWith((Integer) t)) m[i] = true;
+            for (int i = 0; i < n; i++) mask[i] &= m[i];
+        }
+        return mask;
+    }
+
+    /**
+     * The search bar with its filter button, and the results under it: books and verse references,
+     * topics and speakers, your notes, your saved verses and every verse whose words match, all narrowed
+     * by the filter. More results come as {@code scroll} nears its end.
+     */
+    private final class SearchBox {
+        final EditText edit;
+        final LinearLayout row, results;
+        final TextView badge;
+        final FrameLayout fbtn;
+        final ImageView ficon;
+        final boolean fresh;
+        final ScrollView scroll;
+        final java.util.function.Consumer<Boolean> onIdle;
+        int gen;
+        Runnable more;
+
+        SearchBox(ScrollView scroll, boolean fresh, java.util.function.Consumer<Boolean> onIdle, View extra) {
+            this.scroll = scroll;
+            this.fresh = fresh;
+            this.onIdle = onIdle;
+            edit = new EditText(MainActivity.this);
+            edit.setHint("Search verses, notes, topics…");
+            edit.setSingleLine(true);
+            edit.setTextSize(TypedValue.COMPLEX_UNIT_SP, Fonts.sp(16));
+            edit.setTypeface(Fonts.regular());
+            edit.setTextColor(color(R.color.text));
+            edit.setHintTextColor(color(R.color.subtext));
+            edit.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+            edit.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+            edit.setBackground(ripple(color(R.color.surface), dp(16), true));
+            edit.setPadding(dp(16), dp(13), dp(16), dp(13));
+            edit.setContentDescription("Search");
+            if (!fresh) edit.setText(searchQuery);
+            row = horizontal();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.addView(edit, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            fbtn = new FrameLayout(MainActivity.this);
+            ficon = new ImageView(MainActivity.this);
+            ficon.setImageResource(R.drawable.ic_filter);
+            ficon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+            fbtn.addView(ficon, new FrameLayout.LayoutParams(dp(24), dp(24), Gravity.CENTER));
+            badge = text("", 11, color(R.color.accent_a));
+            badge.setTypeface(Fonts.bold());
+            badge.setGravity(Gravity.CENTER);
+            badge.setPadding(dp(5), 0, dp(5), 0);
+            GradientDrawable bb = new GradientDrawable();
+            bb.setColor(Color.WHITE);
+            bb.setCornerRadius(dp(9));
+            badge.setBackground(bb);
+            badge.setElevation(dp(2));
+            badge.setMinWidth(dp(18));
+            FrameLayout.LayoutParams blp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, dp(18), Gravity.TOP | Gravity.END);
+            blp.topMargin = -dp(4);
+            blp.rightMargin = -dp(4);
+            fbtn.addView(badge, blp);
+            fbtn.setClipChildren(false);
+            LinearLayout.LayoutParams flp = new LinearLayout.LayoutParams(dp(48), dp(48));
+            flp.leftMargin = dp(8);
+            row.addView(fbtn, flp);
+            if (extra != null) row.addView(extra);
+            row.setClipChildren(false);
+            results = vertical();
+            fbtn.setOnClickListener(v -> {
+                bump(v);
+                hideKeyboard();
+                openFilter(() -> {
+                    showBadge();
+                    run();
                 });
-            }, "verse-search").start();
-        }, 200);
+            });
+            showBadge();
+            edit.addTextChangedListener(new TextWatcher() {
+                @Override
+                public void beforeTextChanged(CharSequence q, int a, int b, int c) {
+                }
+
+                @Override
+                public void onTextChanged(CharSequence q, int a, int b, int c) {
+                }
+
+                @Override
+                public void afterTextChanged(Editable q) {
+                    run();
+                }
+            });
+            edit.setOnEditorActionListener((v, actionId, ev) -> {
+                for (int i = 0; i < results.getChildCount(); i++) {
+                    View r = results.getChildAt(i);
+                    if (r.hasOnClickListeners()) {
+                        r.performClick();
+                        return true;
+                    }
+                }
+                hideKeyboard();
+                return true;
+            });
+            scroll.setOnScrollChangeListener((v, x, y, ox, oy) -> moreIfNear());
+        }
+
+        void moreIfNear() {
+            if (more != null && scroll.getChildCount() > 0
+                    && scroll.getScrollY() + 2.5f * scroll.getHeight() > scroll.getChildAt(0).getHeight()) more.run();
+        }
+
+        void focus() {
+            edit.requestFocus();
+            edit.setSelection(edit.getText().length());
+            edit.post(() -> {
+                InputMethodManager imm = (InputMethodManager) getSystemService(INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(edit, InputMethodManager.SHOW_IMPLICIT);
+            });
+        }
+
+        void showBadge() {
+            int n = filterCount();
+            badge.setText(String.valueOf(n));
+            badge.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
+            if (n > 0) {
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                        new int[]{color(R.color.accent_a), color(R.color.accent_b)});
+                g.setCornerRadius(dp(16));
+                fbtn.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33808080), g, null));
+                ficon.setColorFilter(Color.WHITE);
+            } else {
+                fbtn.setBackground(ripple(color(R.color.surface), dp(16), true));
+                ficon.setColorFilter(color(R.color.text));
+            }
+            fbtn.setContentDescription(n > 0 ? "Filter, " + n + " on" : "Filter");
+        }
+
+        private TextView label(String t) {
+            TextView l = note(t);
+            l.setTypeface(Fonts.bold());
+            l.setLetterSpacing(0.08f);
+            return l;
+        }
+
+        private void add(View row, int[] shown) {
+            results.addView(row, matchWrap(dp(4), dp(4)));
+            if (shown[0] < 9) popIn(row, shown[0] * 22L);
+            shown[0]++;
+        }
+
+        void run() {
+            final int my = ++gen;
+            final String raw = edit.getText().toString(), q = raw.trim();
+            if (!fresh) searchQuery = raw;
+            more = null;
+            results.removeAllViews();
+            final boolean[] mask = filterMask();
+            boolean idle = q.isEmpty() && mask == null;
+            if (onIdle != null) onIdle.accept(idle);
+            if (idle) return;
+            final int[] shown = {0};
+            final String needle = RefSearch.normalizeText(q);
+            if (!q.isEmpty() && mask == null) {
+                for (RefSearch.Hit hit : RefSearch.references(bible, q)) {
+                    final RefSearch.Hit h = hit;
+                    add(resultRow(h.title, h.subtitle, h.kind == RefSearch.KIND_BOOK ? 1 : 3, v -> {
+                        closeSpot(false);
+                        if (h.kind == RefSearch.KIND_BOOK) openBook(h.book);
+                        else openVerse(h.index);
+                    }), shown);
+                }
+                // Topics and speakers by name: they open as a feed of their verses.
+                final Tags tg = bible.tags;
+                List<int[]> names = new ArrayList<>();
+                if (RefSearch.letterCount(needle) >= 2) {
+                    for (int t = 0; t < tg.oldTestament; t++) {
+                        String nm = RefSearch.normalizeText(tg.names[t]);
+                        if (nm.contains(needle)) names.add(new int[]{t, nm.startsWith(needle) ? 0 : 1});
+                    }
+                }
+                names.sort((x, y) -> x[1] != y[1] ? x[1] - y[1] : tg.verses[y[0]] - tg.verses[x[0]]);
+                for (int k = 0; k < Math.min(5, names.size()); k++) {
+                    final int t = names.get(k)[0];
+                    add(resultRow(tg.names[t], (t < tg.messages ? "Topic" : "Speaker") + " · " + countOf(tg.verses[t]), 1, v -> {
+                        closeSpot(false);
+                        openTopic(t);
+                    }), shown);
+                }
+            }
+            // Your notes: the note's words, its reference or its verse's words.
+            List<MyNotes.Note> noteHits = new ArrayList<>();
+            List<Integer> noteIdx = new ArrayList<>();
+            for (MyNotes.Note no : myNotes.all()) {
+                int i = Likes.indexIn(bible, no.id);
+                if (i < 0 || (mask != null && !mask[i])) continue;
+                if (q.isEmpty() || RefSearch.normalizeText(no.text).contains(needle) || RefSearch.normalizeText(Likes.ref(no.id)).contains(needle)
+                        || RefSearch.normalizeText(bible.text[i]).contains(needle)) {
+                    noteHits.add(no);
+                    noteIdx.add(i);
+                }
+            }
+            boolean wantNotes = mask == null || fOnly.isEmpty() || fOnly.contains("notes");
+            if (!noteHits.isEmpty() && wantNotes && (!q.isEmpty() || fOnly.contains("notes"))) {
+                results.addView(label("YOUR NOTES · " + noteHits.size()), matchWrap(dp(14), dp(4)));
+                for (int k = 0; k < Math.min(20, noteHits.size()); k++) {
+                    final MyNotes.Note no = noteHits.get(k);
+                    final int i = noteIdx.get(k);
+                    add(resultRow(Likes.ref(no.id), highlight(no.text.replaceAll("\\s+", " ").trim(), needle), 3, v -> openVerse(i)), shown);
+                }
+            }
+            List<Integer> savedHits = new ArrayList<>();
+            for (int i : savedIndexes()) {
+                if (mask != null && !mask[i]) continue;
+                if (q.isEmpty() || RefSearch.normalizeText(bible.text[i]).contains(needle)
+                        || RefSearch.normalizeText(bible.ref(i)).contains(needle)) savedHits.add(i);
+            }
+            boolean wantSaved = mask == null || fOnly.isEmpty() || fOnly.contains("saved");
+            if (!savedHits.isEmpty() && wantSaved && (!q.isEmpty() || fOnly.contains("saved"))) {
+                results.addView(label("SAVED VERSES · " + savedHits.size()), matchWrap(dp(14), dp(4)));
+                for (int k = 0; k < Math.min(20, savedHits.size()); k++) {
+                    final int i = savedHits.get(k);
+                    add(resultRow(bible.ref(i), highlight(bible.text[i], needle), 3, v -> openVerse(i)), shown);
+                }
+            }
+            if (!q.isEmpty() && RefSearch.letterCount(needle) < 3 && mask == null) {
+                if (shown[0] == 0) results.addView(note("No matches"), matchWrap(dp(12), 0));
+                return;
+            }
+            final TextView status = note(q.isEmpty() ? "Finding verses…" : "Searching verses…");
+            results.addView(status, matchWrap(dp(14), dp(4)));
+            final Bible b = bible;
+            handler.postDelayed(() -> {
+                if (my != gen) return; // the user kept typing
+                new Thread(() -> {
+                    final int[] found;
+                    if (!q.isEmpty()) found = b.searchAll(needle, mask);
+                    else {
+                        int c = 0;
+                        for (boolean m : mask) if (m) c++;
+                        found = new int[c];
+                        for (int i = 0, k = 0; i < mask.length; i++) if (mask[i]) found[k++] = i;
+                    }
+                    runOnUiThread(() -> {
+                        if (my != gen || b != bible) return;
+                        if (found.length == 0) {
+                            if (shown[0] == 0) status.setText("No matches");
+                            else results.removeView(status);
+                            return;
+                        }
+                        status.setText("VERSES · " + String.format(Locale.getDefault(), "%,d", found.length)
+                                + (found.length == 1 ? " match" : " matches"));
+                        status.setTypeface(Fonts.bold());
+                        status.setLetterSpacing(0.08f);
+                        final int[] at = {0};
+                        more = () -> {
+                            int end = Math.min(found.length, at[0] + 30);
+                            for (; at[0] < end; at[0]++) {
+                                final int idx = found[at[0]];
+                                View r = resultRow(b.ref(idx), highlight(b.text[idx], needle), 3, v -> openVerse(idx));
+                                results.addView(r, matchWrap(dp(4), dp(4)));
+                                if (at[0] < 9) popIn(r, at[0] * 22L);
+                            }
+                            if (at[0] >= found.length) more = null;
+                        };
+                        more.run();
+                        scroll.post(this::moreIfNear);
+                    });
+                }, "verse-search").start();
+            }, q.isEmpty() ? 0 : 200);
+        }
+    }
+
+    /** A search result opened: in Read, at that verse (the swipe-down search closes first). */
+    private void openVerse(int i) {
+        closeSpot(false);
+        navDir = 1;
+        showFeed(MODE_READ, i);
+    }
+
+    // ------------------------------------------------------------------ the filter
+
+    private FrameLayout filterPanel;
+    private String savedQuery = "", savedNeedle = "";
+    private final List<TextView> filterChips = new ArrayList<>();
+
+    private TextView filterChip(String label, java.util.Set<Object> set, Object value, Runnable changed) {
+        final TextView c = text(label, 14, color(R.color.text));
+        c.setTypeface(Fonts.bold());
+        c.setSingleLine(true);
+        c.setPadding(dp(14), dp(8), dp(14), dp(8));
+        c.setTag(new Object[]{set, value});
+        c.setOnClickListener(v -> {
+            bump(v);
+            if (!set.remove(value)) set.add(value);
+            changed.run();
+        });
+        filterChips.add(c);
+        paintChip(c);
+        return c;
+    }
+
+    private LinearLayout filterGroup(LinearLayout groups, String name, List<TextView> kids) {
+        LinearLayout g = vertical();
+        TextView l = text(name, 12, color(R.color.subtext));
+        l.setTypeface(Fonts.bold());
+        l.setLetterSpacing(0.1f);
+        l.setPadding(dp(4), 0, dp(4), 0);
+        g.addView(l, matchWrap(dp(14), dp(8)));
+        Flow f = new Flow(this, dp(8), dp(8));
+        for (TextView k : kids) f.addView(k);
+        g.addView(f, matchWrap(0, 0));
+        groups.addView(g, matchWrap(0, 0));
+        return g;
+    }
+
+    /** The filter, as a sheet of choices you can pick any number of. onChange runs after each. */
+    private void openFilter(final Runnable onChange) {
+        if (filterPanel != null || bible == null) return;
+        final Tags tg = bible.tags;
+        filterChips.clear();
+        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
+        final FrameLayout panel = new FrameLayout(this);
+        View scrim = new View(this);
+        scrim.setBackgroundColor(0x66000000);
+        scrim.setOnClickListener(v -> closeFilter());
+        panel.addView(scrim, match());
+        LinearLayout card = vertical();
+        GradientDrawable bg = new GradientDrawable();
+        bg.setColor(color(R.color.sheet));
+        bg.setCornerRadius(dp(24));
+        bg.setStroke(Math.max(1, dp(1) / 2 + 1), color(R.color.stroke));
+        card.setBackground(bg);
+        card.setElevation(dp(18));
+        card.setPadding(dp(18), dp(16), dp(18), dp(14));
+        card.setClickable(true);
+        LinearLayout head = horizontal();
+        head.setGravity(Gravity.CENTER_VERTICAL);
+        TextView title = text("Filter", 20, color(R.color.text));
+        title.setTypeface(Fonts.bold());
+        head.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView clear = pill("Clear", color(R.color.track), color(R.color.text), null);
+        head.addView(clear);
+        card.addView(head, matchWrap(0, dp(12)));
+        final EditText find = new EditText(this);
+        find.setHint("Find a topic, tag or speaker");
+        find.setSingleLine(true);
+        find.setTextSize(TypedValue.COMPLEX_UNIT_SP, Fonts.sp(15));
+        find.setTypeface(Fonts.regular());
+        find.setTextColor(color(R.color.text));
+        find.setHintTextColor(color(R.color.subtext));
+        find.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS);
+        find.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        find.setBackground(ripple(color(R.color.track), dp(14), false));
+        find.setPadding(dp(14), dp(11), dp(14), dp(11));
+        card.addView(find, matchWrap(0, 0));
+        ScrollView body = new ScrollView(this);
+        body.setVerticalScrollBarEnabled(false);
+        body.setOverScrollMode(View.OVER_SCROLL_NEVER);
+        final LinearLayout groups = vertical();
+        body.addView(groups);
+        final Runnable changed = () -> {
+            for (TextView c : filterChips) paintChip(c);
+            clear.setVisibility(filterCount() > 0 ? View.VISIBLE : View.GONE);
+            onChange.run();
+        };
+        filterGroup(groups, "SHOW", java.util.Arrays.asList(filterChip("Saved verses", fOnly, "saved", changed),
+                filterChip("Your notes", fOnly, "notes", changed)));
+        filterGroup(groups, "TESTAMENT", java.util.Arrays.asList(filterChip("Old Testament", fTestament, 0, changed),
+                filterChip("New Testament", fTestament, 1, changed)));
+        List<TextView> yours = new ArrayList<>();
+        for (int[] t : topTopics()) yours.add(filterChip(tg.names[t[0]], fTopics, t[0], changed));
+        filterGroup(groups, "YOUR TOPICS", yours);
+        Integer[] all = new Integer[tg.messages];
+        for (int t = 0; t < all.length; t++) all[t] = t;
+        java.util.Arrays.sort(all, (x, y) -> tg.names[x].compareToIgnoreCase(tg.names[y]));
+        List<TextView> tagChips = new ArrayList<>();
+        for (int t : all) tagChips.add(filterChip(tg.names[t], fTopics, t, changed));
+        filterGroup(groups, "ALL TAGS", tagChips);
+        Integer[] sp = new Integer[tg.oldTestament - tg.messages];
+        for (int k = 0; k < sp.length; k++) sp[k] = tg.messages + k;
+        java.util.Arrays.sort(sp, (x, y) -> tg.verses[y] - tg.verses[x]);
+        List<TextView> spChips = new ArrayList<>();
+        for (int t : sp) spChips.add(filterChip(tg.names[t], fSpeakers, t, changed));
+        filterGroup(groups, "SPEAKERS", spChips);
+        final TextView nothing = note("Nothing by that name");
+        nothing.setVisibility(View.GONE);
+        groups.addView(nothing, matchWrap(dp(12), 0));
+        find.addTextChangedListener(new TextWatcher() {
+            @Override
+            public void beforeTextChanged(CharSequence q, int a, int b, int c) {
+            }
+
+            @Override
+            public void onTextChanged(CharSequence q, int a, int b, int c) {
+            }
+
+            @Override
+            public void afterTextChanged(Editable e) {
+                String q = RefSearch.normalizeText(e.toString().trim());
+                boolean any = false;
+                for (int k = 0; k < groups.getChildCount() - 1; k++) {
+                    LinearLayout g = (LinearLayout) groups.getChildAt(k);
+                    if (k < 2) {
+                        g.setVisibility(q.isEmpty() ? View.VISIBLE : View.GONE);
+                        continue;
+                    }
+                    Flow f = (Flow) g.getChildAt(1);
+                    int n = 0;
+                    for (int i = 0; i < f.getChildCount(); i++) {
+                        View c = f.getChildAt(i);
+                        boolean ok = q.isEmpty() || RefSearch.normalizeText(((TextView) c).getText().toString()).contains(q);
+                        c.setVisibility(ok ? View.VISIBLE : View.GONE);
+                        if (ok) n++;
+                    }
+                    g.setVisibility(n > 0 ? View.VISIBLE : View.GONE);
+                    if (n > 0) any = true;
+                }
+                nothing.setVisibility(!q.isEmpty() && !any ? View.VISIBLE : View.GONE);
+            }
+        });
+        find.setOnEditorActionListener((v, a, ev) -> {
+            hideKeyboard();
+            return true;
+        });
+        clear.setOnClickListener(v -> {
+            fOnly.clear();
+            fTestament.clear();
+            fTopics.clear();
+            fSpeakers.clear();
+            changed.run();
+        });
+        clear.setVisibility(filterCount() > 0 ? View.VISIBLE : View.GONE);
+        card.addView(body, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
+        LinearLayout foot = horizontal();
+        foot.setGravity(Gravity.END);
+        foot.addView(pill("Done", color(R.color.text), isNight() ? 0xFF1D2025 : Color.WHITE, v -> closeFilter()));
+        card.addView(foot, matchWrap(dp(12), 0));
+        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+        lp.setMargins(dp(12), insetTop + dp(56), dp(12), navBottomInset + dp(12));
+        panel.addView(card, lp);
+        decor.addView(panel, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        filterPanel = panel;
+        if (!transitionsOn()) return;
+        scrim.setAlpha(0f);
+        scrim.animate().alpha(1f).setDuration(220).start();
+        card.setAlpha(0f);
+        card.setTranslationY(dp(40));
+        card.setScaleX(0.94f);
+        card.setScaleY(0.94f);
+        card.animate().alpha(1f).translationY(0f).scaleX(1f).scaleY(1f).setDuration(340)
+                .setInterpolator(new OvershootInterpolator(0.8f)).start();
+    }
+
+    private void paintChip(TextView c) {
+        Object[] sv = (Object[]) c.getTag();
+        boolean on = ((java.util.Set<?>) sv[0]).contains(sv[1]);
+        if (on) {
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{color(R.color.accent_a), color(R.color.accent_b)});
+            g.setCornerRadius(dp(18));
+            c.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33808080), g, null));
+            c.setTextColor(Color.WHITE);
+        } else {
+            c.setBackground(ripple(color(R.color.track), dp(18), false));
+            c.setTextColor(color(R.color.text));
+        }
+        c.setSelected(on);
+    }
+
+    private void closeFilter() {
+        final FrameLayout panel = filterPanel;
+        if (panel == null) return;
+        filterPanel = null;
+        hideKeyboard();
+        Runnable remove = () -> {
+            ViewGroup parent = (ViewGroup) panel.getParent();
+            if (parent != null) parent.removeView(panel);
+        };
+        if (!transitionsOn()) {
+            remove.run();
+            return;
+        }
+        View scrim = panel.getChildAt(0), card = panel.getChildAt(1);
+        scrim.setOnClickListener(null);
+        scrim.animate().alpha(0f).setDuration(200).start();
+        card.animate().alpha(0f).translationY(dp(40)).scaleX(0.96f).scaleY(0.96f).setDuration(200)
+                .setInterpolator(new AccelerateInterpolator(1.4f)).withEndAction(remove).start();
+    }
+
+    // ------------------------------------------------------------------ swipe down on Home to search
+
+    /** The search that comes down over Home: everything behind blurs and the bar drops in from the top. */
+    private final class Spot {
+        final FrameLayout panel = new FrameLayout(MainActivity.this);
+        final View dim = new View(MainActivity.this);
+        final LinearLayout bar;
+        final ScrollView scroll = new ScrollView(MainActivity.this);
+        final SearchBox box;
+        float p;
+        ValueAnimator anim;
+
+        Spot() {
+            dim.setBackgroundColor(isNight() ? 0x52000000 : 0x4DFFFFFF);
+            panel.addView(dim, match());
+            scroll.setVerticalScrollBarEnabled(false);
+            scroll.setOverScrollMode(View.OVER_SCROLL_NEVER);
+            TextView cancel = text("Cancel", 16, color(R.color.text));
+            cancel.setTypeface(Fonts.bold());
+            cancel.setPadding(dp(12), dp(10), dp(4), dp(10));
+            cancel.setBackground(ripple(Color.TRANSPARENT, dp(12), false));
+            cancel.setOnClickListener(v -> closeSpot(true));
+            box = new SearchBox(scroll, true, null, cancel);
+            LinearLayout content = vertical();
+            content.setPadding(dp(14), 0, dp(14), dp(24));
+            content.addView(box.results, matchWrap(0, 0));
+            content.setMinimumHeight(getResources().getDisplayMetrics().heightPixels);
+            content.setOnClickListener(v -> closeSpot(true)); // a tap on the blur itself closes it
+            scroll.addView(content);
+            FrameLayout.LayoutParams slp = new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT);
+            slp.topMargin = insetTop + dp(72);
+            panel.addView(scroll, slp);
+            bar = vertical();
+            bar.setPadding(dp(14), insetTop + dp(10), dp(14), dp(6));
+            bar.addView(box.row, matchWrap(0, 0));
+            bar.setClipChildren(false);
+            bar.setClipToPadding(false);
+            panel.addView(bar, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP));
+            panel.setClickable(true);
+        }
+
+        void place(float to) {
+            p = to;
+            float t = Math.min(1f, to);
+            dim.setAlpha(t);
+            bar.setAlpha(Math.min(1f, to * 1.4f));
+            bar.setTranslationY((t - 1) * dp(64) + Math.max(0f, to - 1) * dp(14));
+            if (Build.VERSION.SDK_INT >= 31) {
+                float r = dp(22) * t;
+                appFrame.setRenderEffect(r < 0.5f ? null : RenderEffect.createBlurEffect(r, r, Shader.TileMode.CLAMP));
+            }
+        }
+
+        void remove() {
+            if (Build.VERSION.SDK_INT >= 31) appFrame.setRenderEffect(null);
+            ViewGroup parent = (ViewGroup) panel.getParent();
+            if (parent != null) parent.removeView(panel);
+        }
+    }
+
+    private Spot spot;
+
+    private Spot makeSpot() {
+        Spot s = new Spot();
+        ((ViewGroup) getWindow().getDecorView()).addView(s.panel, new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+        s.scroll.setAlpha(0f);
+        s.place(0f);
+        return s;
+    }
+
+    private void openSpot(boolean fromPull) {
+        if (spot == null) spot = makeSpot();
+        final Spot s = spot;
+        final float from = s.p;
+        s.box.run();
+        s.box.focus();
+        if (!transitionsOn()) {
+            s.place(1f);
+            s.scroll.setAlpha(1f);
+            return;
+        }
+        if (s.anim != null) s.anim.cancel();
+        s.anim = ValueAnimator.ofFloat(0f, 1f);
+        s.anim.setDuration(fromPull ? 320 : 380);
+        s.anim.setInterpolator(new OvershootInterpolator(fromPull ? 0.6f : 1f));
+        s.anim.addUpdateListener(a -> s.place(from + (1f - from) * (float) a.getAnimatedValue()));
+        s.anim.start();
+        s.scroll.setTranslationY(-dp(8));
+        s.scroll.animate().alpha(1f).translationY(0f).setStartDelay(90).setDuration(260)
+                .setInterpolator(new DecelerateInterpolator(1.6f)).start();
+    }
+
+    /** Back up and away; at once when a result was opened. */
+    private void closeSpot(boolean animate) {
+        final Spot s = spot;
+        if (s == null) return;
+        spot = null;
+        if (s.anim != null) s.anim.cancel();
+        hideKeyboard();
+        if (!animate || !transitionsOn()) {
+            s.remove();
+            return;
+        }
+        s.panel.setClickable(false);
+        final float from = s.p;
+        s.scroll.animate().alpha(0f).setStartDelay(0).setDuration(140).start();
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(240);
+        va.setInterpolator(new AccelerateInterpolator(1.4f));
+        va.addUpdateListener(a -> s.place(from * (1f - (float) a.getAnimatedValue())));
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator a) {
+                s.remove();
+            }
+        });
+        va.start();
+    }
+
+    /** The pull let go short of opening: the search goes back up. */
+    private void dropSpot() {
+        final Spot s = spot;
+        if (s == null) return;
+        spot = null;
+        final float from = s.p;
+        ValueAnimator va = ValueAnimator.ofFloat(0f, 1f);
+        va.setDuration(200);
+        va.setInterpolator(new DecelerateInterpolator(1.6f));
+        va.addUpdateListener(a -> s.place(from * (1f - (float) a.getAnimatedValue())));
+        va.addListener(new AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(Animator a) {
+                s.remove();
+            }
+        });
+        va.start();
     }
 
     /** Verse text with every occurrence of {@code needle} in bold. */
     private CharSequence highlight(String text, String needle) {
         SpannableString s = new SpannableString(text);
+        if (needle == null || needle.isEmpty()) return s; // nothing typed (only a filter): nothing to mark
         String norm = RefSearch.normalizeText(text);
         if (norm.length() != text.length()) return s;
         for (int at = norm.indexOf(needle); at >= 0; at = norm.indexOf(needle, at + needle.length())) {
@@ -2684,7 +3580,7 @@ public final class MainActivity extends Activity {
         row.setBackground(ripple(color(R.color.surface), dp(16), true));
         row.setOnClickListener(click);
         TextView t = text(title, 16, color(R.color.text));
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(Fonts.bold());
         row.addView(t);
         if (subtitle != null && subtitle.length() > 0) {
             TextView s = text("", 14, color(R.color.subtext));
@@ -2761,7 +3657,7 @@ public final class MainActivity extends Activity {
         back.setContentDescription("Back");
         header.addView(back, new LinearLayout.LayoutParams(dp(48), dp(48)));
         TextView t = text(title, 24, color(R.color.text));
-        t.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
+        t.setTypeface(Fonts.bold());
         header.addView(t, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         col.addView(header, matchWrap(0, subtitle == null ? dp(4) : 0));
         if (subtitle != null) {
@@ -2773,7 +3669,7 @@ public final class MainActivity extends Activity {
 
     private void sectionLabel(LinearLayout col, String s) {
         TextView t = text(s.toUpperCase(Locale.getDefault()), 12, color(R.color.subtext));
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(Fonts.bold());
         t.setLetterSpacing(0.1f);
         t.setPadding(dp(4), 0, dp(4), 0);
         col.addView(t, matchWrap(dp(16), dp(8)));
@@ -2894,7 +3790,7 @@ public final class MainActivity extends Activity {
         row.setBackground(ripple(color(R.color.surface), dp(18), true));
         row.setOnClickListener(click);
         TextView t = text(title, 17, color(R.color.text));
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(Fonts.bold());
         row.addView(t);
         TextView s = text(subtitle, 14, color(R.color.subtext));
         row.addView(s, matchWrap(dp(2), 0));
@@ -2918,195 +3814,513 @@ public final class MainActivity extends Activity {
      * Opens the settings card. It grows out of the gear (top right of the home screen) while the
      * screen behind dims and the gear turns; its sections pop in one after another.
      */
+    /** Settings is a screen of its own: a list of what can be changed, each with a page of its own. */
     private void openSettings(boolean animate) {
-        if (settingsPanel != null || bible == null) return;
-        final boolean anim = animate && transitionsOn();
-        ViewGroup decor = (ViewGroup) getWindow().getDecorView();
-        final FrameLayout panel = new FrameLayout(this);
-        View scrim = new View(this);
-        scrim.setBackgroundColor(0x66000000);
-        scrim.setOnClickListener(v -> closeSettings());
-        panel.addView(scrim, match());
+        if (bible == null) return;
+        navDir = 1;
+        showSettings("");
+    }
 
-        LinearLayout card = vertical();
-        GradientDrawable bg = new GradientDrawable();
-        bg.setColor(color(R.color.sheet));
-        bg.setCornerRadius(dp(24));
-        bg.setStroke(Math.max(1, dp(1) / 2 + 1), color(R.color.stroke));
-        card.setBackground(bg);
-        card.setElevation(dp(18));
-        card.setPadding(dp(18), dp(16), dp(18), dp(20));
-        card.setClickable(true); // taps on the card itself don't reach the scrim
+    private String settingsPage = "";
+    private String openPicker = ""; // the colour picker open on the Theme page, kept across a rebuild
+    private TextView reminderStatus;
+    private int keepSettingsTop = -1, keepSettingsScroll;
 
-        TextView title = text("Settings", 20, color(R.color.text));
-        title.setTypeface(Typeface.create("sans-serif", Typeface.BOLD));
-        card.addView(title, matchWrap(0, 0));
-
-        int n = Bible.TRANSLATION_ABBR.length;
-        int[] tValues = new int[n];
-        for (int i = 0; i < n; i++) tValues[i] = i;
-        LinearLayout s1 = settingSection(card, "Translation", Bible.TRANSLATION_ABBR, tValues,
-                "translation", 0, this::switchTranslation);
-        translationStatus = text(bible.title, 13, color(R.color.subtext));
-        translationStatus.setPadding(dp(4), 0, dp(4), 0);
-        s1.addView(translationStatus, matchWrap(dp(8), 0));
-        // One setting themes everything: the background behind every screen, and light or dark UI.
-        LinearLayout s2 = settingSection(card, "Theme", new String[]{"Colorful", "Blur light", "Blur dark"},
-                new int[]{BG_COLORFUL, BG_BLUR_LIGHT, BG_BLUR_DARK}, "bg_style", BG_COLORFUL,
-                v -> switchTheme());
-
-        LinearLayout s3 = settingSection(card, "Shuffle algorithm", new String[]{"On", "Off"}, new int[]{1, 0},
-                "algorithm", 1, v -> algorithmChanged());
-        algorithmStatus = text(algorithmState(), 13, color(R.color.subtext));
-        algorithmStatus.setPadding(dp(4), 0, dp(4), 0);
-        s3.addView(algorithmStatus, matchWrap(dp(8), 0));
-        s3.addView(clearButton("Clear algorithm",
-                () -> prefs.edit().putLong("algorithm_cleared", System.currentTimeMillis()).apply()), matchWrap(dp(10), 0));
-
-        LinearLayout s4 = vertical();
-        TextView l4 = text("READING PROGRESS", 12, color(R.color.subtext));
-        l4.setTypeface(Typeface.DEFAULT_BOLD);
-        l4.setLetterSpacing(0.1f);
-        l4.setPadding(dp(4), 0, dp(4), 0);
-        s4.addView(l4, matchWrap(dp(18), dp(8)));
-        progressStatus = text(progressState(), 13, color(R.color.subtext));
-        progressStatus.setPadding(dp(4), 0, dp(4), 0);
-        s4.addView(progressStatus, matchWrap(0, 0));
-        s4.addView(clearButton("Clear progress", () -> {
-            progress.clearReading();
-            if (progressStatus != null) progressStatus.setText(progressState());
-            refreshStats(false);
-        }), matchWrap(dp(10), 0));
-        card.addView(s4, matchWrap(0, 0));
-
-        // A notification with the verse of the day each morning (off until turned on).
-        LinearLayout s5 = settingSection(card, "Daily reminder", new String[]{"On", "Off"}, new int[]{1, 0},
-                ReminderJob.ON, 0, this::reminderChanged);
-        reminderStatus = text(reminderState(), 13, color(R.color.subtext));
-        reminderStatus.setPadding(dp(4), 0, dp(4), 0);
-        s5.addView(reminderStatus, matchWrap(dp(8), 0));
-
-        // The tour of Home that opens the first time, again.
-        LinearLayout s6 = vertical();
-        TextView l6 = text("HELP", 12, color(R.color.subtext));
-        l6.setTypeface(Typeface.DEFAULT_BOLD);
-        l6.setLetterSpacing(0.1f);
-        l6.setPadding(dp(4), 0, dp(4), 0);
-        s6.addView(l6, matchWrap(dp(18), dp(8)));
-        TextView replay = text("Replay tutorial", 14, color(R.color.text));
-        replay.setTypeface(Typeface.DEFAULT_BOLD);
-        replay.setGravity(Gravity.CENTER);
-        replay.setPadding(dp(4), dp(13), dp(4), dp(13));
-        replay.setBackground(ripple(color(R.color.track), dp(15), false));
-        replay.setOnClickListener(v -> {
-            bump(v);
-            closeSettings();
-            root.postDelayed(this::showTutorial, transitionsOn() ? 200 : 0);
-        });
-        s6.addView(replay, matchWrap(0, 0));
-        card.addView(s6, matchWrap(0, 0));
-
-        int sw = root.getWidth() > 0 ? root.getWidth() : getResources().getDisplayMetrics().widthPixels;
-        int w = Math.min(dp(360), sw - dp(24));
-        FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(w,
-                ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.TOP | Gravity.CENTER_HORIZONTAL); // centred, grown from the gear
-        lp.bottomMargin = insetBottom + dp(12);
-        lp.topMargin = insetTop + dp(96);
-        float pivotX = w / 2f + (sw / 2f - dp(46));
-        if (gearButton != null && gearButton.isAttachedToWindow() && gearButton.getHeight() > 0) {
-            int[] at = new int[2];
-            gearButton.getLocationInWindow(at);
-            lp.topMargin = at[1] + gearButton.getHeight() + dp(16); // clear of the title and the gear
-            pivotX = at[0] + gearButton.getWidth() / 2f - (sw - w) / 2f;
+    private static String pageTitle(String page) {
+        switch (page) {
+            case "translation": return "Translation";
+            case "look": return "Theme";
+            case "text": return "Text";
+            case "reminder": return "Daily notification";
+            case "shuffle": return "Shuffle";
+            case "progress": return "Reading progress";
+            default: return "Settings";
         }
-        // In a scroll view of its own, so it never runs off a short screen.
-        ScrollView sheet = new ScrollView(this);
-        sheet.setVerticalScrollBarEnabled(false);
-        sheet.setOverScrollMode(View.OVER_SCROLL_NEVER);
-        sheet.setBackground(card.getBackground());
-        card.setBackground(null);
-        sheet.setElevation(card.getElevation());
-        card.setElevation(0f);
-        sheet.setClipToOutline(true);
-        sheet.addView(card, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT));
-        if (keepSettingsTop >= 0) {
-            lp.topMargin = keepSettingsTop;
-            keepSettingsTop = -1;
+    }
+
+    private void showSettings(String page) {
+        finishSwipe();
+        screen = SCREEN_SETTINGS;
+        settingsPage = page;
+        translationStatus = null;
+        algorithmStatus = null;
+        progressStatus = null;
+        reminderStatus = null;
+        final LinearLayout col = browseScaffold(pageTitle(page), null);
+        final ScrollView scroll = (ScrollView) col.getParent();
+        java.util.List<View> parts = new ArrayList<>();
+        switch (page) {
+            case "": {
+                String[] themes = {"Colorful", "Light", "Dark", "Custom"};
+                int st = prefs.getInt("bg_style", BG_COLORFUL);
+                String font = fontName(prefs.getString(Fonts.FONT, ""));
+                parts.add(action("Translation", bible.title, v -> goSettings("translation")));
+                parts.add(action("Theme", st >= 0 && st < 4 ? themes[st] : "Colorful", v -> goSettings("look")));
+                parts.add(action("Text", prefs.getInt(Fonts.SCALE, 100) + "% · " + (font == null ? "Default font" : font)
+                        + " · " + Fonts.lines(prefs) + " lines a verse", v -> goSettings("text")));
+                parts.add(action("Daily notification", prefs.getInt(ReminderJob.ON, 0) == 0 ? "Off"
+                        : "Each day at " + timeText(ReminderJob.time(prefs)), v -> goSettings("reminder")));
+                parts.add(action("Shuffle", algorithmOn() ? "Learns from the verses you save" : "Random verses", v -> goSettings("shuffle")));
+                parts.add(action("Reading progress", progressState(), v -> goSettings("progress")));
+                parts.add(action("Replay the tour", "A quick look at how to get around", v -> {
+                    navDir = -1;
+                    showHome();
+                    root.postDelayed(this::showTutorial, transitionsOn() ? 260 : 0);
+                }));
+                for (View v : parts) col.addView(v, matchWrap(0, dp(10)));
+                break;
+            }
+            case "translation": {
+                int n = Bible.TRANSLATION_ABBR.length;
+                int[] tValues = new int[n];
+                for (int i = 0; i < n; i++) tValues[i] = i;
+                LinearLayout s1 = settingSection(col, "Translation", Bible.TRANSLATION_ABBR, tValues,
+                        "translation", 0, this::switchTranslation);
+                translationStatus = text(bible.title, 13, color(R.color.subtext));
+                translationStatus.setPadding(dp(4), 0, dp(4), 0);
+                s1.addView(translationStatus, matchWrap(dp(8), 0));
+                parts.add(s1);
+                break;
+            }
+            case "look": {
+                LinearLayout s2 = settingSection(col, "Theme", new String[]{"Colorful", "Light", "Dark", "Custom"},
+                        new int[]{BG_COLORFUL, BG_BLUR_LIGHT, BG_BLUR_DARK, BG_CUSTOM}, "bg_style", BG_COLORFUL,
+                        v -> switchTheme());
+                if (prefs.getInt("bg_style", BG_COLORFUL) == BG_CUSTOM) s2.addView(customControls(), matchWrap(dp(10), 0));
+                parts.add(s2);
+                break;
+            }
+            case "text": {
+                LinearLayout box = vertical();
+                box.addView(sliderRow("Size", Fonts.SCALE, 80, 150, 5, 100, v -> v + "%", v -> { }, v -> switchTheme()),
+                        matchWrap(dp(8), 0));
+                box.addView(sliderRow("Lines a verse page shows", Fonts.LINES, 3, 12, 1, 6, String::valueOf, v -> { }, v -> { }),
+                        matchWrap(dp(8), 0));
+                TextView fl = text("FONT", 12, color(R.color.subtext));
+                fl.setTypeface(Fonts.bold());
+                fl.setLetterSpacing(0.1f);
+                fl.setPadding(dp(4), 0, dp(4), 0);
+                box.addView(fl, matchWrap(dp(22), dp(10)));
+                box.addView(fontChips(), matchWrap(0, 0));
+                col.addView(box, matchWrap(0, 0));
+                parts.add(box);
+                break;
+            }
+            case "reminder": {
+                // A notification with the verse of the day, at the time you choose (off until turned on).
+                LinearLayout s5 = settingSection(col, "Daily notification", new String[]{"On", "Off"}, new int[]{1, 0},
+                        ReminderJob.ON, 0, this::reminderChanged);
+                reminderStatus = text(reminderState(), 13, color(R.color.subtext));
+                reminderStatus.setPadding(dp(4), 0, dp(4), 0);
+                s5.addView(reminderStatus, matchWrap(dp(8), 0));
+                LinearLayout row = horizontal();
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(16), dp(14), dp(16), dp(14));
+                row.setBackground(ripple(color(R.color.track), dp(15), false));
+                TextView name = text("Time", 15, color(R.color.text));
+                row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                final TextView when = text(timeText(ReminderJob.time(prefs)), 15, color(R.color.text));
+                when.setTypeface(Fonts.bold());
+                row.addView(when);
+                row.setContentDescription("Notification time");
+                row.setOnClickListener(v -> {
+                    bump(v);
+                    int t = ReminderJob.time(prefs);
+                    new android.app.TimePickerDialog(this, (tp, hh, mm) -> {
+                        prefs.edit().putInt(ReminderJob.TIME, hh * 60 + mm).apply();
+                        when.setText(timeText(hh * 60 + mm));
+                        if (reminderStatus != null) reminderStatus.setText(reminderState());
+                        ReminderJob.schedule(this);
+                    }, t / 60, t % 60, android.text.format.DateFormat.is24HourFormat(this)).show();
+                });
+                s5.addView(row, matchWrap(dp(12), 0));
+                parts.add(s5);
+                break;
+            }
+            case "shuffle": {
+                LinearLayout s3 = settingSection(col, "Shuffle algorithm", new String[]{"On", "Off"}, new int[]{1, 0},
+                        "algorithm", 1, v -> algorithmChanged());
+                algorithmStatus = text(algorithmState(), 13, color(R.color.subtext));
+                algorithmStatus.setPadding(dp(4), 0, dp(4), 0);
+                s3.addView(algorithmStatus, matchWrap(dp(8), 0));
+                s3.addView(clearButton("Clear algorithm",
+                        () -> prefs.edit().putLong("algorithm_cleared", System.currentTimeMillis()).apply()), matchWrap(dp(10), 0));
+                parts.add(s3);
+                break;
+            }
+            case "progress": {
+                LinearLayout s4 = vertical();
+                TextView l4 = text("READING PROGRESS", 12, color(R.color.subtext));
+                l4.setTypeface(Fonts.bold());
+                l4.setLetterSpacing(0.1f);
+                l4.setPadding(dp(4), 0, dp(4), 0);
+                s4.addView(l4, matchWrap(dp(18), dp(8)));
+                progressStatus = text(progressState(), 13, color(R.color.subtext));
+                progressStatus.setPadding(dp(4), 0, dp(4), 0);
+                s4.addView(progressStatus, matchWrap(0, 0));
+                s4.addView(clearButton("Clear progress", () -> {
+                    progress.clearReading();
+                    if (progressStatus != null) progressStatus.setText(progressState());
+                    refreshStats(false);
+                }), matchWrap(dp(10), 0));
+                col.addView(s4, matchWrap(0, 0));
+                parts.add(s4);
+                break;
+            }
+            default:
+                break;
         }
-        panel.addView(sheet, lp);
         if (keepSettingsScroll > 0) {
             final int y = keepSettingsScroll;
-            sheet.post(() -> sheet.scrollTo(0, y));
+            scroll.post(() -> scroll.scrollTo(0, y));
             keepSettingsScroll = 0;
         }
-
-        // Below the theme-switch cover if one is still blurring away, otherwise on top of everything.
-        int at = coverView != null && coverView.getParent() == decor
-                ? decor.indexOfChild(coverView) : decor.getChildCount();
-        decor.addView(panel, at, new FrameLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.MATCH_PARENT));
-        settingsPanel = panel;
-        turnGear(true, anim);
-        if (!anim) return;
-
-        scrim.setAlpha(0f);
-        scrim.animate().alpha(1f).setDuration(220).start();
-        sheet.setPivotX(pivotX);
-        sheet.setPivotY(0f);
-        sheet.setAlpha(0f);
-        sheet.setScaleX(0.55f);
-        sheet.setScaleY(0.55f);
-        sheet.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(320)
-                .setInterpolator(new OvershootInterpolator(1.0f)).start();
-        popIn(title, 60);
-        popIn(s1, 100);
-        popIn(s2, 145);
-        popIn(s3, 190);
-        popIn(s4, 235);
-        popIn(s5, 280);
-        popIn(s6, 325);
+        for (int i = 0; i < parts.size(); i++) popIn(parts.get(i), 70 + i * 40);
     }
 
-    private TextView reminderStatus;
-    private int keepSettingsTop = -1, keepSettingsScroll; // the card's place across a theme switch
-
-    /** Takes the settings card away at once (to put it back as it is now). */
-    private void closeSettingsNow() {
-        FrameLayout panel = settingsPanel;
-        if (panel == null) return;
-        settingsPanel = null;
-        translationStatus = null;
-        algorithmStatus = null;
-        progressStatus = null;
-        reminderStatus = null;
-        ViewGroup parent = (ViewGroup) panel.getParent();
-        if (parent != null) parent.removeView(panel);
+    /** The screen's scroller (the newest one in root). */
+    private static ScrollView scrollOf(ViewGroup g) {
+        for (int i = g.getChildCount() - 1; i >= 0; i--) if (g.getChildAt(i) instanceof ScrollView) return (ScrollView) g.getChildAt(i);
+        return null;
     }
 
-    /** Shrinks the card back into the gear and lifts the dimming. */
-    private void closeSettings() {
-        final FrameLayout panel = settingsPanel;
-        if (panel == null) return;
-        settingsPanel = null;
-        translationStatus = null;
-        algorithmStatus = null;
-        progressStatus = null;
-        reminderStatus = null;
-        turnGear(false, true);
-        Runnable remove = () -> {
-            ViewGroup parent = (ViewGroup) panel.getParent();
-            if (parent != null) parent.removeView(panel);
+    private void goSettings(String page) {
+        navDir = 1;
+        showSettings(page);
+    }
+
+    private String timeText(int minutes) {
+        java.time.LocalTime t = java.time.LocalTime.of(minutes / 60, minutes % 60);
+        return android.text.format.DateFormat.getTimeFormat(this).format(
+                java.util.Date.from(t.atDate(java.time.LocalDate.now()).atZone(java.time.ZoneId.systemDefault()).toInstant()));
+    }
+
+    /** A slider with its value beside its name. */
+    private View sliderRow(String label, final String key, final int min, final int max, final int step, int def,
+                           final java.util.function.IntFunction<String> fmt, final IntConsumer onInput, final IntConsumer onCommit) {
+        LinearLayout box = vertical();
+        LinearLayout top = horizontal();
+        top.setGravity(Gravity.CENTER_VERTICAL);
+        top.setPadding(dp(4), 0, dp(4), 0);
+        top.addView(text(label, 15, color(R.color.text)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final TextView value = text(fmt.apply(prefs.getInt(key, def)), 13, color(R.color.subtext));
+        value.setTypeface(Fonts.bold());
+        top.addView(value);
+        box.addView(top, matchWrap(0, 0));
+        SeekBar bar = new SeekBar(this);
+        bar.setMax((max - min) / step);
+        bar.setProgress((Math.max(min, Math.min(max, prefs.getInt(key, def))) - min) / step);
+        bar.setProgressTintList(ColorStateList.valueOf(color(R.color.accent_b)));
+        bar.setProgressBackgroundTintList(ColorStateList.valueOf(color(R.color.text)));
+        bar.setThumbTintList(ColorStateList.valueOf(color(R.color.accent_b)));
+        bar.setContentDescription(label);
+        bar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
+                if (!fromUser) return;
+                int v = min + p * step;
+                value.setText(fmt.apply(v));
+                prefs.edit().putInt(key, v).apply();
+                onInput.accept(v);
+            }
+
+            @Override
+            public void onStartTrackingTouch(SeekBar sb) {
+                sb.getParent().requestDisallowInterceptTouchEvent(true);
+            }
+
+            @Override
+            public void onStopTrackingTouch(SeekBar sb) {
+                onCommit.accept(min + sb.getProgress() * step);
+            }
+        });
+        box.addView(bar, matchWrap(dp(4), 0));
+        return box;
+    }
+
+    /** Custom theme: the background's colour, and the bubbles' colour, speed and number. */
+    private View customControls() {
+        LinearLayout box = vertical();
+        box.setPadding(dp(14), dp(4), dp(14), dp(12));
+        box.setBackground(ripple(color(R.color.track), dp(15), false));
+        final boolean light = lightLook(prefs);
+        Runnable restyle = () -> { if (background != null) applyCustom(background); };
+        Runnable flip = () -> { if (lightLook(prefs) != light) switchTheme(); };
+        box.addView(colorRow("Background", "custom_bg", DEF_BG, restyle, flip), matchWrap(0, 0));
+        box.addView(colorRow("Bubbles", "bubble_color", DEF_BUBBLE, restyle, () -> { }), matchWrap(0, 0));
+        box.addView(sliderRow("Bubble speed", "bubble_speed", 0, 300, 10, 100,
+                v -> v == 0 ? "Still" : (v % 100 == 0 ? String.valueOf(v / 100) : String.valueOf(v / 100f)) + "×",
+                v -> restyle.run(), v -> { }), matchWrap(dp(8), 0));
+        box.addView(sliderRow("Bubble amount", "bubble_amount", 0, 40, 1, 14,
+                v -> v == 0 ? "None" : String.valueOf(v), v -> restyle.run(), v -> { }), matchWrap(dp(8), 0));
+        return box;
+    }
+
+    private static final int[] PRESETS = {0x312E81, 0x0F172A, 0x14532D, 0x7F1D1D, 0x581C87, 0x0E7490, 0xB45309,
+            0x1F2937, 0xF5F5F4, 0xFDE68A, 0xBFDBFE, 0xFBCFE8, 0xFFFFFF, 0xF97316, 0x22C55E, 0x000000};
+
+    /** A colour of your own: tap the swatch for presets and hue, saturation and brightness sliders. */
+    private View colorRow(String label, final String key, final int def, final Runnable onInput, final Runnable onCommit) {
+        final LinearLayout box = vertical();
+        LinearLayout row = horizontal();
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setMinimumHeight(dp(52));
+        row.addView(text(label, 15, color(R.color.text)), new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        final View swatch = new View(this);
+        final GradientDrawable sw = new GradientDrawable();
+        sw.setShape(GradientDrawable.OVAL);
+        sw.setColor(0xFF000000 | prefs.getInt(key, def));
+        sw.setStroke(dp(1.5f), color(R.color.stroke));
+        swatch.setBackground(sw);
+        swatch.setElevation(dp(2));
+        row.addView(swatch, new LinearLayout.LayoutParams(dp(34), dp(34)));
+        row.setContentDescription(label + " colour");
+        box.addView(row, matchWrap(0, 0));
+        final LinearLayout picker = vertical();
+        picker.setVisibility(key.equals(openPicker) ? View.VISIBLE : View.GONE);
+        box.addView(picker, matchWrap(0, dp(6)));
+        final float[] hsv = new float[3];
+        Color.colorToHSV(0xFF000000 | prefs.getInt(key, def), hsv);
+        final SeekBar[] bars = new SeekBar[3];
+        final Runnable[] paintBars = new Runnable[1];
+        final IntConsumer set = c -> {
+            prefs.edit().putInt(key, c & 0xFFFFFF).apply();
+            sw.setColor(0xFF000000 | c);
+            onInput.run();
         };
-        if (!transitionsOn()) {
-            remove.run();
-            return;
+        Flow presets = new Flow(this, dp(8), dp(8));
+        for (final int pc : PRESETS) {
+            View dot = new View(this);
+            GradientDrawable d = new GradientDrawable();
+            d.setShape(GradientDrawable.OVAL);
+            d.setColor(0xFF000000 | pc);
+            d.setStroke(dp(1), color(R.color.stroke));
+            dot.setBackground(d);
+            dot.setOnClickListener(v -> {
+                bump(v);
+                Color.colorToHSV(0xFF000000 | pc, hsv);
+                paintBars[0].run();
+                set.accept(pc);
+                onCommit.run();
+            });
+            presets.addView(dot, new ViewGroup.LayoutParams(dp(30), dp(30)));
         }
-        View scrim = panel.getChildAt(0), card = panel.getChildAt(1);
-        scrim.setOnClickListener(null);
-        scrim.animate().alpha(0f).setDuration(180).start();
-        card.animate().alpha(0f).scaleX(0.6f).scaleY(0.6f).setDuration(180)
-                .setInterpolator(new AccelerateInterpolator(1.6f)).withEndAction(remove).start();
+        picker.addView(presets, matchWrap(dp(4), dp(8)));
+        String[] names = {"Hue", "Saturation", "Brightness"};
+        for (int k = 0; k < 3; k++) {
+            final int which = k;
+            SeekBar b = new SeekBar(this);
+            b.setMax(k == 0 ? 360 : 100);
+            b.setContentDescription(label + " " + names[k].toLowerCase(Locale.ROOT));
+            b.setThumbTintList(ColorStateList.valueOf(Color.WHITE));
+            b.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+                @Override
+                public void onProgressChanged(SeekBar sb, int p, boolean fromUser) {
+                    if (!fromUser) return;
+                    hsv[which] = which == 0 ? p : p / 100f;
+                    paintBars[0].run();
+                    set.accept(Color.HSVToColor(hsv));
+                }
+
+                @Override
+                public void onStartTrackingTouch(SeekBar sb) {
+                    sb.getParent().requestDisallowInterceptTouchEvent(true);
+                }
+
+                @Override
+                public void onStopTrackingTouch(SeekBar sb) {
+                    onCommit.run();
+                }
+            });
+            bars[k] = b;
+            picker.addView(b, matchWrap(dp(6), 0));
+        }
+        // Each bar shows what it would do: the rainbow, then from grey to the colour, then from black.
+        paintBars[0] = () -> {
+            int[] hues = new int[7];
+            for (int i = 0; i < 7; i++) hues[i] = Color.HSVToColor(new float[]{i * 60f, 1f, 1f});
+            int full = Color.HSVToColor(new float[]{hsv[0], 1f, Math.max(0.2f, hsv[2])});
+            int grey = Color.HSVToColor(new float[]{hsv[0], 0f, Math.max(0.2f, hsv[2])});
+            int[][] stops = {hues, {grey, full}, {0xFF000000, Color.HSVToColor(new float[]{hsv[0], hsv[1], 1f})}};
+            for (int k = 0; k < 3; k++) {
+                GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.LEFT_RIGHT, stops[k]);
+                g.setCornerRadius(dp(4));
+                g.setSize(1, dp(8));
+                bars[k].setProgressDrawable(g);
+                bars[k].setProgress(k == 0 ? Math.round(hsv[0]) : Math.round(hsv[k] * 100));
+            }
+        };
+        paintBars[0].run();
+        row.setOnClickListener(v -> {
+            bump(swatch);
+            boolean open = picker.getVisibility() != View.VISIBLE;
+            picker.setVisibility(open ? View.VISIBLE : View.GONE);
+            openPicker = open ? key : "";
+            if (open && transitionsOn()) {
+                picker.setAlpha(0f);
+                picker.setTranslationY(-dp(8));
+                picker.animate().alpha(1f).translationY(0f).setDuration(220).setInterpolator(new DecelerateInterpolator(1.6f)).start();
+            }
+        });
+        return box;
+    }
+
+    // ------------------------------------------------------------------ fonts
+
+    /** Fonts you imported: [{"id": file name, "name": shown name}]. */
+    private org.json.JSONArray importedFonts() {
+        try {
+            return new org.json.JSONArray(prefs.getString("fonts", "[]"));
+        } catch (JSONException e) {
+            return new org.json.JSONArray();
+        }
+    }
+
+    private String fontName(String id) {
+        if (id.isEmpty()) return null;
+        org.json.JSONArray a = importedFonts();
+        for (int i = 0; i < a.length(); i++) {
+            org.json.JSONObject o = a.optJSONObject(i);
+            if (o != null && id.equals(o.optString("id"))) return o.optString("name", "Font");
+        }
+        return null;
+    }
+
+    private View chip(String label, boolean on, Typeface face, View.OnClickListener click) {
+        TextView c = text(label, 14, on ? Color.WHITE : color(R.color.text));
+        c.setTypeface(face != null ? Typeface.create(face, Typeface.BOLD) : Fonts.bold());
+        c.setSingleLine(true);
+        c.setEllipsize(android.text.TextUtils.TruncateAt.END);
+        c.setPadding(dp(14), dp(8), dp(14), dp(8));
+        if (on) {
+            GradientDrawable g = new GradientDrawable(GradientDrawable.Orientation.TL_BR,
+                    new int[]{color(R.color.accent_a), color(R.color.accent_b)});
+            g.setCornerRadius(dp(18));
+            c.setBackground(new RippleDrawable(ColorStateList.valueOf(0x33808080), g, null));
+        } else c.setBackground(ripple(color(R.color.track), dp(18), false));
+        c.setOnClickListener(click);
+        return c;
+    }
+
+    private View fontChips() {
+        Flow f = new Flow(this, dp(8), dp(8));
+        final String cur = prefs.getString(Fonts.FONT, "");
+        f.addView(chip("Default", cur.isEmpty(), null, v -> chooseFont("")));
+        org.json.JSONArray a = importedFonts();
+        for (int i = 0; i < a.length(); i++) {
+            org.json.JSONObject o = a.optJSONObject(i);
+            if (o == null) continue;
+            final String id = o.optString("id"), name = o.optString("name", "Font");
+            Typeface face = null;
+            try {
+                face = Typeface.createFromFile(new java.io.File(Fonts.dir(this), id));
+            } catch (RuntimeException ignored) {
+                // shown in the app's own font
+            }
+            View c = chip(name, id.equals(cur), face, v -> chooseFont(id));
+            c.setOnLongClickListener(v -> {
+                removeFont(id, name);
+                return true;
+            });
+            c.setContentDescription(name + ". Hold to remove");
+            f.addView(c);
+        }
+        View add = chip("+ Import font", false, null, v -> {
+            Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).setType("*/*")
+                    .putExtra(Intent.EXTRA_MIME_TYPES, new String[]{"font/ttf", "font/otf", "font/sfnt", "application/x-font-ttf",
+                            "application/x-font-otf", "application/font-sfnt", "application/vnd.ms-opentype", "application/octet-stream"});
+            startFilePicker(i, REQUEST_FONT);
+        });
+        f.addView(add);
+        if (a.length() > 0) {
+            TextView hint = text("Hold a font to remove it", 12, color(R.color.subtext));
+            LinearLayout box = vertical();
+            box.addView(f, matchWrap(0, 0));
+            hint.setPadding(dp(4), 0, dp(4), 0);
+            box.addView(hint, matchWrap(dp(10), 0));
+            return box;
+        }
+        return f;
+    }
+
+    private void chooseFont(String id) {
+        if (id.equals(prefs.getString(Fonts.FONT, ""))) return;
+        prefs.edit().putString(Fonts.FONT, id).apply();
+        switchTheme();
+    }
+
+    private void removeFont(String id, String name) {
+        org.json.JSONArray a = importedFonts(), b = new org.json.JSONArray();
+        for (int i = 0; i < a.length(); i++) {
+            org.json.JSONObject o = a.optJSONObject(i);
+            if (o != null && !id.equals(o.optString("id"))) b.put(o);
+        }
+        //noinspection ResultOfMethodCallIgnored
+        new java.io.File(Fonts.dir(this), id).delete();
+        SharedPreferences.Editor e = prefs.edit().putString("fonts", b.toString());
+        if (id.equals(prefs.getString(Fonts.FONT, ""))) e.putString(Fonts.FONT, "");
+        e.apply();
+        say(name + " removed");
+        switchTheme();
+    }
+
+    /** A .ttf or .otf from the phone: kept in the app's files, then the font of the whole app. */
+    private void importFont(final Uri uri) {
+        new Thread(() -> {
+            String name = "Font";
+            try (android.database.Cursor c = getContentResolver().query(uri, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                if (c != null && c.moveToFirst()) name = c.getString(0);
+            } catch (RuntimeException ignored) {
+                // keep "Font"
+            }
+            name = name.replaceAll("\\.[^.]+$", "").replaceAll("[-_]+", " ").trim();
+            if (name.isEmpty()) name = "Font";
+            if (name.length() > 40) name = name.substring(0, 40);
+            final String id = Long.toString(System.currentTimeMillis(), 36) + ".font";
+            java.io.File out = new java.io.File(Fonts.dir(this), id);
+            boolean ok;
+            try (InputStream in = getContentResolver().openInputStream(uri); OutputStream o = new java.io.FileOutputStream(out)) {
+                byte[] buf = new byte[1 << 14];
+                long total = 0;
+                for (int k; (k = in.read(buf)) > 0; ) {
+                    o.write(buf, 0, k);
+                    total += k;
+                    if (total > 30_000_000) throw new IOException("too big");
+                }
+                ok = true;
+            } catch (IOException | RuntimeException e) {
+                ok = false;
+            }
+            if (ok) {
+                try {
+                    Typeface t = Typeface.createFromFile(out);
+                    android.graphics.Paint pt = new android.graphics.Paint();
+                    pt.setTypeface(t);
+                    ok = t != null && pt.measureText("Verse") > 0 && t != Typeface.DEFAULT;
+                } catch (RuntimeException e) {
+                    ok = false;
+                }
+            }
+            if (!ok) //noinspection ResultOfMethodCallIgnored
+                out.delete();
+            final boolean good = ok;
+            final String shown = name;
+            runOnUiThread(() -> {
+                if (!good) {
+                    say("That file isn’t a font this phone can use");
+                    return;
+                }
+                org.json.JSONArray a = importedFonts();
+                try {
+                    a.put(new org.json.JSONObject().put("id", id).put("name", shown));
+                } catch (JSONException ignored) {
+                    // plain strings
+                }
+                prefs.edit().putString("fonts", a.toString()).putString(Fonts.FONT, id).apply();
+                say(shown + " imported");
+                switchTheme();
+            });
+        }, "font-import").start();
     }
 
     private TextView algorithmStatus;
@@ -3173,7 +4387,7 @@ public final class MainActivity extends Activity {
         fl.rightMargin = dp(5);
         st.addView(flame, fl);
         homeStreak = text(String.valueOf(n), 17, color(R.color.text));
-        homeStreak.setTypeface(Typeface.DEFAULT_BOLD);
+        homeStreak.setTypeface(Fonts.bold());
         st.addView(homeStreak);
         st.setContentDescription("Streak: " + dayCount(n));
         st.setOnClickListener(v -> {
@@ -3194,10 +4408,10 @@ public final class MainActivity extends Activity {
         LinearLayout top = horizontal();
         int read = progress.total(bible);
         homePercent = text(Progress.percent(read, bible.count), 22, color(R.color.text));
-        homePercent.setTypeface(Typeface.DEFAULT_BOLD);
+        homePercent.setTypeface(Fonts.bold());
         top.addView(homePercent);
         TextView of = text("of the Bible", 12, color(R.color.subtext));
-        of.setTypeface(Typeface.DEFAULT_BOLD);
+        of.setTypeface(Fonts.bold());
         of.setPadding(dp(6), 0, 0, 0);
         top.addView(of);
         pr.addView(top);
@@ -3235,11 +4449,11 @@ public final class MainActivity extends Activity {
         t.setPadding(dp(6), dp(14), dp(6), dp(14));
         t.setBackground(ripple(color(R.color.surface), dp(18), true));
         TextView v = text(value, 22, color(R.color.text));
-        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setTypeface(Fonts.bold());
         v.setGravity(Gravity.CENTER);
         t.addView(v, matchWrap(0, 0));
         TextView l = text(label, 12, color(R.color.subtext));
-        l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setTypeface(Fonts.bold());
         l.setGravity(Gravity.CENTER);
         t.addView(l, matchWrap(dp(2), 0));
         return t;
@@ -3272,7 +4486,7 @@ public final class MainActivity extends Activity {
             card.setPadding(dp(12), dp(16), dp(12), dp(12));
             card.setBackground(ripple(color(R.color.surface), dp(20), true));
             TextView t = text(m.atDay(1).format(name), 16, color(R.color.text));
-            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setTypeface(Fonts.bold());
             t.setPadding(dp(4), 0, dp(4), 0);
             card.addView(t, matchWrap(0, dp(10)));
             MonthView mv = new MonthView(this, progress, m.atDay(1), color(R.color.text), color(R.color.subtext),
@@ -3345,7 +4559,7 @@ public final class MainActivity extends Activity {
 
     private TextView dateText(int day) {
         TextView t = text(dayLabel(day), 13, color(R.color.subtext));
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(Fonts.bold());
         t.setPadding(dp(4), 0, dp(4), 0);
         return t;
     }
@@ -3374,7 +4588,7 @@ public final class MainActivity extends Activity {
         String sub = i == 0 ? (o[0] == 1 ? "verse read" : "verses read") : i == 1 ? "through the Bible" : "in the app";
         if (dayValueHeight < 0) {
             TextView probe = text("0", 20, 0);
-            probe.setTypeface(Typeface.DEFAULT_BOLD);
+            probe.setTypeface(Fonts.bold());
             probe.measure(View.MeasureSpec.UNSPECIFIED, View.MeasureSpec.UNSPECIFIED);
             dayValueHeight = probe.getMeasuredHeight();
         }
@@ -3382,12 +4596,12 @@ public final class MainActivity extends Activity {
         c.setGravity(Gravity.CENTER);
         // Long values ("1 hr 20 min") get a smaller size so they fit on one line.
         TextView v = text(value, value.length() > 7 ? 16 : 20, color(R.color.text));
-        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setTypeface(Fonts.bold());
         v.setGravity(Gravity.CENTER);
         v.setMaxLines(1);
         c.addView(v, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dayValueHeight));
         TextView l = text(sub, 12, color(R.color.subtext));
-        l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setTypeface(Fonts.bold());
         l.setGravity(Gravity.CENTER);
         c.addView(l, matchWrap(dp(2), 0));
         return c;
@@ -3541,12 +4755,12 @@ public final class MainActivity extends Activity {
         bg.setCornerRadius(dp(16));
         tile.setBackground(bg);
         TextView v = text(value, value.length() > 9 ? 14 : value.length() > 7 ? 16 : 20, color(R.color.text));
-        v.setTypeface(Typeface.DEFAULT_BOLD);
+        v.setTypeface(Fonts.bold());
         v.setGravity(Gravity.CENTER);
         v.setMaxLines(1);
         tile.addView(v, matchWrap(0, 0));
         TextView l = text(label, 12, color(R.color.subtext));
-        l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setTypeface(Fonts.bold());
         l.setGravity(Gravity.CENTER);
         tile.addView(l, matchWrap(dp(2), 0));
         return tile;
@@ -3570,11 +4784,11 @@ public final class MainActivity extends Activity {
         LinearLayout line = horizontal();
         line.setGravity(Gravity.CENTER_VERTICAL);
         TextView nm = text(name, 15, color(R.color.text));
-        nm.setTypeface(Typeface.DEFAULT_BOLD);
+        nm.setTypeface(Fonts.bold());
         line.addView(nm, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         if (value != null) {
             TextView p = text(value, 14, color(strong ? R.color.text : R.color.subtext));
-            if (strong) p.setTypeface(Typeface.DEFAULT_BOLD);
+            if (strong) p.setTypeface(Fonts.bold());
             line.addView(p);
         }
         if (more) {
@@ -3679,10 +4893,10 @@ public final class MainActivity extends Activity {
         head.setBackground(ripple(color(R.color.surface), dp(20), true));
         LinearLayout big = horizontal();
         TextView pct = text(Progress.percent(total, bible.count), 34, color(R.color.text));
-        pct.setTypeface(Typeface.DEFAULT_BOLD);
+        pct.setTypeface(Fonts.bold());
         big.addView(pct);
         TextView of = text("of the Bible", 14, color(R.color.subtext));
-        of.setTypeface(Typeface.DEFAULT_BOLD);
+        of.setTypeface(Fonts.bold());
         of.setPadding(dp(8), 0, 0, 0);
         big.addView(of);
         head.addView(big);
@@ -3691,7 +4905,7 @@ public final class MainActivity extends Activity {
         ml.topMargin = dp(12);
         head.addView(m, ml);
         TextView count = text(number(total) + " of " + number(bible.count) + " verses read", 13, color(R.color.subtext));
-        count.setTypeface(Typeface.DEFAULT_BOLD);
+        count.setTypeface(Fonts.bold());
         head.addView(count, matchWrap(dp(10), 0));
         col.addView(head, matchWrap(dp(6), dp(6)));
         int d0 = next.getAsInt();
@@ -3731,7 +4945,7 @@ public final class MainActivity extends Activity {
                 recapTile(number(r.notes), r.notes == 1 ? "note written" : "notes written"),
                 recapTile(plural(r.best, "day", "days"), "best streak")), matchWrap(dp(8), 0));
         TextView l = text("MOST VIEWED TOPICS", 12, color(R.color.subtext));
-        l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setTypeface(Fonts.bold());
         l.setLetterSpacing(0.1f);
         l.setPadding(dp(4), 0, dp(4), 0);
         body.addView(l, matchWrap(dp(14), dp(8)));
@@ -3872,7 +5086,7 @@ public final class MainActivity extends Activity {
             String sub = plural(tg.verses[t], "verse", "verses") + (n > 0 ? " · " + number(n) + " of yours" : "");
             Meter bar = n > 0 ? meter() : null;
             LinearLayout row = barRow(tg.names[t], null, false, true, bar, sub);
-            ((TextView) ((LinearLayout) row.getChildAt(0)).getChildAt(0)).setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            ((TextView) ((LinearLayout) row.getChildAt(0)).getChildAt(0)).setTextSize(TypedValue.COMPLEX_UNIT_SP, Fonts.sp(16));
             row.setContentDescription(tg.names[t] + ", " + sub);
             row.setOnClickListener(v -> openTopic(t));
             col.addView(row, matchWrap(dp(4), dp(4)));
@@ -3983,10 +5197,11 @@ public final class MainActivity extends Activity {
         final LinearLayout list = vertical();
         if (all > 0) {
             final EditText search = new EditText(this);
+            search.setTypeface(Fonts.regular());
             search.setHint("Search your notes");
             search.setText(notesQuery);
             search.setSingleLine(true);
-            search.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+            search.setTextSize(TypedValue.COMPLEX_UNIT_SP, Fonts.sp(16));
             search.setTextColor(color(R.color.text));
             search.setHintTextColor(color(R.color.subtext));
             search.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
@@ -4025,7 +5240,7 @@ public final class MainActivity extends Activity {
             pencil.setImageTintList(ColorStateList.valueOf(color(R.color.subtext)));
             empty.addView(pencil, new LinearLayout.LayoutParams(dp(56), dp(56)));
             TextView t = text("No notes yet", 17, color(R.color.text));
-            t.setTypeface(Typeface.DEFAULT_BOLD);
+            t.setTypeface(Fonts.bold());
             t.setGravity(Gravity.CENTER);
             empty.addView(t, matchWrap(dp(16), 0));
             TextView s = text("Tap the pencil beside a verse while you read, and what you write is kept here.", 14,
@@ -4078,7 +5293,7 @@ public final class MainActivity extends Activity {
         LinearLayout top = horizontal();
         top.setGravity(Gravity.CENTER_VERTICAL);
         TextView ref = text(Likes.ref(n.id), 16, color(R.color.text));
-        ref.setTypeface(Typeface.DEFAULT_BOLD);
+        ref.setTypeface(Fonts.bold());
         top.addView(ref, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         LocalDate d = java.time.Instant.ofEpochMilli(n.at).atZone(java.time.ZoneId.systemDefault()).toLocalDate();
         String when = d.format(DateTimeFormatter.ofPattern(d.getYear() == LocalDate.now().getYear() ? "MMM d" : "MMM d, yyyy",
@@ -4157,7 +5372,7 @@ public final class MainActivity extends Activity {
 
     private String reminderState() {
         return prefs.getInt(ReminderJob.ON, 0) == 0 ? "Get the verse of the day as a notification"
-                : "The verse of the day, each morning";
+                : "The verse of the day, each day at " + timeText(ReminderJob.time(prefs));
     }
 
     /** Turned on or off in Settings. On asks to post notifications first (Android 13 and up). */
@@ -4179,10 +5394,7 @@ public final class MainActivity extends Activity {
         prefs.edit().putInt(ReminderJob.ON, 0).apply();
         ReminderJob.schedule(this);
         say("Allow notifications for Verse Feed to get the daily reminder");
-        if (settingsPanel != null) {
-            closeSettingsNow();
-            openSettings(false);
-        }
+        if (screen == SCREEN_SETTINGS) refreshScreen();
     }
 
     // ------------------------------------------------------------------ the tour
@@ -4194,13 +5406,15 @@ public final class MainActivity extends Activity {
     private static final String[][] TOUR = {
             {"", "Welcome to Verse Feed", "Here’s a quick look at how to get around.", ""},
             {"tab1", "Read", "Tap Read to read the Bible from Genesis on. Swipe up for the next verse, and down to go back.", "up"},
+            {"", "Hold a verse", "Hold any verse to open its footnotes and study notes. The button in its corner shows it in both translations.", "hold"},
             {"tab2", "Shuffle", "An endless feed of verses that learns from the ones you save.", ""},
-            {"tab3", "Go to", "Jump to any book and chapter, or search for words.", ""},
+            {"tab3", "Search", "Search everything: verses, your notes and saved verses, topics and who’s speaking. The button beside the bar filters it.", ""},
+            {"", "Swipe down to search", "On Home, pull down from the top and the search drops in, wherever you are on the page.", "down"},
             {"", "Swipe between tabs", "Swipe left or right anywhere to move from one tab to the next.", "side"},
             {"topics", "Topics", "Verses gathered by topic, starting with the ones you come back to most.", ""},
-            {"pair", "Saved verses and notes", "Double-tap a verse to save it, or tap its pencil to write a note. They’re all kept here.", ""},
+            {"pair", "Saved verses and notes", "Double-tap a verse to save it, or tap its pencil to write a note. Both have their own search.", ""},
             {"stats", "Statistics", "Tap here for your recap, favorite topics and how much of the Bible you’ve read. The flame is your streak.", ""},
-            {"gear", "Settings", "Change the translation and look, turn on the daily reminder, or take this tour again.", ""},
+            {"gear", "Settings", "Your translation, a theme of your own colors, the text size and font, the daily notification, and this tour again.", ""},
     };
     private FrameLayout tourPanel;
     private View homeTopicsRow, homePair;
@@ -4229,7 +5443,6 @@ public final class MainActivity extends Activity {
 
     private void showTutorial() {
         if (tourPanel != null || bible == null) return;
-        if (settingsPanel != null) closeSettingsNow();
         if (screen != SCREEN_HOME) {
             navDir = 0;
             showHome();
@@ -4263,7 +5476,7 @@ public final class MainActivity extends Activity {
         card.setPadding(dp(18), dp(18), dp(18), dp(14));
         final LinearLayout body = vertical();
         final TextView title = text("", 20, color(R.color.text));
-        title.setTypeface(Typeface.DEFAULT_BOLD);
+        title.setTypeface(Fonts.bold());
         body.addView(title);
         final TextView words = text("", 15, color(R.color.subtext));
         words.setLineSpacing(0, 1.15f);
@@ -4353,7 +5566,8 @@ public final class MainActivity extends Activity {
             if (gesture[0] != null) gesture[0].cancel();
             finger.setAlpha(0f);
             if (!s[3].isEmpty()) {
-                final boolean up = s[3].equals("up");
+                final String kind = s[3];
+                final boolean up = kind.equals("up") || kind.equals("down");
                 final float cx = panel.getWidth() / 2f - dp(28);
                 final float cy = (r == null ? h * 0.3f : Math.min(r.top, h * 0.62f)) - dp(90);
                 if (!anim) {
@@ -4369,10 +5583,21 @@ public final class MainActivity extends Activity {
                 g.addUpdateListener(a -> {
                     float k = (float) a.getAnimatedValue();
                     float travel = dp(up ? 60 : 90);
-                    if (up) {
+                    if (kind.equals("hold")) { // a press that stays down: it sinks in, holds, and lets go
                         finger.setTranslationX(cx);
-                        finger.setTranslationY(cy + travel - 2 * travel * k);
+                        finger.setTranslationY(cy);
+                        float sc = k < 0.2f ? 1.25f - 0.25f * (k / 0.2f) : k < 0.7f ? 1f - 0.14f * ((k - 0.2f) / 0.5f) : 0.86f + 0.34f * ((k - 0.7f) / 0.3f);
+                        finger.setScaleX(sc);
+                        finger.setScaleY(sc);
+                    } else if (up) {
+                        finger.setScaleX(1f);
+                        finger.setScaleY(1f);
+                        finger.setTranslationX(cx);
+                        float dir = kind.equals("down") ? -1f : 1f;
+                        finger.setTranslationY(cy + dir * (travel - 2 * travel * k));
                     } else {
+                        finger.setScaleX(1f);
+                        finger.setScaleY(1f);
                         finger.setTranslationX(cx + travel - 2 * travel * k);
                         finger.setTranslationY(cy);
                     }
@@ -4503,7 +5728,7 @@ public final class MainActivity extends Activity {
 
     private TextView noteLabel(String s) {
         TextView t = text(s, 12, fSub);
-        t.setTypeface(Typeface.DEFAULT_BOLD);
+        t.setTypeface(Fonts.bold());
         t.setLetterSpacing(0.12f);
         t.setAllCaps(true);
         return t;
@@ -4771,7 +5996,7 @@ public final class MainActivity extends Activity {
                                         String prefKey, int def, IntConsumer onPick) {
         LinearLayout sec = vertical();
         TextView l = text(label.toUpperCase(Locale.getDefault()), 12, color(R.color.subtext));
-        l.setTypeface(Typeface.DEFAULT_BOLD);
+        l.setTypeface(Fonts.bold());
         l.setLetterSpacing(0.1f);
         l.setPadding(dp(4), 0, dp(4), 0);
         sec.addView(l, matchWrap(dp(18), dp(8)));
@@ -4815,7 +6040,7 @@ public final class MainActivity extends Activity {
         for (int i = 0; i < labels.length; i++) {
             final int idx = i;
             TextView o = text(labels[i], sp, i == current ? onColor : offColor);
-            o.setTypeface(Typeface.DEFAULT_BOLD);
+            o.setTypeface(Fonts.bold());
             o.setGravity(Gravity.CENTER);
             o.setSingleLine(true);
             o.setPadding(dp(sp < 14 ? 1 : 4), dp(10), dp(sp < 14 ? 1 : 4), dp(10));
@@ -4910,6 +6135,7 @@ public final class MainActivity extends Activity {
                 }
                 e.commit();
                 bible = nb;
+                VerseWidget.refreshAll(this); // the widgets read the new translation
                 paginator = null;
                 shuffle = null;
                 savedOrder = savedIndexes();
@@ -4960,6 +6186,10 @@ public final class MainActivity extends Activity {
                 break;
             case SCREEN_TOPICS:
                 showTopics();
+                break;
+            case SCREEN_SETTINGS:
+                if (scrollOf(root) != null) keepSettingsScroll = scrollOf(root).getScrollY();
+                showSettings(settingsPage);
                 break;
             default:
                 int y = homeScroll != null ? homeScroll.getScrollY() : 0;
@@ -5024,7 +6254,8 @@ public final class MainActivity extends Activity {
 
     /** Resources for the chosen theme: light UI for "Blur light", dark UI otherwise. */
     private void loadThemeResources() {
-        int night = nightFor(prefs.getInt("bg_style", BG_COLORFUL));
+        Fonts.load(this, prefs);
+        int night = nightFor(prefs);
         Configuration c = new Configuration(getResources().getConfiguration());
         c.uiMode = (c.uiMode & ~Configuration.UI_MODE_NIGHT_MASK) | night;
         themed = createConfigurationContext(c).getResources();
@@ -5097,7 +6328,7 @@ public final class MainActivity extends Activity {
 
     private TextView pill(String label, int fill, int textColor, View.OnClickListener click) {
         TextView p = text(label, 14, textColor);
-        p.setTypeface(Typeface.DEFAULT_BOLD);
+        p.setTypeface(Fonts.bold());
         p.setGravity(Gravity.CENTER);
         p.setPadding(dp(16), dp(9), dp(16), dp(9));
         p.setBackground(ripple(fill, dp(20), false));
@@ -5107,7 +6338,7 @@ public final class MainActivity extends Activity {
 
     private TextView tab(String label, boolean active, View.OnClickListener click) {
         TextView t = text(label, 16, active ? fText : fSub);
-        t.setTypeface(active ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+        t.setTypeface(active ? Fonts.bold() : Fonts.regular());
         t.setPadding(dp(12), dp(8), dp(12), dp(8));
         if (!fLightBars) t.setShadowLayer(dp(4), 0, 0, 0x66000000);
         t.setBackground(ripple(Color.TRANSPARENT, dp(18), false));
@@ -5129,8 +6360,9 @@ public final class MainActivity extends Activity {
     private TextView text(String s, float sp, int color) {
         TextView t = new TextView(this);
         t.setText(s);
-        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, sp);
+        t.setTextSize(TypedValue.COMPLEX_UNIT_SP, Fonts.sp(sp));
         t.setTextColor(color);
+        t.setTypeface(Fonts.regular()); // the font Settings chose (callers make it bold where needed)
         return t;
     }
 

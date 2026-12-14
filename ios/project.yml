@@ -23,6 +23,9 @@ targets:
     scheme:
       testTargets:
         - VerseFeedUITests
+    dependencies:
+      - target: VerseFeedWidgets
+        embed: true
     sources:
       - path: VerseFeed
       # The same Bible texts and verse-of-the-day list as the Android app.
@@ -48,11 +51,36 @@ targets:
         # Opt in to 120 Hz on ProMotion iPhones (otherwise apps are capped at 60 fps).
         CADisableMinimumFrameDurationOnPhone: true
         ITSAppUsesNonExemptEncryption: false
+        # versefeed://verse/JHN%203:16 (a tap on a widget) opens that verse.
+        CFBundleURLTypes:
+          - CFBundleURLName: com.versefeed.ios
+            CFBundleURLSchemes: [versefeed]
     settings:
       base:
         PRODUCT_BUNDLE_IDENTIFIER: com.versefeed.ios
         ASSETCATALOG_COMPILER_APPICON_NAME: AppIcon
         GENERATE_INFOPLIST_FILE: "NO"
+  # The home screen widgets: the verse of the day, and Shuffle (they read the app's own texts).
+  VerseFeedWidgets:
+    type: app-extension
+    platform: iOS
+    sources:
+      - path: Widgets
+      - path: ../assets/daily.txt
+        buildPhase: resources
+    info:
+      path: Widgets/Info.plist
+      properties:
+        CFBundleDisplayName: Verse Feed
+        CFBundleShortVersionString: $(MARKETING_VERSION)
+        CFBundleVersion: $(CURRENT_PROJECT_VERSION)
+        NSExtension:
+          NSExtensionPointIdentifier: com.apple.widgetkit-extension
+    settings:
+      base:
+        PRODUCT_BUNDLE_IDENTIFIER: com.versefeed.ios.widgets
+        GENERATE_INFOPLIST_FILE: "NO"
+        SKIP_INSTALL: "YES"
   # Simulator-only UI test that drives every animation while CI records the screen.
   VerseFeedUITests:
     type: bundle.ui-testing

@@ -1,5 +1,10 @@
 import SwiftUI
 
+private struct TopEdgeKey: PreferenceKey {
+    static var defaultValue: CGFloat = 0
+    static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
+}
+
 private struct BottomEdgeKey: PreferenceKey {
     static var defaultValue: CGFloat = .infinity
     static func reduce(value: inout CGFloat, nextValue: () -> CGFloat) { value = nextValue() }
@@ -10,6 +15,8 @@ struct HomeScreen: View {
     @ObservedObject var likes: Likes
     let bible: Bible
     @State private var pull: CGFloat = 0
+    @State private var restTop: CGFloat? // where the top of the page sits when it isn't pulled
+    @State private var topPull: CGFloat = 0 // how far it's pulled down past the top (the search comes with it)
     @State private var opened = false
     @State private var bob = false
     @State private var pops: [Int] = [] // double-tap hearts on today's verse, in flight
@@ -25,18 +32,21 @@ struct HomeScreen: View {
                 ScrollView {
                     VStack(alignment: .leading, spacing: 10) {
                         Text(Date.now.formatted(.dateTime.weekday(.wide).month(.wide).day()).uppercased())
-                            .font(.system(size: 12, weight: .bold)).tracking(1)
+                            .font(.app(size: 12, weight: .bold)).tracking(1)
                             .foregroundStyle(c.subtext)
                             .padding(.top, 8)
                             .id("top")
+                            .background(GeometryReader { g in
+                                Color.clear.preference(key: TopEdgeKey.self, value: g.frame(in: .named("home")).minY)
+                            })
                         HStack {
-                            Text("Verse Feed").font(.system(size: 32, weight: .bold)).foregroundStyle(c.text)
+                            Text("Verse Feed").font(.app(size: 32, weight: .bold)).foregroundStyle(c.text)
                             Spacer()
                             StreakPill(tracker: app.tracker)
                                 .padding(.trailing, 2)
-                            Button { app.settingsOpen ? app.closeSettings() : app.openSettings() } label: {
+                            Button { app.openSettings() } label: {
                                 Image(systemName: "gearshape.fill")
-                                    .font(.system(size: 19, weight: .semibold))
+                                    .font(.app(size: 19, weight: .semibold))
                                     .foregroundStyle(c.text)
                                     .rotationEffect(.degrees(app.settingsOpen ? 90 : 0))
                                     .frame(width: 44, height: 44)
@@ -66,6 +76,7 @@ struct HomeScreen: View {
                         HStack(alignment: .top, spacing: 10) {
                             row("Saved verses", likes.count == 0 ? "Double-tap a verse" : Likes.countText(likes.count)) {
                                 app.savedTop = nil
+                                app.savedQuery = ""
                                 app.go(.saved, from: .trailing)
                             }
                             let notes = app.myNotes.count
@@ -84,20 +95,20 @@ struct HomeScreen: View {
                         // Keep swiping up past the bottom to read today's verse in context.
                         VStack(spacing: 2) {
                             Image(systemName: "chevron.up")
-                                .font(.system(size: 17, weight: .bold))
+                                .font(.app(size: 17, weight: .bold))
                                 .foregroundStyle(Accent.b)
                                 .offset(y: bob ? -6 : 0)
                                 // The endless bob is scoped to the arrow alone; started with a
                                 // global withAnimation it also caught the screen's transitions.
                                 .animation(.easeInOut(duration: 0.9).repeatForever(autoreverses: true), value: bob)
                             Text(pull >= trigger ? "Release to open today\u{2019}s verse" : "Swipe up to read today\u{2019}s verse in context")
-                                .font(.system(size: 13, weight: .bold))
+                                .font(.app(size: 13, weight: .bold))
                                 .foregroundStyle(pull >= trigger ? c.text : c.subtext)
                         }
                         .scaleEffect(1 + 0.08 * min(1, pull / trigger))
                         .frame(maxWidth: .infinity)
                         Text("\(bible.translation.title) (\(bible.translation.abbr)) \u{00B7} Public domain \u{00B7} eBible.org")
-                            .font(.system(size: 12))
+                            .font(.app(size: 12))
                             .foregroundStyle(c.subtext)
                             .frame(maxWidth: .infinity)
                             .multilineTextAlignment(.center)
@@ -124,7 +135,24 @@ struct HomeScreen: View {
                     pull = over
                 }
                 // Like Android: it opens when you let go, if you pulled far enough.
+                .onPreferenceChange(TopEdgeKey.self) { y in
+                    // Past the top, the page bounces down: that overshoot brings the search down with it.
+                    guard let rest = restTop else { restTop = y; return }
+                    let over = max(0, y - rest)
+                    if (over >= 77) != (topPull >= 77) { UISelectionFeedbackGenerator().selectionChanged() }
+                    topPull = over
+                    if !app.spotOpen && app.screen == .home && app.swipe == nil && !app.tourOn {
+                        var tx = Transaction()
+                        tx.disablesAnimations = true
+                        withTransaction(tx) { app.spot = min(1.6, over / 110) }
+                    }
+                }
                 .simultaneousGesture(DragGesture(minimumDistance: 12).onEnded { _ in
+                    if topPull >= 77 && !app.spotOpen {
+                        UIImpactFeedbackGenerator(style: .medium).impactOccurred()
+                        app.openSpot()
+                        return
+                    }
                     if pull >= trigger && !opened {
                         opened = true
                         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
@@ -156,14 +184,14 @@ struct HomeScreen: View {
     private func verseOfTheDay(_ i: Int) -> some View {
         VStack(alignment: .leading, spacing: 12) {
             Text("VERSE OF THE DAY")
-                .font(.system(size: 12, weight: .bold)).tracking(1.5)
+                .font(.app(size: 12, weight: .bold)).tracking(1.5)
                 .foregroundStyle(Color.white.opacity(0.8))
             Text(bible.text[i])
-                .font(.system(size: 21, design: .serif))
+                .font(.app(size: 21, design: .serif))
                 .lineSpacing(4)
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
-            Text(bible.ref(i)).font(.system(size: 15, weight: .bold)).foregroundStyle(.white)
+            Text(bible.ref(i)).font(.app(size: 15, weight: .bold)).foregroundStyle(.white)
             HStack(spacing: 8) {
                 cardPill("Read in context") { app.openDaily() }
                 // Today's verse can be liked here too: with its heart, or a double tap anywhere on the card.
@@ -212,7 +240,7 @@ struct HomeScreen: View {
     private func cardPill(_ label: String, action: @escaping () -> Void) -> some View {
         Button(action: action) {
             Text(label)
-                .font(.system(size: 14, weight: .bold))
+                .font(.app(size: 14, weight: .bold))
                 .foregroundStyle(.white)
                 .padding(.horizontal, 16).padding(.vertical, 9)
                 .background(Capsule().fill(Color.white.opacity(0.2)))
@@ -224,8 +252,8 @@ struct HomeScreen: View {
         let c = app.ui
         return Button(action: action) {
             VStack(alignment: .leading, spacing: 2) {
-                Text(title).font(.system(size: 17, weight: .bold)).foregroundStyle(c.text)
-                Text(subtitle).font(.system(size: 14)).foregroundStyle(c.subtext)
+                Text(title).font(.app(size: 17, weight: .bold)).foregroundStyle(c.text)
+                Text(subtitle).font(.app(size: 14)).foregroundStyle(c.subtext)
             }
             .padding(.horizontal, 18).padding(.vertical, 15)
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)

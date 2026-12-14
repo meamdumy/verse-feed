@@ -5,20 +5,20 @@ import android.text.StaticLayout;
 import android.text.TextPaint;
 
 /**
- * Splits verses into pages of at most {@link #MAX_LINES} lines, using the same paint and width
+ * Splits verses into pages of at most so many lines, using the same paint and width
  * as the on-screen verse text. Line breaking is greedy (BREAK_STRATEGY_SIMPLE, no hyphenation),
  * so a chunk re-laid out on its own breaks at exactly the same places.
  */
 final class Paginator {
 
-    static final int MAX_LINES = 6;
-
+    private final int MAX_LINES; // Settings: 3 to 12, 6 unless changed
     private final String[] text;
     private final TextPaint paint;
     private final int width;
     private final byte[] parts; // 0 = not measured yet
 
-    Paginator(String[] text, TextPaint paint, int width) {
+    Paginator(String[] text, TextPaint paint, int width, int maxLines) {
+        this.MAX_LINES = maxLines;
         this.text = text;
         this.paint = paint;
         this.width = Math.max(1, width);

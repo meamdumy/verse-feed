@@ -257,8 +257,19 @@ struct SavedScreen: View {
     @State private var importing = false
     @State private var file = LikesFile(data: Data())
 
+    /// The saved verses the search lets through (all of them when it's empty).
+    private var matching: [Int] {
+        let needle = RefSearch.normalize(app.savedQuery.trimmingCharacters(in: .whitespaces))
+        guard !needle.isEmpty else { return ids }
+        return ids.filter { id in
+            RefSearch.normalize(Likes.ref(id)).contains(needle)
+                || (Likes.index(bible, id).map { RefSearch.normalize(bible.text[$0]).contains(needle) } ?? false)
+        }
+    }
+
     var body: some View {
         let c = app.ui
+        let rows = matching
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 8) {
                 BrowseHeader(title: "Saved verses", subtitle: ids.isEmpty ? "Verses you like are kept here" : Likes.countText(ids.count), showBack: true)
@@ -275,18 +286,43 @@ struct SavedScreen: View {
                 .padding(.horizontal, 4)
                 .popIn(shown, delay: 0.07)
                 .id(-1)
+                if !ids.isEmpty {
+                    // Its own search: a verse's words or its reference.
+                    HStack(spacing: 8) {
+                        Image(systemName: "magnifyingglass").foregroundStyle(c.subtext)
+                        TextField("", text: $app.savedQuery, prompt: Text("Search your saved verses").foregroundStyle(c.subtext))
+                            .font(.app(size: 16))
+                            .foregroundStyle(c.text)
+                            .autocorrectionDisabled()
+                            .textInputAutocapitalization(.never)
+                            .submitLabel(.search)
+                            .accessibilityIdentifier("SavedSearch")
+                        if !app.savedQuery.isEmpty {
+                            Button { app.savedQuery = "" } label: { Image(systemName: "xmark.circle.fill").foregroundStyle(c.subtext) }
+                                .accessibilityLabel("Clear")
+                        }
+                    }
+                    .padding(.horizontal, 14).padding(.vertical, 12)
+                    .background(RoundedRectangle(cornerRadius: 16, style: .continuous).fill(c.surface))
+                    .overlay(RoundedRectangle(cornerRadius: 16, style: .continuous).stroke(c.stroke, lineWidth: 1))
+                    .popIn(shown, delay: 0.09)
+                    .id(-3)
+                    if rows.isEmpty {
+                        Text("No saved verses match").font(.app(size: 13)).foregroundStyle(c.subtext).padding(.leading, 4).padding(.top, 4)
+                    }
+                }
                 if ids.isEmpty {
                     VStack(spacing: 4) {
                         HeartIcon(on: false, size: 56, color: c.subtext).padding(.bottom, 12)
-                        Text("No saved verses yet").font(.system(size: 17, weight: .bold)).foregroundStyle(c.text)
+                        Text("No saved verses yet").font(.app(size: 17, weight: .bold)).foregroundStyle(c.text)
                         Text("Double-tap a verse while you read, or tap its heart.")
-                            .font(.system(size: 14)).foregroundStyle(c.subtext).multilineTextAlignment(.center)
+                            .font(.app(size: 14)).foregroundStyle(c.subtext).multilineTextAlignment(.center)
                     }
                     .frame(maxWidth: .infinity)
                     .padding(.horizontal, 24).padding(.top, 72)
                     .popIn(shown, delay: 0.11)
                 }
-                ForEach(Array(ids.enumerated()), id: \.element) { i, id in
+                ForEach(Array(rows.enumerated()), id: \.element) { i, id in
                     row(id)
                         .popIn(shown || i >= 12, delay: 0.11 + Double(min(i, 12)) * 0.024)
                         .id(id)
@@ -359,9 +395,9 @@ struct SavedScreen: View {
                 app.go(.feed(.saved, at), from: .trailing)
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text(Likes.ref(id)).font(.system(size: 16, weight: .bold)).foregroundStyle(c.text)
+                    Text(Likes.ref(id)).font(.app(size: 16, weight: .bold)).foregroundStyle(c.text)
                     Text(index.map { bible.text[$0] } ?? "Not in the \(bible.translation.title)")
-                        .font(.system(size: 14)).foregroundStyle(c.subtext)
+                        .font(.app(size: 14)).foregroundStyle(c.subtext)
                         .lineLimit(3)
                         .multilineTextAlignment(.leading)
                 }
@@ -391,7 +427,7 @@ struct SavedScreen: View {
         let c = app.ui
         return Button(action: action) {
             Text(label)
-                .font(.system(size: 14, weight: .bold))
+                .font(.app(size: 14, weight: .bold))
                 .foregroundStyle(c.text)
                 .padding(.horizontal, 16).padding(.vertical, 9)
                 .background(Capsule().fill(c.surface))

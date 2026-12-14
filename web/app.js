@@ -4,10 +4,10 @@
 
 // ---------------------------------------------------------------- constants
 
-const HOME = 0, FEED = 1, BOOKS = 2, CHAPTERS = 3, VERSES = 4, SAVED = 5, STREAK = 6, STATS = 7, TESTAMENT = 8, NOTES = 9, TOPICS = 10, LOADING = -1;
+const HOME = 0, FEED = 1, BOOKS = 2, CHAPTERS = 3, VERSES = 4, SAVED = 5, STREAK = 6, STATS = 7, TESTAMENT = 8, NOTES = 9, TOPICS = 10, SETTINGS = 11, LOADING = -1;
 const READ = 0, SHUFFLE = 1, DAILY = 2, MY_SAVED = 3, LINKED = 4, TOPIC = 5, NOTED = 6; // LINKED: a verse a note links to, in context (own place)
 const LIST_FEEDS = [MY_SAVED, TOPIC, NOTED]; // feeds over a list of verses, each opened from a page off Home
-const COLORFUL = 0, BLUR_LIGHT = 1, BLUR_DARK = 2;
+const COLORFUL = 0, BLUR_LIGHT = 1, BLUR_DARK = 2, CUSTOM = 3;
 const NAV_NONE = 2;
 const NONE = -1;
 const GRADIENTS = [
@@ -29,6 +29,7 @@ const ICONS = {
   read: '<path d="M18,2H6c-1.1,0 -2,0.9 -2,2v16c0,1.1 0.9,2 2,2h12c1.1,0 2,-0.9 2,-2V4c0,-1.1 -0.9,-2 -2,-2zM6,4h5v8l-2.5,-1.5L6,12V4z"/>',
   shuffle: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3,7h2.6c1.8,0 3.4,0.9 4.4,2.4l4,5.2c1,1.5 2.6,2.4 4.4,2.4H20"/><path d="M3,17h2.6c1.8,0 3.4,-0.9 4.4,-2.4l0.9,-1.17"/><path d="M13.1,10.57l0.9,-1.17c1,-1.5 2.6,-2.4 4.4,-2.4H20"/><path d="M17.3,4.3L20,7L17.3,9.7"/><path d="M17.3,14.3L20,17L17.3,19.7"/></g>',
   search: '<path d="M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z"/>',
+  compare: '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.2" y="4.2" width="7.4" height="15.6" rx="2"/><rect x="13.4" y="4.2" width="7.4" height="15.6" rx="2"/></g><path d="M5.4,8.6h3M5.4,11.6h3M5.4,14.6h2M15.6,8.6h3M15.6,11.6h3M15.6,14.6h2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
   info: '<g fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="12" cy="12" r="9.1" stroke-width="1.9"/><path d="M12,11.2v5.6" stroke-width="2.3"/></g><circle cx="12" cy="7.75" r="1.45"/>',
   note: '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6,19.4l0.9,-4.1L15.4,5.4c0.8,-0.8 2,-0.8 2.8,0l0.4,0.4c0.8,0.8 0.8,2 0,2.8L8.7,18.5z"/><path d="M13.6,7.2l3.2,3.2"/></g>',
   flame: '<path d="M12,2.6c0.4,2.6 -0.6,4.3 -2.3,6C7.9,10.4 6.2,12.4 6.2,15.3 6.2,18.8 8.8,21.4 12,21.4s5.8,-2.6 5.8,-6.1c0,-2.4 -1.1,-4.2 -2.4,-5.6 -0.1,1.4 -0.7,2.5 -1.7,3.1 0.4,-3.9 -0.9,-7.1 -1.7,-8.6zM12,19.6c-1.6,0 -2.8,-1.2 -2.8,-2.8 0,-1.5 0.9,-2.5 1.9,-3.4 0.1,0.9 0.6,1.6 1.3,1.9 0.2,-0.9 0.2,-1.8 0,-2.7 1.4,0.9 2.4,2.4 2.4,4.2 0,1.6 -1.2,2.8 -2.8,2.8z"/>',
@@ -112,15 +113,16 @@ const NUDGE = { 13: .2, 14: .6, 15: .5, 17: .5, 21: .35 }; // dp, where the two 
  * One Android TextView. Reproduces its height exactly: font padding above the first line and below
  * the last, whole-pixel metrics, and line spacing that isn't added after the last line.
  */
-function text(s, sp, o) {
+function text(s, sp0, o) {
   o = o || {};
+  const plain = textScale === 1, sp = sp0 * textScale; // Settings' text size scales every word
   const m = o.serif ? SERIF : ROBOTO, px = sp * D;
   const asc = Math.round(m.asc * px), desc = Math.round(m.desc * px);
   const top = Math.ceil(m.top * px), one = top + Math.ceil(m.bottom * px);
-  const line = o.line || Math.round((asc + desc) * (o.spacing || 1));
-  const shift = top / D - (line / D / 2 + (m.asc - m.desc) * sp / 2) + (NUDGE[sp] || 0); // first baseline
+  const line = o.line ? Math.round(o.line * textScale) : Math.round((asc + desc) * (o.spacing || 1));
+  const shift = top / D - (line / D / 2 + (m.asc - m.desc) * sp / 2) + (plain ? NUDGE[sp0] || 0 : 0); // first baseline
   const inner = el('ti', null, {
-    fontSize: (sp === 13 ? 33.6 : Math.floor(px)) / D + 'px', /* Android sets text at whole-pixel sizes */ lineHeight: line / D + 'px', marginTop: shift + 'px',
+    fontSize: (plain && sp0 === 13 ? 33.6 : Math.floor(px)) / D + 'px', /* Android sets text at whole-pixel sizes */ lineHeight: line / D + 'px', marginTop: shift + 'px',
     marginBottom: one / D - line / D - shift + 'px',
   });
   if (o.serif) inner.style.fontFamily = 'var(--serif)';
@@ -264,6 +266,74 @@ const prefs = (() => {
   };
 })();
 
+// ---------------------------------------------------------------- text size and fonts
+
+let textScale = prefs.get('text_scale', 100) / 100;
+let userFonts = []; // fonts you imported: { id, name, data }
+
+/** Imported fonts, kept in the browser (IndexedDB) so they're there next time. */
+const fontStore = (() => {
+  let dbp = null;
+  const db = () => dbp || (dbp = new Promise((res, rej) => {
+    const r = indexedDB.open('versefeed-fonts', 1);
+    r.onupgradeneeded = () => r.result.createObjectStore('fonts', { keyPath: 'id' });
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  }));
+  const run = async (mode, fn) => {
+    const d = await db();
+    return new Promise((res, rej) => {
+      const t = d.transaction('fonts', mode), r = fn(t.objectStore('fonts'));
+      t.oncomplete = () => res(r && r.result);
+      t.onerror = () => rej(t.error);
+    });
+  };
+  return {
+    all: () => run('readonly', (st) => st.getAll()),
+    put: (f) => run('readwrite', (st) => st.put(f)),
+    remove: (id) => run('readwrite', (st) => st.delete(id)),
+  };
+})();
+
+const familyOf = (f) => 'VFUser' + f.id;
+const chosenFont = () => userFonts.find((f) => f.id === prefs.getStr('font')) || null;
+
+async function registerFont(f) {
+  const face = new FontFace(familyOf(f), f.data);
+  await face.load();
+  document.fonts.add(face);
+}
+
+/** Loads the fonts you imported (before the first screen, so nothing jumps). */
+async function loadUserFonts() {
+  try {
+    userFonts = (await fontStore.all()) || [];
+    userFonts.sort((a, b) => a.at - b.at);
+    await Promise.all(userFonts.map((f) => registerFont(f).catch(() => {})));
+  } catch (e) { userFonts = []; }
+}
+
+/** Puts the chosen font and size on every word of the app. */
+function applyText() {
+  textScale = prefs.get('text_scale', 100) / 100;
+  NOTE_LINE = Math.round(21 * textScale);
+  const f = chosenFont(), root = document.documentElement.style;
+  root.setProperty('--ts', textScale);
+  if (f) {
+    const fam = `"${familyOf(f)}"`;
+    root.setProperty('--sans', fam + ', Roboto, "Helvetica Neue", Arial, sans-serif');
+    root.setProperty('--serif', fam + ', "VF Serif", Georgia, serif');
+    SERIF_FONT = '400 $ ' + fam + ', "VF Serif", Georgia, serif';
+    SANS_FONT = ' $ ' + fam + ', Roboto, Arial, sans-serif';
+  } else {
+    root.removeProperty('--sans');
+    root.removeProperty('--serif');
+    SERIF_FONT = '400 $ "VF Serif", "Noto Serif", Georgia, serif';
+    SANS_FONT = ' $ Roboto, Arial, sans-serif';
+  }
+  for (const k in glyphCache) delete glyphCache[k];
+}
+
 /** java.util.Random, so bubbles land where they do on Android and Shuffle uses the same shuffle. */
 function JavaRandom(seed) {
   const M = 0x5DEECE66Dn, MASK = (1n << 48n) - 1n;
@@ -331,7 +401,7 @@ async function loadBible(translation) {
   };
   B.ref = (i) => (book[i] === PSALMS ? 'Psalm' : NAMES[book[i]]) + ' ' + chapter[i] + ':' + verse[i];
   let norm = null;
-  B.search = async (needle, max) => {
+  B.search = async (needle, max, mask) => {
     if (!norm) {
       const breathe = slicer(6), a = [];
       for (let i = 0; i < txt.length; i++) {
@@ -342,7 +412,7 @@ async function loadBible(translation) {
     }
     const found = [];
     let total = 0;
-    for (let i = 0; i < B.count; i++) if (norm[i].includes(needle) && total++ < max) found.push(i);
+    for (let i = 0; i < B.count; i++) if ((!mask || mask[i]) && norm[i].includes(needle) && total++ < max) found.push(i);
     return { found, total };
   };
   B.daily = [];
@@ -420,7 +490,7 @@ const background = (() => {
   const PACE = 1.6; // how fast the bubbles rise and sway
   const SCALE = .5; // everything here is soft, so half resolution looks the same and saves battery
   let style = COLORFUL, w = 0, h = 0, a = GRADIENTS[0][0], b = GRADIENTS[0][1], travel = 0, base = 0, last = 0;
-  let blend = null, blendTo = GRADIENTS[0], held = null, bubbles = null, t0 = performance.now(), loop = 0;
+  let blend = null, blendTo = GRADIENTS[0], held = null, bubbles = null, t0 = performance.now(), loop = 0, timeShift = 0, pace = 1;
   const mix = (p, q, t) => p.map((v, i) => Math.round(v + (q[i] - v) * t));
   const rgb = (c) => `rgb(${c[0]},${c[1]},${c[2]})`;
   const white = (v) => `rgba(255,255,255,${Math.round(clamp01(v) * 255) / 255})`;
@@ -434,19 +504,22 @@ const background = (() => {
     draw();
   }
 
-  function sprite(r, stops) {
+  function sprite(r, stops, tint) {
     const c = document.createElement('canvas'), n = Math.max(2, Math.ceil(2 * r * SCALE));
     c.width = c.height = n;
     const g = c.getContext('2d'), grad = g.createRadialGradient(n / 2, n / 2, 0, n / 2, n / 2, n / 2);
-    for (const [at, al] of stops) grad.addColorStop(at, white(al));
+    const fill = tint ? (v) => `rgba(${tint.join(',')},${Math.round(clamp01(v) * 255) / 255})` : white;
+    for (const [at, al] of stops) grad.addColorStop(at, fill(al));
     g.fillStyle = grad;
     g.fillRect(0, 0, n, n);
     return { c, r };
   }
 
   function makeBubbles() {
-    const rnd = JavaRandom(7), unit = Math.min(w, h), peak = style === BLUR_LIGHT ? .9775 : .115, out = [];
-    for (let i = 0; i < 14; i++) {
+    const custom = style === CUSTOM, tint = custom ? rgbOf(bubbleColor()) : null;
+    const peak = style === BLUR_LIGHT ? .9775 : custom ? .3 : .115, count = custom ? bubbleCount() : 14;
+    const rnd = JavaRandom(7), unit = Math.min(w, h), out = [];
+    for (let i = 0; i < count; i++) {
       const o = {};
       o.depth = .25 + rnd.nextFloat() * .75;
       o.r = unit * (.04 + .16 * o.depth * rnd.nextFloat() + .03 * o.depth) * 2.4;
@@ -455,7 +528,7 @@ const background = (() => {
       o.phase = rnd.nextFloat() * 6.283;
       o.sway = 6 + 10 * rnd.nextFloat();
       const al = peak * (.6 + .4 * rnd.nextFloat());
-      o.sp = sprite(o.r, [[0, al], [.2, al * .88], [.4, al * .61], [.6, al * .32], [.8, al * .12], [1, 0]]);
+      o.sp = sprite(o.r, [[0, al], [.2, al * .88], [.4, al * .61], [.6, al * .32], [.8, al * .12], [1, 0]], tint);
       out.push(o);
     }
     return out;
@@ -464,14 +537,15 @@ const background = (() => {
   function draw() {
     if (!w || !h) return;
     ctx.setTransform(SCALE, 0, 0, SCALE, 0, 0);
-    const color = style === COLORFUL;
+    const color = style === COLORFUL || style === CUSTOM;
     const g = color ? ctx.createLinearGradient(0, 0, w, h) : ctx.createLinearGradient(0, 0, w * .35, h);
-    if (color) { g.addColorStop(0, rgb(a)); g.addColorStop(1, rgb(b)); }
+    if (style === CUSTOM) { const [p, q] = customEnds(customBg()); g.addColorStop(0, rgb(p)); g.addColorStop(1, rgb(q)); }
+    else if (color) { g.addColorStop(0, rgb(a)); g.addColorStop(1, rgb(b)); }
     else (style === BLUR_DARK ? ['#2A2C31', '#17181B', '#0A0A0C'] : ['#FCFCFD', '#EFF1F4', '#E0E3E8'])
       .forEach((c, i) => g.addColorStop(i / 2, c));
     ctx.fillStyle = g;
     ctx.fillRect(0, 0, w, h);
-    const time = (performance.now() - t0) / 1000 * PACE;
+    const time = (performance.now() - t0) / 1000 * PACE * pace + timeShift;
     const put = (s, x, y) => ctx.drawImage(s.c, x - s.r, y - s.r, 2 * s.r, 2 * s.r);
     for (const o of bubbles || []) {
       const span = h + 2 * o.r;
@@ -491,7 +565,7 @@ const background = (() => {
     clearTimeout(themeTimer);
     themeTimer = setTimeout(() => {
       const m = document.querySelector('meta[name=theme-color]');
-      if (m) m.content = style === COLORFUL ? rgb(a) : style === BLUR_DARK ? '#2A2C31' : '#FCFCFD';
+      if (m) m.content = style === COLORFUL ? rgb(a) : style === CUSTOM ? rgb(customEnds(customBg())[0]) : style === BLUR_DARK ? '#2A2C31' : '#FCFCFD';
     }, 120);
   }
 
@@ -499,13 +573,21 @@ const background = (() => {
     setStyle(s) {
       if (blend) blend.cancel();
       blend = held = null;
-      style = s; travel = base = last = 0; a = GRADIENTS[0][0]; b = GRADIENTS[0][1]; t0 = performance.now();
+      style = s; travel = base = last = 0; a = GRADIENTS[0][0]; b = GRADIENTS[0][1]; t0 = performance.now(); timeShift = 0; pace = s === CUSTOM ? bubbleSpeed() : 1;
       size();
       browserColor();
       cancelAnimationFrame(loop);
       if (transitionsOn()) frame();
     },
     resize: size,
+    /** The custom colours or bubbles changed: draw them now, keeping the bubbles where they are. */
+    restyle() {
+      const p = style === CUSTOM ? bubbleSpeed() : 1;
+      if (p !== pace) { timeShift += (performance.now() - t0) / 1000 * PACE * pace; t0 = performance.now(); pace = p; }
+      bubbles = makeBubbles();
+      browserColor();
+      draw();
+    },
     startSegment() { base += last; last = 0; },
     // A sideways swipe between screens: the colours follow the finger to the next screen's palette.
     hold() {
@@ -930,6 +1012,7 @@ function heartIcon(size) {
 const app = $('app'), root = $('root'), navEl = $('nav'), panels = $('panels'), covers = $('covers');
 let linkedFrom = READ; // the feed a note's link was followed from: Back returns to it
 let bible = null, screen = LOADING, shownScreen = LOADING, feedMode = READ, browseBook = -1, browseReturn = HOME;
+let savedQuery = '';
 let savedOrder = null, savedTop = -1, savedScroll = null, heartTilt = 0;
 let shuffle = null, homeShuffle = null, algorithmStatus = null, navDir = 1, navKeepBar = false, navVertical = false, navActive = -1;
 let outgoing = null, current = null, cascadeIndex = 0, homeScroll = null, pendingHomeScroll = 0, gear = null;
@@ -943,7 +1026,27 @@ let feedWidth = 0, feed = null;
 let swipe = null;
 
 const bgStyle = () => prefs.get('bg_style', COLORFUL);
-const isNight = () => bgStyle() !== BLUR_LIGHT;
+// Custom: one colour of your own for the background, and bubbles of your own colour, speed and number.
+const DEF_BG = 0x312E81, DEF_BUBBLE = 0xFFFFFF;
+const customBg = () => prefs.get('custom_bg', DEF_BG);
+const bubbleColor = () => prefs.get('bubble_color', DEF_BUBBLE);
+const bubbleSpeed = () => prefs.get('bubble_speed', 100) / 100;
+const bubbleCount = () => prefs.get('bubble_amount', 14);
+const rgbOf = (n) => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
+const hexOf = (n) => '#' + (n & 0xFFFFFF).toString(16).padStart(6, '0');
+/** WCAG relative luminance, 0 (black) to 1 (white). */
+function luminance(n) {
+  const [r, g, b] = rgbOf(n).map((v) => { v /= 255; return v <= .03928 ? v / 12.92 : ((v + .055) / 1.055) ** 2.4; });
+  return .2126 * r + .7152 * g + .0722 * b;
+}
+/** Dark words read better than white ones on this colour. */
+const lightColor = (n) => luminance(n) > .36;
+const isNight = () => { const s = bgStyle(); return s === CUSTOM ? !lightColor(customBg()) : s !== BLUR_LIGHT; };
+/** The custom background's two ends: a little lighter at the top left, a little darker at the bottom right. */
+function customEnds(n) {
+  const c = rgbOf(n), up = c.map((v) => Math.round(v + (255 - v) * .1)), down = c.map((v) => Math.round(v * .72));
+  return [up, down];
+}
 const gradient = (v) => GRADIENTS[v % GRADIENTS.length];
 const C = { text: 'var(--text)', sub: 'var(--sub)' };
 
@@ -1091,8 +1194,8 @@ function showHome() {
   gear.appendChild(spin);
   gear.spin = spin;
   spin.style.transform = settings ? 'rotate(90deg)' : '';
-  tap(gear, 'Settings', () => { bump(gear); openSettings(true); });
-  const row = el('row', [title, streakPill(), el('', null, { width: '10px', flex: 'none' }), gear], { margin: '2px 0 18px', height: '44.19px', flex: 'none' });
+  tap(gear, 'Settings', () => { bump(gear); turnGear(true, true); openSettings(); });
+  const row = el('row', [title, streakPill(), el('', null, { width: '10px', flex: 'none' }), gear], { margin: '2px 0 18px', minHeight: '44.19px', flex: 'none' });
   col.appendChild(row);
 
   const daily = dailyIndex(), words = bible.text[daily];
@@ -1139,7 +1242,7 @@ function showHome() {
   col.appendChild(topicsRow);
   // Saved verses and your notes, side by side.
   const n = likes.count();
-  const savedRow = action('Saved verses', n ? countOf(n) : 'Double-tap a verse', () => { savedTop = -1; showSaved(); });
+  const savedRow = action('Saved verses', n ? countOf(n) : 'Double-tap a verse', () => { savedTop = -1; savedQuery = ''; showSaved(); });
   const notes = myNotes.count();
   const notesRow = action('Your notes', notes ? noteCount(notes) : 'Tap the pencil', () => { notesTop = -1; notesQuery = ''; showNotes(); });
   for (const r of [savedRow, notesRow]) Object.assign(r.style, { flex: '1 1 0', minWidth: '0', marginBottom: '0' });
@@ -1162,6 +1265,7 @@ function showHome() {
   }, openDaily);
   col.appendChild(text(bible.title + ' (' + bible.abbr + ') · Public domain · eBible.org', 12, { color: C.sub, center: true, mt: 14 }));
 
+  pullPastTop(scroll); // and down from the top: search
   current.view.appendChild(scroll);
   addStatusScrim();
   background.animateTo(gradient(daily)); // Colorful: Home wears today's verse's colours
@@ -1229,12 +1333,12 @@ function suppressClick() {
 
 function feedColors() {
   const s = bgStyle();
-  if (s === BLUR_LIGHT) return { text: '#1d2025', sub: 'rgba(29,32,37,.6)', fill: 'rgba(255,255,255,.651)', stroke: 'rgba(0,0,0,.1216)', pill: 'rgba(0,0,0,.0706)', glass: 'rgba(0,0,0,.0784)' };
+  if (s === BLUR_LIGHT || (s === CUSTOM && lightColor(customBg()))) return { text: '#1d2025', sub: 'rgba(29,32,37,.6)', fill: 'rgba(255,255,255,.651)', stroke: 'rgba(0,0,0,.1216)', pill: 'rgba(0,0,0,.0706)', glass: 'rgba(0,0,0,.0784)' };
   if (s === BLUR_DARK) return { text: '#fff', sub: 'rgba(255,255,255,.6)', fill: 'rgba(255,255,255,.0784)', stroke: 'rgba(255,255,255,.149)', pill: 'rgba(255,255,255,.1216)', glass: 'rgba(255,255,255,.1216)' };
   return { text: '#fff', sub: 'rgba(255,255,255,.702)', fill: 'rgba(255,255,255,.1216)', stroke: 'rgba(255,255,255,.251)', pill: 'rgba(255,255,255,.149)', glass: 'rgba(255,255,255,.1216)' };
 }
 
-const MAX_LINES = 6;
+const verseLines = () => Math.max(3, Math.min(12, prefs.get('verse_lines', 6))); // a verse page's most lines
 
 const glyphCtx = document.createElement('canvas').getContext('2d'), glyphCache = {};
 /** Width of w in whole pixels, as Android measures it: every letter's width is rounded. */
@@ -1250,7 +1354,7 @@ function androidWidth(w, size, font) {
   }
   return n;
 }
-const SERIF_FONT = '400 $ "VF Serif", "Noto Serif", Georgia, serif', SANS_FONT = ' $ Roboto, Arial, sans-serif';
+let SERIF_FONT = '400 $ "VF Serif", "Noto Serif", Georgia, serif', SANS_FONT = ' $ Roboto, Arial, sans-serif';
 
 /**
  * Android's line breaking; returns where each line starts. The feed's verses use the simple strategy
@@ -1259,6 +1363,7 @@ const SERIF_FONT = '400 $ "VF Serif", "Noto Serif", Georgia, serif', SANS_FONT =
  */
 function breakLines(s, sp, width, o) {
   o = o || {};
+  sp *= textScale;
   const size = Math.floor(sp * D), max = Math.round(width * D) + (o.sans ? 1 : 0), marks = o.marks || [];
   const measure = (from, to) => {
     if (!o.sans) return androidWidth(s.slice(from, to), size, SERIF_FONT);
@@ -1306,15 +1411,15 @@ const joinLines = (s, starts) => starts.map((a, i) => s.slice(a, starts[i + 1]).
 
 /** Splits verses into pages of at most six lines. */
 function Paginator(texts, width) {
-  const cache = new Map();
+  const cache = new Map(), MAX = verseLines();
   const lines = (v) => {
     let r = cache.get(v);
     if (!r) cache.set(v, r = breakLines(texts[v], 24, width));
     return r;
   };
   return {
-    parts: (v) => Math.max(1, Math.ceil(lines(v).length / MAX_LINES)),
-    chunk: (v, p) => joinLines(texts[v].slice(0, lines(v)[(p + 1) * MAX_LINES]), lines(v).slice(p * MAX_LINES, (p + 1) * MAX_LINES)),
+    parts: (v) => Math.max(1, Math.ceil(lines(v).length / MAX)),
+    chunk: (v, p) => joinLines(texts[v].slice(0, lines(v)[(p + 1) * MAX]), lines(v).slice(p * MAX, (p + 1) * MAX)),
   };
 }
 
@@ -1397,6 +1502,7 @@ function showFeed(mode, start) {
         if (!partOf(k)) topicViews.saw(bible, verseAt(seqOf(k)));
       }
     },
+    onHold: (pg) => { if (!pg.notes && !pg.notesWait) toggleNotes(pg); },
     onDoubleTap: (pg) => {
       if (navigator.vibrate) { try { navigator.vibrate(15); } catch (e) { /* not allowed here */ } }
       popHeart(pg);
@@ -1430,8 +1536,11 @@ function createPage(col) {
   const verse = text('', 24, { serif: true, spacing: 1.28, color: col.text });
   verse.inner.style.whiteSpace = 'pre';
   const dots = text('', 11, { color: col.sub, ls: .25, mt: 14 });
-  const box = el('vbox', [ref, verse, dots], { background: col.fill, boxShadow: `inset 0 0 0 1.14px ${col.stroke}` });
-  const page = { el: null, box, ref, verse, dots, shown: -1, words: [], intro: null, idx: 0, id: 0, liked: false };
+  const cmp = el('vcmp', null, { color: col.sub });
+  cmp.innerHTML = svg('compare');
+  const box = el('vbox', [cmp, ref, verse, dots], { background: col.fill, boxShadow: `inset 0 0 0 1.14px ${col.stroke}` });
+  const page = { el: null, box, ref, verse, dots, cmp, shown: -1, words: [], intro: null, idx: 0, id: 0, liked: false };
+  tap(cmp, 'Compare translations', () => { bump(cmp); openCompare(page); });
   page.context = pill('Read in context', col.pill, col.text, () => { navDir = LIST_FEEDS.includes(feedMode) ? 1 : -1; navKeepBar = true; showFeed(READ, page.idx); });
   page.share = pill('Share', col.pill, col.text, () => share(page.idx));
   page.heart = heartIcon(21);
@@ -1570,8 +1679,83 @@ function openNoteEditor(pg) {
   popIn(row, 150);
 }
 
+// ---------------------------------------------------------------- comparing translations
+
+const otherTexts = {};
+/** A translation's verses by reference ("JHN 3:16"), read only for comparing. */
+function textsOf(t) {
+  if (!otherTexts[t]) {
+    otherTexts[t] = getText(IDS[t] + '.txt').then((body) => {
+      const m = new Map(), re = /^\uFEFF?(\S+ \d{1,3}:\d{1,3}) (.*)$/;
+      for (const line of body.split('\n')) { const r = re.exec(line.replace(/\r$/, '')); if (r && r[2].trim()) m.set(r[1], r[2].trim()); }
+      delete files[IDS[t] + '.txt'];
+      return m;
+    }).catch((e) => { delete otherTexts[t]; throw e; });
+  }
+  return otherTexts[t];
+}
+let codeOf = null;
+
+/** A verse in both translations, one above the other, on a card that grows out of the compare button. */
+async function openCompare(pg) {
+  if (noteEditor || compare || !bible || busy()) return;
+  const i = pg.idx, B = bible;
+  if (!codeOf) { codeOf = []; for (const [c, b] of Object.entries(B.codes)) codeOf[b] = c; }
+  const key = codeOf[B.book[i]] + ' ' + B.chapter[i] + ':' + B.verse[i];
+  const anim = transitionsOn(), ref = B.ref(i);
+  const panel = el('fill'), dim = el('fill dim'), card = el('sheet notecard compare');
+  card.setAttribute('role', 'dialog');
+  card.setAttribute('aria-label', 'Compare translations of ' + ref);
+  const label = text('COMPARE · ' + ref.toUpperCase(), 12, { color: C.sub, bold: true, ls: .1, pad: '0 2px', mb: 4 });
+  const blocks = [0, 1].map((t) => {
+    const name = text(ABBR[t] + ' · ' + TITLES[t] + (t === B.translation ? ' · reading' : ''), 12, { color: C.sub, bold: true, ls: .04, mb: 6 });
+    const words = text(t === B.translation ? B.text[i] : '…', 18, { serif: true, spacing: 1.2, color: C.text });
+    const blk = el('cmpblock', [name, words]);
+    blk.words = words;
+    return blk;
+  });
+  const done = pill('Done', 'var(--text)', 'var(--bg)', () => closeCompare());
+  card.append(label, ...blocks, el('nrow', [el('grow'), done]));
+  dim.addEventListener('click', () => closeCompare());
+  const sw = root.clientWidth, w = Math.min(420, sw - 24), o = app.getBoundingClientRect(), b = pg.cmp.getBoundingClientRect();
+  const counter = current.bar && current.bar.firstChild ? current.bar.firstChild.getBoundingClientRect() : null;
+  const top = counter && counter.height ? counter.bottom - o.top + 14 : 64;
+  Object.assign(card.style, { width: w + 'px', left: (sw - w) / 2 + 'px', right: 'auto', top: top + 'px', maxHeight: `calc(100% - ${top + 12}px - var(--insb))` });
+  card.style.transformOrigin = `${b.left - o.left + b.width / 2 - (sw - w) / 2}px ${b.top - o.top + b.height / 2 - top}px`;
+  panel.append(dim, card);
+  panels.appendChild(panel);
+  compare = { panel, dim, card };
+  syncHistory();
+  if (anim) {
+    animate(dim, (t) => ({ opacity: t }), 220, (t) => Math.cos((t + 1) * Math.PI) / 2 + .5);
+    animate(card, (t) => ({ opacity: clamp01(t * 1.6), transform: `scale(${.4 + .6 * t})` }), 340, overshoot(.9));
+    popIn(label, 70);
+    blocks.forEach((x, k) => popIn(x, 110 + 40 * k));
+  }
+  const other = 1 - B.translation;
+  try {
+    const m = await textsOf(other), s = m.get(key);
+    blocks[other].words.set(s || 'Not in the ' + TITLES[other]);
+  } catch (e) { blocks[other].words.set('Couldn’t load the ' + TITLES[other]); }
+}
+let compare = null;
+
+function closeCompare() {
+  const s = compare;
+  if (!s) return;
+  compare = null;
+  syncHistory();
+  if (!transitionsOn()) { s.panel.remove(); return; }
+  s.panel.style.pointerEvents = 'none';
+  for (const c of s.panel.children) c.style.pointerEvents = 'none';
+  s.dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'cubic-bezier(.3642,0,.6358,1)', fill: 'forwards' });
+  const a = animate(s.card, (t) => ({ opacity: 1 - t, transform: `scale(${1 - .6 * t})` }), 200, accel(1.4));
+  a.effect.updateTiming({ fill: 'both' });
+  a.onfinish = () => s.panel.remove();
+}
+
 function setWriteOn(pg, on) {
-  const light = bgStyle() === BLUR_LIGHT;
+  const light = !isNight();
   pg.write.style.background = on ? pg.col.text : pg.col.pill;
   pg.write.style.color = on ? (light ? '#fff' : '#1d2025') : pg.col.text;
 }
@@ -1617,7 +1801,7 @@ function onDoubleTap(e, fn) {
 
 /** The double-tap heart: a pane of glass that springs up at the box's upper right corner and floats off. */
 function popHeart(pg) {
-  popHeartIn(pg.el, pg.box.offsetLeft + pg.box.offsetWidth - 22 - 38, pg.box.offsetTop + 6 - 38, bgStyle() === BLUR_LIGHT);
+  popHeartIn(pg.el, pg.box.offsetLeft + pg.box.offsetWidth - 22 - 38, pg.box.offsetTop + 6 - 38, !isNight());
 }
 
 function popHeartIn(host, left, top, light) {
@@ -1668,7 +1852,8 @@ function playIntro(pg) {
 
 // The notes on a verse open inside its box: the box grows, a line is drawn across it, and the notes
 // come up below. Past six lines they scroll, fading out at the bottom while there is more.
-const NOTE_LINE = 21, NOTE_LINES = 6;
+const NOTE_LINES = 6;
+let NOTE_LINE = 21;
 // The Tyndale notes' license asks for credit; it closes their part (the source is named above them).
 const NOTES_CREDIT = 'Adapted from Tyndale Open Study Notes, © 2022 Tyndale House Publishers, CC BY-SA 4.0.';
 let openNotes = null; // the page whose notes are open
@@ -1719,7 +1904,7 @@ function leaveLinked() {
 }
 
 function setInfoOn(pg, on) {
-  const light = bgStyle() === BLUR_LIGHT;
+  const light = !isNight();
   pg.info.style.background = on ? pg.col.text : pg.col.pill;
   pg.info.style.color = on ? (light ? '#fff' : '#1d2025') : pg.col.text;
   pg.info.setAttribute('aria-expanded', String(on));
@@ -1904,8 +2089,22 @@ function VersePager(ad) {
 
   // Notes that scroll take the touches that start on them.
   const onNotes = (e) => e.target.closest && e.target.closest('.nscroll.can');
+  // Holding a verse still opens its notes, as the info button does.
+  let holdTimer = 0, held = false;
+  const stopHold = () => { clearTimeout(holdTimer); holdTimer = 0; };
   view.addEventListener('pointerdown', (e) => {
     if (pid !== null || e.button || onNotes(e)) return;
+    held = false;
+    stopHold();
+    if (!e.target.closest('.tap') && ad.onHold) {
+      holdTimer = setTimeout(() => {
+        holdTimer = 0;
+        if (dragging || pid === null) return;
+        held = true;
+        if (navigator.vibrate) { try { navigator.vibrate(12); } catch (x) { /* not allowed here */ } }
+        ad.onHold(pages[1]);
+      }, 450);
+    }
     pid = e.pointerId;
     downX = e.clientX; downY = lastY = e.clientY;
     samples = [{ t: e.timeStamp, y: e.clientY }];
@@ -1922,6 +2121,7 @@ function VersePager(ad) {
     if (e.pointerId !== pid) return;
     sample(e);
     const y = e.clientY, dy = y - downY;
+    if (holdTimer && Math.hypot(e.clientX - downX, dy) > 8) stopHold();
     if (!dragging && Math.abs(dy) > 8 && Math.abs(dy) > Math.abs(e.clientX - downX)) {
       dragging = true;
       lastY = y;
@@ -1933,7 +2133,9 @@ function VersePager(ad) {
   const finish = (e) => {
     if (e.pointerId !== pid) return;
     pid = null;
+    stopHold();
     if (busyUntil === Infinity) busyUntil = performance.now() + 40;
+    if (held) { held = false; tapAt = 0; suppressClick(); return; }
     if (!dragging && e.type === 'pointerup' && !e.target.closest('.tap')) { // Android's double tap: 300 ms, 100 dp
       const quick = e.timeStamp - downAt < 400;
       const second = quick && tapAt && downAt - tapAt <= 300 && Math.hypot(e.clientX - tapX, e.clientY - tapY) <= 100;
@@ -1995,6 +2197,7 @@ function VersePager(ad) {
     /** Lets go of a touch that turned out to be a sideways swipe. */
     drop() {
       pid = null;
+      stopHold();
       tapAt = 0;
       if (!dragging) return;
       dragging = false;
@@ -2008,7 +2211,7 @@ function VersePager(ad) {
 
 // ---------------------------------------------------------------- bottom bar
 
-const TABS = [['home', 'Home'], ['read', 'Read'], ['shuffle', 'Shuffle'], ['search', 'Go to']];
+const TABS = [['home', 'Home'], ['read', 'Read'], ['shuffle', 'Shuffle'], ['search', 'Search']];
 const nav = { cells: [], icons: [], ind: null };
 
 function buildNavBar() {
@@ -2035,7 +2238,7 @@ function currentTab() {
 function onTab(tab) {
   finishSwipe();
   if (!bible) return;
-  if (settings) closeSettings();
+  if (spot) closeSpot(false);
   const cur = currentTab();
   if (tab === cur) {
     if (screen === FEED && feedMode === LINKED) leaveLinked(); // back to the feed its note was in
@@ -2168,6 +2371,7 @@ function swipeDone(s) {
     if (s.oldFeed) s.oldFeed.destroy();
     if (feed && feed.seen) feed.seen();
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
+    if (screen === BOOKS && booksSearch) booksSearch.focus();
     saveScreen();
   } else {
     if (feed) feed.destroy();
@@ -2203,7 +2407,7 @@ function watchSwipes() {
     id = null;
     dragging = false;
     finishSwipe();
-    if (e.button || !e.isPrimary || !bible || screen === LOADING || settings || cover || typing(e.target)) return;
+    if (e.button || !e.isPrimary || !bible || screen === LOADING || spot || filterSheet || cover || typing(e.target)) return;
     id = e.pointerId;
     downX = e.clientX; downY = e.clientY;
     samples = [{ t: e.timeStamp, x: e.clientX }];
@@ -2287,7 +2491,7 @@ function browseScaffold(title, subtitle) {
 function addHeader(col, title, subtitle) {
   const back = tap(el('', [text('‹', 30, { color: C.text, center: true })], {
     width: '48px', height: '48px', borderRadius: '24px', display: 'flex', alignItems: 'center', justifyContent: 'center', flex: 'none' }), 'Back', handleBack);
-  col.appendChild(el('row', [back, text(title, 24, { color: C.text, bold: true, cls: 'grow' })], { height: '48px', marginBottom: subtitle ? '0' : '4px' }));
+  col.appendChild(el('row', [back, text(title, 24, { color: C.text, bold: true, cls: 'grow' })], { minHeight: '48px', marginBottom: subtitle ? '0' : '4px' }));
   if (subtitle) col.appendChild(text(subtitle, 14, { color: C.sub, mb: 12.19, pad: '0 0 0 48px' }));
 }
 
@@ -2307,72 +2511,394 @@ function grid(labels, cols, fn) {
 function showBooks() {
   finishSwipe();
   screen = BOOKS;
-  const col = browseScaffold('Books', null);
+  const col = browseScaffold('Search', null);
+  const browse = el('stack');
+  sectionLabel(browse, 'Old Testament');
+  browse.appendChild(grid(NAMES.slice(0, OT), 2, (i) => openBook(i)));
+  sectionLabel(browse, 'New Testament');
+  browse.appendChild(grid(NAMES.slice(OT), 2, (i) => openBook(OT + i)));
+  const box = searchBox({ scroll: col.parentNode, onIdle: (idle) => { browse.hidden = !idle; } });
+  col.append(box.row, box.results, browse);
+  box.run();
+  // The keyboard comes up as soon as you're here (once a swipe to the tab has finished).
+  booksSearch = box;
+  if (!swipe) box.focus();
+}
+let booksSearch = null;
+
+// ---------------------------------------------------------------- one search for everything
+
+/** What the search is narrowed to. Each kind lets any of its choices through; the kinds all have to agree. */
+const filter = { only: new Set(), testament: new Set(), topics: new Set(), speakers: new Set() };
+const filterCount = () => filter.only.size + filter.testament.size + filter.topics.size + filter.speakers.size;
+
+/** Which verses the filter lets through (1 = yes), or null when nothing is filtered. */
+function filterMask() {
+  if (!filterCount()) return null;
+  const B = bible, T = B.tags, n = B.count, mask = new Uint8Array(n).fill(1);
+  const keep = (fill) => {
+    const m = new Uint8Array(n);
+    fill(m);
+    for (let i = 0; i < n; i++) mask[i] &= m[i];
+  };
+  if (filter.only.size) {
+    keep((m) => {
+      if (filter.only.has('saved')) for (const i of savedIndexes()) m[i] = 1;
+      if (filter.only.has('notes')) for (const [k] of myNotes.all()) { const i = likes.indexIn(B, k); if (i >= 0) m[i] = 1; }
+    });
+  }
+  if (filter.testament.size === 1) keep((m) => { for (const i of T.lists[T.oldTestament + [...filter.testament][0]]) m[i] = 1; });
+  for (const set of [filter.topics, filter.speakers]) {
+    if (set.size) keep((m) => { for (const t of set) for (const i of T.lists[t]) m[i] = 1; });
+  }
+  return mask;
+}
+
+const FILTER_ICON = '<svg viewBox="0 0 24 24"><g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4,7h9M17,7h3M4,17h3M11,17h9"/><circle cx="15" cy="7" r="2.2"/><circle cx="9" cy="17" r="2.2"/></g></svg>';
+
+/**
+ * The search bar with its filter button, and the results under it: books and verse references, topics and
+ * speakers, your notes, your saved verses and every verse whose words match, all narrowed by the filter.
+ * o.scroll: the scroller the results are in (more come as you near its end). o.onIdle(idle): nothing typed or filtered.
+ */
+function searchBox(o) {
   const input = document.createElement('input');
   input.className = 'search';
-  input.id = 'search';
   input.type = 'search';
-  input.placeholder = 'Search: John 3:16, Ps 23, or words';
+  input.placeholder = 'Search verses, notes, topics…';
   input.setAttribute('aria-label', 'Search');
   input.enterKeyHint = 'search';
   input.autocomplete = 'off';
   input.setAttribute('autocorrect', 'off');
   input.autocapitalize = 'off';
   input.spellcheck = false;
-  const results = el('stack'), browse = el('stack');
-  results.hidden = true;
-  sectionLabel(browse, 'Old Testament');
-  browse.appendChild(grid(NAMES.slice(0, OT), 2, (i) => openBook(i)));
-  sectionLabel(browse, 'New Testament');
-  browse.appendChild(grid(NAMES.slice(OT), 2, (i) => openBook(OT + i)));
-  col.append(input, results, browse);
-  input.addEventListener('input', () => runSearch(input.value, results, browse));
+  input.value = o.fresh ? '' : searchQuery;
+  const badge = el('fbadge');
+  const fbtn = el('fbtn frost', [el('fic'), badge]);
+  fbtn.firstChild.innerHTML = FILTER_ICON;
+  const row = el('srch', [input, fbtn].concat(o.extra ? [o.extra] : []));
+  const results = el('stack results');
+  const showBadge = () => {
+    const n = filterCount();
+    badge.textContent = n ? String(n) : '';
+    fbtn.classList.toggle('on', n > 0);
+    fbtn.setAttribute('aria-label', n ? 'Filter, ' + n + ' on' : 'Filter');
+  };
+  tap(fbtn, 'Filter', () => { bump(fbtn); input.blur(); openFilter(() => { showBadge(); run(); }); });
+  showBadge();
+  let gen = 0, more = null;
+  const scroller = () => o.scroll || results;
+  const onScroll = () => { if (more && scroller().scrollTop + 2.5 * scroller().clientHeight > scroller().scrollHeight) more(); };
+  const label = (s) => text(s, 12, { color: C.sub, bold: true, ls: .08, pad: '0 4px', mt: 14, mb: 4 });
+  function run() {
+    const my = ++gen, q = input.value.trim();
+    if (!o.fresh) searchQuery = input.value;
+    more = null;
+    results.replaceChildren();
+    const mask = filterMask(), idle = !q && !mask;
+    if (o.onIdle) o.onIdle(idle);
+    if (idle) return;
+    let shown = 0;
+    const add = (row, into) => { (into || results).appendChild(row); if (shown < 9) popIn(row, shown * 22); shown++; };
+    const needle = normalizeText(q);
+    if (q && !mask) {
+      for (const h of references(bible, q)) {
+        add(resultRow(h.title, h.subtitle, '', h.index < 0 ? 1 : 3, () => (h.index < 0 ? openBook(h.book) : openVerse(h.index))));
+      }
+      // Topics and speakers by name: they open as a feed of their verses.
+      const T = bible.tags, names = [];
+      if (letterCount(needle) >= 2) {
+        for (let t = 0; t < T.oldTestament; t++) {
+          const n = normalizeText(T.names[t]);
+          if (n.includes(needle)) names.push([t, n.startsWith(needle) ? 0 : 1]);
+        }
+      }
+      names.sort((x, y) => x[1] - y[1] || T.lists[y[0]].length - T.lists[x[0]].length);
+      for (const [t] of names.slice(0, 5)) {
+        add(resultRow(T.names[t], (t < T.messages ? 'Topic' : 'Speaker') + ' · ' + countOf(T.lists[t].length), '', 1, () => { closeSpot(false); openTopic(t); }));
+      }
+    }
+    // Your notes: the note's words or its verse's.
+    const noteHits = [];
+    for (const [k, , t] of myNotes.all()) {
+      const i = likes.indexIn(bible, k);
+      if (i < 0 || (mask && !mask[i])) continue;
+      if (!q || normalizeText(t).includes(needle) || normalizeText(likes.ref(k)).includes(needle) || normalizeText(bible.text[i]).includes(needle)) noteHits.push([k, t, i]);
+    }
+    const wantNotes = !mask || !filter.only.size || filter.only.has('notes');
+    if (noteHits.length && wantNotes && (q || filter.only.has('notes'))) {
+      results.appendChild(label('YOUR NOTES · ' + noteHits.length));
+      for (const [k, t, i] of noteHits.slice(0, 20)) add(resultRow(likes.ref(k), t.replace(/\s+/g, ' ').trim(), needle, 3, () => openVerse(i)));
+    }
+    const savedHits = savedIndexes().filter((i) => (!mask || mask[i]) && (!q || normalizeText(bible.text[i]).includes(needle) || normalizeText(bible.ref(i)).includes(needle)));
+    const wantSaved = !mask || !filter.only.size || filter.only.has('saved');
+    if (savedHits.length && wantSaved && (q || filter.only.has('saved'))) {
+      results.appendChild(label('SAVED VERSES · ' + savedHits.length));
+      for (const i of savedHits.slice(0, 20)) add(resultRow(bible.ref(i), bible.text[i], needle, 3, () => openVerse(i)));
+    }
+    if (q && letterCount(needle) < 3 && !mask) {
+      if (!shown) results.appendChild(text('No matches', 13, { color: C.sub, pad: '0 4px', mt: 12 }));
+      return;
+    }
+    const status = label(q ? 'Searching verses…' : 'Finding verses…');
+    results.appendChild(status);
+    setTimeout(async () => {
+      if (my !== gen) return; // the user kept typing
+      let found;
+      if (q) found = (await bible.search(needle, Infinity, mask)).found;
+      else { found = []; for (let i = 0; i < mask.length; i++) if (mask[i]) found.push(i); }
+      if (my !== gen) return;
+      if (!found.length) {
+        if (!shown) { status.set('No matches'); status.inner.style.fontWeight = '400'; status.inner.style.letterSpacing = '0'; } else status.remove();
+        return;
+      }
+      status.set('VERSES · ' + found.length.toLocaleString() + (found.length === 1 ? ' match' : ' matches'));
+      let at = 0;
+      more = () => {
+        const f = document.createDocumentFragment();
+        for (const end = Math.min(found.length, at + 30); at < end; at++) {
+          const i = found[at];
+          const row = resultRow(bible.ref(i), bible.text[i], needle, 3, () => openVerse(i));
+          f.appendChild(row);
+          if (at < 9) popIn(row, at * 22);
+        }
+        results.appendChild(f);
+        if (at >= found.length) more = null;
+      };
+      more();
+      onScroll();
+    }, q ? 200 : 0);
+  }
+  input.addEventListener('input', run);
   input.addEventListener('keydown', (e) => {
+    e.stopPropagation();
+    if (e.key === 'Escape' && o.onEscape) { e.preventDefault(); o.onEscape(); return; }
     if (e.key !== 'Enter') return;
     e.preventDefault();
     const first = results.querySelector('.tap');
-    if (first) first.click();
+    if (first) first.click(); else input.blur();
   });
+  (o.scroll || results).addEventListener('scroll', onScroll, { passive: true });
+  return {
+    row, results, input, run,
+    focus: () => { input.focus({ preventScroll: true }); const n = input.value.length; try { input.setSelectionRange(n, n); } catch (e) { /* search inputs */ } },
+  };
+}
+let searchQuery = '';
+
+/** A search result opened: in Read, at that verse (the Spotlight search closes first). */
+function openVerse(i) {
+  closeSpot(false);
+  navDir = 1;
+  showFeed(READ, i);
 }
 
-function runSearch(raw, results, browse) {
-  const gen = ++searchGen, q = raw.trim();
-  results.replaceChildren();
-  results.hidden = !q;
-  browse.hidden = !!q;
-  if (!q) return;
-  let shown = 0;
-  for (const h of references(bible, q)) {
-    const row = resultRow(h.title, h.subtitle, '', h.index < 0 ? 1 : 3,
-      () => (h.index < 0 ? openBook(h.book) : showFeed(READ, h.index)));
-    results.appendChild(row);
-    popIn(row, Math.min(shown++, 8) * 22);
-  }
-  const needle = normalizeText(q);
-  if (letterCount(needle) < 3) {
-    if (!shown) results.appendChild(text('No matches', 13, { color: C.sub, pad: '0 4px', mt: 12 }));
-    return;
-  }
-  let label = text('Searching verses…', 13, { color: C.sub, pad: '0 4px', mt: 14, mb: 4 });
-  results.appendChild(label);
-  const B = bible, refHits = shown;
-  setTimeout(async () => {
-    if (gen !== searchGen || screen !== BOOKS) return; // the user kept typing
-    const { found, total } = await B.search(needle, 60);
-    if (gen !== searchGen || screen !== BOOKS) return;
-    if (!total) {
-      if (!refHits) label.set('No matches'); else label.remove();
-      return;
-    }
-    label.set('VERSES · ' + (total > 60 ? '60+' : total) + (total === 1 ? ' match' : ' matches'));
-    label.inner.style.fontWeight = '700';
-    label.inner.style.letterSpacing = '.08em';
-    found.forEach((i, k) => {
-      const row = resultRow(B.ref(i), B.text[i], needle, 3, () => showFeed(READ, i));
-      results.appendChild(row);
-      popIn(row, Math.min(k, 8) * 22);
+/** The filter, as a sheet of choices you can pick any number of. onChange runs after each. */
+function openFilter(onChange) {
+  if (filterSheet) return;
+  const anim = transitionsOn(), T = bible.tags;
+  const panel = el('fill'), dim = el('fill dim'), card = el('sheet filter');
+  card.setAttribute('role', 'dialog');
+  card.setAttribute('aria-label', 'Filter');
+  const chips = [];
+  const chip = (label, set, value) => {
+    const c = tap(el('chip', [text(label, 14, { bold: true, cls: 'one' })]), label, () => {
+      bump(c);
+      if (set.has(value)) set.delete(value); else set.add(value);
+      for (const x of chips) if (x.set === set && x.value === value) paint(x);
+      clear.hidden = !filterCount();
+      onChange();
     });
-  }, 200);
+    c.set = set; c.value = value; c.label = normalizeText(label);
+    const paint = (x) => { const on = x.set.has(x.value); x.classList.toggle('on', on); x.setAttribute('aria-pressed', on); };
+    paint(c);
+    chips.push(c);
+    return c;
+  };
+  const group = (title, kids) => {
+    const g = el('fgroup', [text(title, 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 }), el('chips', kids)]);
+    g.kids = kids;
+    return g;
+  };
+  const clear = pill('Clear', 'var(--track)', C.text, () => {
+    for (const set of Object.values(filter)) set.clear();
+    for (const x of chips) { x.classList.remove('on'); x.setAttribute('aria-pressed', 'false'); }
+    clear.hidden = true;
+    onChange();
+  });
+  clear.hidden = !filterCount();
+  const head = el('row', [text('Filter', 20, { color: C.text, bold: true, cls: 'grow' }), clear], { marginBottom: '12px' });
+  const find = document.createElement('input');
+  find.className = 'search small';
+  find.type = 'search';
+  find.placeholder = 'Find a topic, tag or speaker';
+  find.setAttribute('aria-label', 'Find a topic, tag or speaker');
+  find.autocomplete = 'off';
+  const byName = (a, b) => T.names[a].localeCompare(T.names[b]);
+  const top = topTopics().map(([t]) => t);
+  const speakers = [...Array(T.oldTestament - T.messages).keys()].map((k) => k + T.messages).sort((a, b) => T.lists[b].length - T.lists[a].length);
+  const groups = [
+    group('SHOW', [chip('Saved verses', filter.only, 'saved'), chip('Your notes', filter.only, 'notes')]),
+    group('TESTAMENT', [chip('Old Testament', filter.testament, 0), chip('New Testament', filter.testament, 1)]),
+    group('YOUR TOPICS', top.map((t) => chip(T.names[t], filter.topics, t))),
+    group('ALL TAGS', [...Array(T.messages).keys()].sort(byName).map((t) => chip(T.names[t], filter.topics, t))),
+    group('SPEAKERS', speakers.map((t) => chip(T.names[t], filter.speakers, t))),
+  ];
+  const nothing = text('Nothing by that name', 14, { color: C.sub, pad: '4px 4px 0' });
+  nothing.hidden = true;
+  find.addEventListener('input', () => {
+    const q = normalizeText(find.value.trim());
+    let any = false;
+    groups.forEach((g, k) => {
+      if (k < 2) { g.hidden = !!q; return; }
+      let n = 0;
+      for (const c of g.kids) { const ok = !q || c.label.includes(q); c.hidden = !ok; if (ok) n++; }
+      g.hidden = !n;
+      if (n) any = true;
+    });
+    nothing.hidden = !q || any;
+  });
+  find.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); find.blur(); } });
+  const body = el('fbody', [find, ...groups, nothing]);
+  const done = pill('Done', 'var(--text)', 'var(--bg)', () => closeFilter());
+  card.append(head, body, el('nrow', [el('grow'), done]));
+  dim.addEventListener('click', () => closeFilter());
+  panel.append(dim, card);
+  panels.appendChild(panel);
+  filterSheet = { panel, dim, card };
+  syncHistory();
+  if (!anim) return;
+  animate(dim, (t) => ({ opacity: t }), 220, (t) => Math.cos((t + 1) * Math.PI) / 2 + .5);
+  animate(card, (t) => ({ opacity: clamp01(t * 1.6), transform: `translateY(${(1 - t) * 40}px) scale(${.94 + .06 * t})` }), 340, overshoot(.8));
+  popIn(head, 60);
+  popIn(body, 110);
+}
+let filterSheet = null;
+
+function closeFilter() {
+  const s = filterSheet;
+  if (!s) return;
+  filterSheet = null;
+  syncHistory();
+  if (!transitionsOn()) { s.panel.remove(); return; }
+  s.panel.style.pointerEvents = 'none';
+  for (const c of s.panel.children) c.style.pointerEvents = 'none';
+  s.dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 200, easing: 'cubic-bezier(.3642,0,.6358,1)', fill: 'forwards' });
+  const a = animate(s.card, (t) => ({ opacity: 1 - t, transform: `translateY(${t * 40}px) scale(${1 - .04 * t})` }), 200, accel(1.4));
+  a.effect.updateTiming({ fill: 'both' });
+  a.onfinish = () => s.panel.remove();
+}
+
+// ---------------------------------------------------------------- Spotlight: swipe down on Home to search
+
+let spot = null;
+
+/** The search that comes down over Home: everything behind blurs and the bar drops in from the top. */
+function makeSpot() {
+  const blur = el('fill spotblur'), bar = el('spotbar'), scroll = el('spotscroll');
+  const cancel = tap(el('spotcancel', [text('Cancel', 16, { bold: true, color: C.text })]), 'Cancel', () => closeSpot(true));
+  const box = searchBox({ scroll, extra: cancel, fresh: true, onEscape: () => closeSpot(true) });
+  bar.appendChild(box.row);
+  scroll.appendChild(box.results);
+  const panel = el('fill spot', [blur, scroll, bar]);
+  // A tap on the blur itself (not a result) closes it, as does a drag upwards.
+  scroll.addEventListener('click', (e) => { if (e.target === scroll || e.target === box.results) closeSpot(true); });
+  let y0 = null;
+  panel.addEventListener('touchstart', (e) => { y0 = scroll.scrollTop <= 0 && e.touches.length === 1 ? e.touches[0].clientY : null; }, { passive: true });
+  panel.addEventListener('touchmove', (e) => { if (y0 !== null && y0 - e.touches[0].clientY > 70) { y0 = null; closeSpot(true); } }, { passive: true });
+  return { panel, blur, bar, scroll, box, p: 0 };
+}
+
+/** Partway down (p from 0 to 1, more past 1 while still pulling). */
+function placeSpot(s, p) {
+  s.p = p;
+  const t = clamp01(p);
+  s.blur.style.opacity = t;
+  s.bar.style.opacity = clamp01(p * 1.4);
+  s.bar.style.transform = `translateY(${(t - 1) * 64 + Math.max(0, p - 1) * 14}px)`;
+  s.scroll.style.opacity = 0;
+}
+
+function openSpot(fromPull) {
+  if (!spot) { spot = makeSpot(); panels.appendChild(spot.panel); placeSpot(spot, 0); }
+  const s = spot, from = s.p;
+  s.open = true;
+  s.box.run();
+  s.box.focus(); // in the touch's own handler, so the phone brings up its keyboard
+  syncHistory();
+  if (!transitionsOn()) { placeSpot(s, 1); s.scroll.style.opacity = 1; return; }
+  s.anim = tween(fromPull ? 320 : 380, overshoot(fromPull ? .6 : 1), (t) => placeSpot(s, from + (1 - from) * t), () => { s.anim = null; });
+  s.scroll.animate([{ opacity: 0, transform: 'translateY(-8px)' }, { opacity: 1, transform: 'none' }],
+    { duration: 260, delay: 90, easing: 'cubic-bezier(.2,0,0,1)', fill: 'forwards' });
+}
+
+/** Back up and away. anim: slide; otherwise at once (a result was opened). */
+function closeSpot(anim) {
+  const s = spot;
+  if (!s) return;
+  spot = null;
+  if (s.anim) s.anim.cancel();
+  s.box.input.blur();
+  syncHistory();
+  if (!anim || !transitionsOn()) { s.panel.remove(); return; }
+  s.panel.style.pointerEvents = 'none';
+  for (const c of s.panel.children) c.style.pointerEvents = 'none';
+  const from = s.p;
+  s.scroll.getAnimations().forEach((a) => a.cancel());
+  s.scroll.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140, fill: 'forwards' });
+  tween(240, accel(1.4), (t) => placeSpot(s, from * (1 - t)), () => s.panel.remove());
+}
+
+/** Home's pull down from the top: the bar follows the finger; far enough, and it opens. */
+function pullPastTop(scroll) {
+  let id = null, downY = 0, lift = 0, pulling = false, sideways = false;
+  const top = () => scroll.scrollTop <= 0;
+  const move = (x, y, dx) => {
+    if (swipe || settings || tutorial) return false;
+    if (!pulling) {
+      if (sideways || Math.abs(dx) > Math.abs(y - downY)) { if (Math.abs(dx) > 8) sideways = true; return false; }
+      if (y - downY > 8 && top()) {
+        pulling = true;
+        downY = y;
+        if (!spot) { spot = makeSpot(); panels.appendChild(spot.panel); }
+      } else return false;
+    }
+    lift = Math.max(0, y - downY);
+    placeSpot(spot, Math.min(1.6, lift / 110));
+    return true;
+  };
+  const up = (ok) => {
+    if (!pulling) return;
+    pulling = false;
+    suppressClick();
+    if (!spot) return;
+    if (ok && lift >= 110 * .7) { openSpot(true); return; }
+    const s = spot;
+    spot = null;
+    const from = s.p;
+    tween(200, decel(1.6), (t) => placeSpot(s, from * (1 - t)), () => s.panel.remove());
+  };
+  let x0 = 0;
+  scroll.addEventListener('touchstart', (e) => {
+    if (e.touches.length !== 1) { id = null; return; }
+    id = e.touches[0].identifier; downY = e.touches[0].clientY; x0 = e.touches[0].clientX; lift = 0; pulling = false; sideways = false;
+  }, { passive: true });
+  scroll.addEventListener('touchmove', (e) => {
+    const t = [...e.changedTouches].find((x) => x.identifier === id);
+    if (!t) return;
+    const claim = move(t.clientX, t.clientY, t.clientX - x0);
+    if (claim && e.cancelable) e.preventDefault();
+  }, { passive: false });
+  const end = (ok) => (e) => { if ([...e.changedTouches].some((x) => x.identifier === id)) { id = null; up(ok); } };
+  scroll.addEventListener('touchend', end(true));
+  scroll.addEventListener('touchcancel', end(false));
+  scroll.addEventListener('pointerdown', (e) => { // mouse (the computer preview)
+    if (e.pointerType !== 'mouse' || e.button) return;
+    downY = e.clientY; x0 = e.clientX; lift = 0; pulling = false; sideways = false;
+    const mv = (m) => move(m.clientX, m.clientY, m.clientX - x0), fin = () => { removeEventListener('pointermove', mv); removeEventListener('pointerup', fin); up(true); };
+    addEventListener('pointermove', mv);
+    addEventListener('pointerup', fin);
+  });
 }
 
 /** One line of a result, with every occurrence of the needle in bold. marks: [from, to] pairs. */
@@ -2472,21 +2998,50 @@ function showSaved() {
     col.appendChild(empty);
     popIn(empty, 110);
   }
-  let shown = 0;
+  // Its own search: a verse's words or its reference.
+  let rows = ids, shown = 0, needle = '';
+  const list = el('stack');
   const more = (to, first) => {
     const f = document.createDocumentFragment();
-    for (; shown < Math.min(n, to); shown++) {
-      const row = savedRow(ids[shown], times, scroll);
+    for (; shown < Math.min(rows.length, to); shown++) {
+      const row = savedRow(rows[shown], times, scroll, needle);
       f.appendChild(row);
       if (first && shown < 12) popIn(row, 110 + shown * 24);
     }
-    col.appendChild(f);
+    list.appendChild(f);
   };
-  const fill = () => { while (shown < n && scroll.scrollTop + 2.5 * scroll.clientHeight > scroll.scrollHeight) more(shown + 30); };
+  const fill = () => { while (shown < rows.length && scroll.scrollTop + 2.5 * scroll.clientHeight > scroll.scrollHeight) more(shown + 30); };
+  if (n) {
+    const input = document.createElement('input');
+    input.className = 'search';
+    input.type = 'search';
+    input.placeholder = 'Search your saved verses';
+    input.setAttribute('aria-label', 'Search your saved verses');
+    input.enterKeyHint = 'search';
+    input.autocomplete = 'off';
+    input.value = savedQuery;
+    const apply = () => {
+      savedQuery = input.value;
+      needle = normalizeText(savedQuery.trim());
+      rows = needle ? ids.filter((k) => {
+        const i = likes.indexIn(bible, k);
+        return normalizeText(likes.ref(k)).includes(needle) || (i >= 0 && normalizeText(bible.text[i]).includes(needle));
+      }) : ids;
+      shown = 0;
+      list.replaceChildren();
+      if (!rows.length) list.appendChild(text('No saved verses match', 13, { color: C.sub, pad: '0 4px', mt: 12 }));
+    };
+    input.addEventListener('input', () => { apply(); more(16, false); fill(); });
+    input.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') { e.preventDefault(); input.blur(); } });
+    col.appendChild(input);
+    popIn(input, 90);
+    apply();
+  }
+  col.appendChild(list);
   current.view.appendChild(scroll);
   more(16, savedTop < 0);
   if (savedTop > 0) {
-    while (shown < n && scroll.scrollHeight < savedTop + 2 * scroll.clientHeight) more(shown + 60);
+    while (shown < rows.length && scroll.scrollHeight < savedTop + 2 * scroll.clientHeight) more(shown + 60);
     scroll.scrollTop = savedTop;
   }
   savedTop = -1;
@@ -2497,10 +3052,14 @@ function showSaved() {
   runTransition();
 }
 
-function savedRow(id, times, scroll) {
+function savedRow(id, times, scroll, needle) {
   const idx = likes.indexIn(bible, id), words = el('grow');
-  const sub = idx >= 0 ? bible.text[idx] : 'Not in the ' + bible.title;
-  words.append(text(likes.ref(id), 16, { color: C.text, bold: true }), clippedText(sub, 14, root.getBoundingClientRect().width - 32.1 - 70, 3, []));
+  const sub = idx >= 0 ? bible.text[idx] : 'Not in the ' + bible.title, marks = [];
+  if (needle) {
+    const norm = normalizeText(sub);
+    if (norm.length === sub.length) for (let a = norm.indexOf(needle); a >= 0; a = norm.indexOf(needle, a + needle.length)) marks.push([a, a + needle.length]);
+  }
+  words.append(text(likes.ref(id), 16, { color: C.text, bold: true }), clippedText(sub, 14, root.getBoundingClientRect().width - 32.1 - 70, 3, marks));
   const icon = heartIcon(22);
   icon.set(true);
   const heart = el('rowheart', [icon.el]);
@@ -2531,7 +3090,7 @@ function savedRow(id, times, scroll) {
 
 // ---------------------------------------------------------------- streak and progress
 
-const homePage = () => [SAVED, STREAK, STATS, TESTAMENT, NOTES, TOPICS].includes(screen);
+const homePage = () => [SAVED, STREAK, STATS, TESTAMENT, NOTES, TOPICS, SETTINGS].includes(screen);
 const days = (n) => (n === 1 ? '1 day' : n.toLocaleString() + ' days');
 
 /** The streak, beside the gear: a flame and the days in a row. */
@@ -3193,58 +3752,68 @@ function action(title, sub, fn) {
 
 // ---------------------------------------------------------------- settings
 
-function openSettings(anim) {
-  if (settings || !bible) return;
-  anim = anim && transitionsOn();
-  const panel = el('fill'), dim = el('fill dim'), card = el('sheet');
-  dim.addEventListener('click', closeSettings);
-  card.setAttribute('role', 'dialog');
-  card.setAttribute('aria-label', 'Settings');
-  const title = text('Settings', 20, { color: C.text, bold: true });
-  card.appendChild(title);
-  const s1 = section('Translation', ABBR, [0, 1], 'translation', 0, switchTranslation);
-  translationStatus = text(bible.title, 13, { color: C.sub, pad: '0 4px', mt: 8 });
-  s1.appendChild(translationStatus);
-  const s2 = section('Theme', ['Colorful', 'Blur light', 'Blur dark'], [COLORFUL, BLUR_LIGHT, BLUR_DARK], 'bg_style', COLORFUL, switchTheme);
-  const s3 = section('Shuffle algorithm', ['On', 'Off'], [1, 0], 'algorithm', 1, algorithmChanged);
-  algorithmStatus = text(algorithmState(), 13, { color: C.sub, pad: '0 4px', mt: 8 });
-  s3.append(algorithmStatus, clearButton('Clear algorithm', () => prefs.put({ algorithm_cleared: Date.now() })));
-  const s4 = el('', [text('READING PROGRESS', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 })], { paddingTop: '18px' });
-  progressStatus = text(progressState(), 13, { color: C.sub, pad: '0 4px' });
-  s4.append(progressStatus, clearButton('Clear progress', () => {
-    reading.clear();
-    progressStatus.set(progressState());
-    refreshStats();
-  }));
-  // The tour of the app that opens the first time, again.
-  const s5 = el('', [text('HELP', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 }),
-    tap(el('clear', [text('Replay tutorial', 14, { bold: true, center: true })]), 'Replay tutorial', () => {
-      closeSettings();
-      setTimeout(() => showTutorial(true), transitionsOn() ? 200 : 0); // the tour of Home
-    })], { paddingTop: '18px' });
-  card.append(s1, s2, s3, s4, s5);
-  const sw = root.clientWidth, w = Math.min(360, sw - 24), o = app.getBoundingClientRect(), g = gear.getBoundingClientRect();
-  card.style.width = w + 'px';
-  card.style.left = (sw - w) / 2 + 'px'; // centred, grown from the gear
-  card.style.right = 'auto';
-  card.style.top = g.bottom - o.top + 16 + 'px'; // centred, and clear of the title and the gear
-  card.style.maxHeight = `calc(100% - ${g.bottom - o.top + 28}px - var(--insb))`;
-  card.style.transformOrigin = g.left - o.left + g.width / 2 - (sw - w) / 2 + 'px 0';
-  panel.append(dim, card);
-  panels.appendChild(panel);
-  settings = { panel, dim, card };
-  for (const s of [s1, s2, s3]) s.seg.place();
-  turnGear(true, anim);
-  syncHistory();
-  if (!anim) return;
-  animate(dim, (t) => ({ opacity: t }), 220, (t) => Math.cos((t + 1) * Math.PI) / 2 + .5);
-  animate(card, (t) => ({ opacity: clamp01(t), transform: `scale(${.55 + .45 * t})` }), 320, overshoot(1));
-  popIn(title, 60);
-  popIn(s1, 100);
-  popIn(s2, 145);
-  popIn(s3, 190);
-  popIn(s4, 235);
-  popIn(s5, 280);
+/** Settings opens as its own screen: a list of what can be changed, each with a page of its own. */
+function openSettings() {
+  if (!bible) return;
+  navDir = 1;
+  showSettings('');
+}
+let settingsPage = '';
+
+const PAGES = {
+  translation: 'Translation', look: 'Theme', text: 'Text', shuffle: 'Shuffle', progress: 'Reading progress',
+};
+
+function showSettings(page) {
+  finishSwipe();
+  screen = SETTINGS;
+  settingsPage = page;
+  translationStatus = algorithmStatus = progressStatus = null;
+  const col = browseScaffold(page ? PAGES[page] : 'Settings', null);
+  const parts = [];
+  const add = (e) => { col.appendChild(e); parts.push(e); };
+  const go = (p) => () => { navDir = 1; showSettings(p); };
+  if (!page) {
+    const themes = ['Colorful', 'Light', 'Dark', 'Custom'];
+    const font = chosenFont();
+    add(action('Translation', bible.title, go('translation')));
+    add(action('Theme', themes[bgStyle()] || 'Colorful', go('look')));
+    add(action('Text', prefs.get('text_scale', 100) + '% · ' + (font ? font.name : 'Default font') + ' · ' + verseLines() + ' lines a verse', go('text')));
+    add(action('Shuffle', algorithmOn() ? 'Learns from the verses you save' : 'Random verses', go('shuffle')));
+    add(action('Reading progress', progressState(), go('progress')));
+    add(action('Replay the tour', 'A quick look at how to get around', () => {
+      navDir = -1;
+      showHome();
+      setTimeout(() => showTutorial(true), transitionsOn() ? 260 : 0);
+    }));
+  } else if (page === 'translation') {
+    const s1 = section('Translation', ABBR, [0, 1], 'translation', 0, switchTranslation);
+    translationStatus = text(bible.title, 13, { color: C.sub, pad: '0 4px', mt: 8 });
+    s1.appendChild(translationStatus);
+    add(s1);
+  } else if (page === 'look') {
+    const s2 = section('Theme', ['Colorful', 'Light', 'Dark', 'Custom'], [COLORFUL, BLUR_LIGHT, BLUR_DARK, CUSTOM], 'bg_style', COLORFUL, switchTheme);
+    if (bgStyle() === CUSTOM) s2.appendChild(customControls());
+    add(s2);
+  } else if (page === 'text') {
+    add(textControls());
+  } else if (page === 'shuffle') {
+    const s3 = section('Shuffle algorithm', ['On', 'Off'], [1, 0], 'algorithm', 1, algorithmChanged);
+    algorithmStatus = text(algorithmState(), 13, { color: C.sub, pad: '0 4px', mt: 8 });
+    s3.append(algorithmStatus, clearButton('Clear algorithm', () => prefs.put({ algorithm_cleared: Date.now() })));
+    add(s3);
+  } else if (page === 'progress') {
+    const s4 = el('', [text('READING PROGRESS', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 })], { paddingTop: '18px' });
+    progressStatus = text(progressState(), 13, { color: C.sub, pad: '0 4px' });
+    s4.append(progressStatus, clearButton('Clear progress', () => {
+      reading.clear();
+      progressStatus.set(progressState());
+      refreshStats();
+    }));
+    add(s4);
+  }
+  requestAnimationFrame(() => { for (const e of parts) if (e.seg) e.seg.place(); });
+  parts.forEach((e, i) => popIn(e, 70 + i * 40));
 }
 
 // ---------------------------------------------------------------- tutorial
@@ -3258,13 +3827,15 @@ function openSettings(anim) {
 const TOUR = [
   [null, 'Welcome to Verse Feed', 'Here’s a quick look at how to get around.', null],
   ['tab1', 'Read', 'Tap Read to read the Bible from Genesis on. Swipe up for the next verse, and down to go back.', 'up'],
+  [null, 'Hold a verse', 'Hold any verse to open its footnotes and study notes. The button in its corner shows it in both translations.', 'hold'],
   ['tab2', 'Shuffle', 'An endless feed of verses that learns from the ones you save.', null],
-  ['tab3', 'Go to', 'Jump to any book and chapter, or search for words.', null],
+  ['tab3', 'Search', 'Search everything: verses, your notes and saved verses, topics and who’s speaking. The button beside the bar filters it.', null],
+  [null, 'Swipe down to search', 'On Home, pull down from the top and the search drops in, wherever you are on the page.', 'down'],
   [null, 'Swipe between tabs', 'Swipe left or right anywhere to move from one tab to the next.', 'side'],
   ['topics', 'Topics', 'Verses gathered by topic, starting with the ones you come back to most.', null],
-  ['pair', 'Saved verses and notes', 'Double-tap a verse to save it, or tap its pencil to write a note. They’re all kept here.', null],
+  ['pair', 'Saved verses and notes', 'Double-tap a verse to save it, or tap its pencil to write a note. Both have their own search.', null],
   ['stats', 'Statistics', 'Tap here for your recap, favorite topics and how much of the Bible you’ve read. The flame is your streak.', null],
-  ['gear', 'Settings', 'Change the translation and look, turn on the daily reminder, or take this tour again.', null],
+  ['gear', 'Settings', 'Your translation, a theme of your own colors, the text size and font, and this tour again.', null],
 ];
 let tutorial = null, homeTour = null; // homeTour: Home's Topics row and the Saved/Notes pair
 
@@ -3289,7 +3860,7 @@ function tourTarget(key) {
 
 function showTutorial(anim) {
   if (tutorial || !bible) return;
-  if (settings) closeSettings();
+  if (spot) closeSpot(false);
   if (screen !== HOME) { navDir = 0; showHome(); setTimeout(() => showTutorial(anim), transitionsOn() ? 380 : 0); return; }
   anim = anim && transitionsOn();
   if (homeScroll) homeScroll.scrollTop = 0;
@@ -3341,7 +3912,12 @@ function showTutorial(anim) {
       const cx = box.width / 2 - 22, cy = (r ? Math.min(r.y, box.height * .62) : box.height * .3) - 70;
       const k = g === 'up'
         ? [{ transform: `translate(${cx}px, ${cy + 60}px)`, opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .75 }, { transform: `translate(${cx}px, ${cy - 60}px)`, opacity: 0 }]
-        : [{ transform: `translate(${cx + 90}px, ${cy}px)`, opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .75 }, { transform: `translate(${cx - 90}px, ${cy}px)`, opacity: 0 }];
+        : g === 'down'
+          ? [{ transform: `translate(${cx}px, ${cy - 60}px)`, opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .75 }, { transform: `translate(${cx}px, ${cy + 60}px)`, opacity: 0 }]
+          : g === 'hold' // a press that stays down: it sinks in, holds, and lets go
+            ? [{ transform: `translate(${cx}px, ${cy}px) scale(1.25)`, opacity: 0 }, { transform: `translate(${cx}px, ${cy}px) scale(1)`, opacity: 1, offset: .2 },
+              { transform: `translate(${cx}px, ${cy}px) scale(.86)`, opacity: 1, offset: .7 }, { transform: `translate(${cx}px, ${cy}px) scale(1.2)`, opacity: 0 }]
+            : [{ transform: `translate(${cx + 90}px, ${cy}px)`, opacity: 0 }, { opacity: 1, offset: .2 }, { opacity: 1, offset: .75 }, { transform: `translate(${cx - 90}px, ${cy}px)`, opacity: 0 }];
       tutorial.gesture = finger.animate(k, { duration: 1300, easing: 'cubic-bezier(.4,0,.2,1)', iterations: Infinity });
     } else if (g) {
       finger.style.transform = `translate(${box.width / 2 - 22}px, ${box.height * .3 - 70}px)`;
@@ -3396,25 +3972,6 @@ function closeTutorial() {
   t.panel.style.pointerEvents = 'none';
   t.panel.inert = true;
   t.panel.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 220, easing: 'ease-in', fill: 'forwards' }).onfinish = () => t.panel.remove();
-}
-
-function closeSettings() {
-  const s = settings;
-  if (!s) return;
-  settings = null;
-  translationStatus = null;
-  algorithmStatus = null;
-  progressStatus = null;
-  turnGear(false, true);
-  syncHistory();
-  if (!transitionsOn()) { s.panel.remove(); return; }
-  s.panel.style.pointerEvents = 'none';
-  s.panel.inert = true;
-  for (const c of s.panel.children) c.style.pointerEvents = 'none';
-  s.dim.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 180, easing: 'cubic-bezier(.3642,0,.6358,1)', fill: 'forwards' });
-  const a = animate(s.card, (t) => ({ opacity: 1 - t, transform: `scale(${1 - .4 * t})` }), 180, accel(1.6));
-  a.effect.updateTiming({ fill: 'both' });
-  a.onfinish = () => s.panel.remove();
 }
 
 const algorithmOn = () => prefs.get('algorithm', 1) !== 0;
@@ -3622,6 +4179,122 @@ function section(label, labels, values, prefKey, def, onPick) {
   return s;
 }
 
+/** A colour of your own: the swatch opens the phone's colour picker. */
+function colorRow(label, prefKey, def, onInput, onCommit) {
+  const swatch = el('swatch', null, { background: hexOf(prefs.get(prefKey, def)) });
+  const input = document.createElement('input');
+  input.type = 'color';
+  input.value = hexOf(prefs.get(prefKey, def));
+  input.setAttribute('aria-label', label);
+  input.addEventListener('input', () => {
+    const n = parseInt(input.value.slice(1), 16);
+    swatch.style.background = input.value;
+    prefs.put({ [prefKey]: n });
+    onInput(n);
+  });
+  input.addEventListener('change', () => onCommit && onCommit());
+  swatch.appendChild(input);
+  return el('srow', [text(label, 15, { color: C.text, cls: 'grow' }), swatch]);
+}
+
+/** A slider, with its value beside its name. */
+function sliderRow(label, prefKey, min, max, step, def, fmt, onInput, onCommit) {
+  const value = text(fmt(prefs.get(prefKey, def)), 13, { color: C.sub, bold: true });
+  const input = document.createElement('input');
+  input.type = 'range';
+  input.className = 'vslider';
+  Object.assign(input, { min, max, step, value: prefs.get(prefKey, def) });
+  input.setAttribute('aria-label', label);
+  const paint = () => input.style.setProperty('--p', (input.value - min) / (max - min) * 100 + '%');
+  paint();
+  input.addEventListener('input', () => {
+    const v = +input.value;
+    paint();
+    value.set(fmt(v));
+    prefs.put({ [prefKey]: v });
+    onInput(v);
+  });
+  input.addEventListener('change', () => onCommit && onCommit(+input.value));
+  input.addEventListener('pointerdown', (e) => e.stopPropagation());
+  return el('slrow', [el('row', [text(label, 15, { color: C.text, cls: 'grow' }), value]), input]);
+}
+
+/** Text: how big every word is, and the font (yours, once imported). */
+function textControls() {
+  const box = el('', null, { paddingTop: '8px' });
+  box.appendChild(sliderRow('Size', 'text_scale', 80, 150, 5, 100, (v) => v + '%', () => {}, () => switchTheme()));
+  box.appendChild(sliderRow('Lines a verse page shows', 'verse_lines', 3, 12, 1, 6, (v) => String(v), () => {}));
+  const chips = el('chips fonts');
+  const choose = (id) => {
+    if (prefs.getStr('font') === id) return;
+    prefs.put({ font: id });
+    switchTheme();
+  };
+  const chip = (label, id, family) => {
+    const on = (prefs.getStr('font') || '') === id;
+    const t = text(label, 14, { bold: true, cls: 'one' });
+    if (family) t.style.fontFamily = family;
+    const c = tap(el('chip' + (on ? ' on' : ''), [t]), label, () => { bump(c); choose(id); });
+    c.setAttribute('aria-pressed', on);
+    return c;
+  };
+  box.appendChild(text('FONT', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mt: 20 }));
+  chips.appendChild(chip('Default', '', ''));
+  for (const f of userFonts) {
+    const c = chip(f.name, f.id, `"${familyOf(f)}"`);
+    const x = el('chipx');
+    x.innerHTML = '<svg viewBox="0 0 24 24"><path d="M6.4,5L5,6.4 10.6,12 5,17.6 6.4,19 12,13.4 17.6,19 19,17.6 13.4,12 19,6.4 17.6,5 12,10.6z"/></svg>';
+    tap(x, 'Remove ' + f.name, async (e) => {
+      e.stopPropagation();
+      await fontStore.remove(f.id).catch(() => {});
+      userFonts = userFonts.filter((g) => g !== f);
+      if (prefs.getStr('font') === f.id) prefs.put({ font: '' });
+      toast(f.name + ' removed');
+      switchTheme();
+    });
+    c.appendChild(x);
+    chips.appendChild(c);
+  }
+  chips.appendChild(tap(el('chip add', [text('+ Import font', 14, { bold: true })]), 'Import a font', importFont));
+  box.appendChild(chips);
+  return box;
+}
+
+/** A .ttf, .otf or .woff file from the phone becomes a font for the whole app. */
+function importFont() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.ttf,.otf,.woff,.woff2,font/ttf,font/otf,font/woff,font/woff2';
+  input.onchange = async () => {
+    const file = input.files && input.files[0];
+    if (!file) return;
+    const f = { id: Date.now().toString(36), name: file.name.replace(/\.[^.]+$/, '').replace(/[-_]+/g, ' ').trim().slice(0, 40) || 'Font', at: Date.now() };
+    try {
+      f.data = await file.arrayBuffer();
+      await registerFont(f);
+    } catch (e) { toast('That file isn’t a font this browser can use'); return; }
+    try { await fontStore.put(f); } catch (e) { toast('Couldn’t keep that font'); return; }
+    userFonts.push(f);
+    prefs.put({ font: f.id });
+    toast(f.name + ' imported');
+    switchTheme();
+  };
+  input.click();
+}
+
+/** Custom theme: the background's colour, and the bubbles' colour, speed and number. */
+function customControls() {
+  const night = isNight();
+  const restyle = () => background.restyle();
+  const box = el('custom', [
+    colorRow('Background', 'custom_bg', DEF_BG, restyle, () => { if (isNight() !== night) switchTheme(); }),
+    colorRow('Bubbles', 'bubble_color', DEF_BUBBLE, restyle),
+    sliderRow('Bubble speed', 'bubble_speed', 0, 300, 10, 100, (v) => (v ? v / 100 + '×' : 'Still'), restyle),
+    sliderRow('Bubble amount', 'bubble_amount', 0, 40, 1, 14, (v) => (v ? String(v) : 'None'), restyle),
+  ]);
+  return box;
+}
+
 function segmented(labels, values, prefKey, def, onPick, size) {
   const hl = diagonal(el('seg-hl')), row = el('seg-row'), seg = el('seg', [hl, row]);
   let sel = Math.max(0, values.indexOf(prefs.get(prefKey, def)));
@@ -3674,7 +4347,7 @@ async function switchTranslation(target) {
   try { nb = await loadBible(target); } catch (e) {
     if (gen !== translationGen) return;
     prefs.put({ translation: bible.translation });
-    if (settings) { closeSettings(); openSettings(false); }
+    if (screen === SETTINGS) refreshScreen();
     toast('Couldn’t load that translation. Check your connection.');
     return;
   }
@@ -3708,6 +4381,7 @@ function refreshScreen() {
   else if (screen === TESTAMENT) showTestament(testament);
   else if (screen === NOTES) showNotes();
   else if (screen === TOPICS) showTopics();
+  else if (screen === SETTINGS) showSettings(settingsPage);
   else if (screen === CHAPTERS) { if (browseBook >= 0) showChapters(browseBook); else showBooks(); }
   else { pendingHomeScroll = homeScroll ? homeScroll.scrollTop : 0; showHome(); }
 }
@@ -3718,11 +4392,8 @@ function switchTheme() {
   const c = transitionsOn() ? makeCover() : null;
   if (c) { covers.appendChild(c.el); cover = c; c.after(); }
   applyTheme();
-  const open = !!settings;
-  if (open) { settings.panel.remove(); settings = null; translationStatus = null; algorithmStatus = null; }
   navDir = NAV_NONE;
   refreshScreen();
-  if (open) openSettings(false);
   if (!c) return;
   // Run by the compositor, so the blur never waits for the page to repaint.
   const run = (e, frame) => animate(e, frame, 420, decel(1.4));
@@ -3777,6 +4448,7 @@ function removeCover() {
 }
 
 function applyTheme() {
+  applyText();
   document.documentElement.classList.toggle('light', !isNight());
   background.setStyle(bgStyle());
 }
@@ -3786,7 +4458,9 @@ function applyTheme() {
 function handleBack() {
   finishSwipe();
   if (!bible) return;
-  if (settings) { closeSettings(); return; }
+  if (filterSheet) { closeFilter(); return; }
+  if (compare) { closeCompare(); return; }
+  if (spot) { closeSpot(true); return; }
   if (noteEditor) { closeNoteEditor(false); return; }
   if (tutorial) { closeTutorial(); return; }
   if (openNotes && feed && feed.current() === openNotes) { closeNotes(openNotes, true); return; }
@@ -3802,6 +4476,7 @@ function stepBack() {
     else if (LIST_FEEDS.includes(feedMode)) showListPage(feedMode);
     else showHome();
   } else if (screen === TESTAMENT) showStats();
+  else if (screen === SETTINGS && settingsPage) showSettings('');
   else if (homePage()) showHome();
   else if (screen === BOOKS) { if (browseReturn === FEED) showFeed(feedMode, -1); else showHome(); }
   else if (screen === CHAPTERS) showBooks();
@@ -3811,7 +4486,7 @@ function stepBack() {
 // The phone's back button/gesture: while there is somewhere to go back to inside the app, one spare
 // history entry catches it.
 let spare = false, popping = false;
-const deep = () => bible && (settings || noteEditor || tutorial || screen !== HOME);
+const deep = () => bible && (filterSheet || spot || compare || noteEditor || tutorial || screen !== HOME);
 function syncHistory() {
   if (popping || spare || !deep()) return;
   try { history.pushState({ vf: 1 }, ''); spare = true; } catch (e) { /* not allowed here */ }
@@ -3830,7 +4505,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && deep()) handleBac
 // Like onSaveInstanceState: a reload (or a tab the phone dropped) comes back to the same screen.
 function saveScreen() {
   if (!bible) return;
-  try { sessionStorage.setItem('versefeed', JSON.stringify({ screen, feedMode, linkedFrom, browseBook, browseReturn, testament, notesQuery })); } catch (e) { /* fine */ }
+  try { sessionStorage.setItem('versefeed', JSON.stringify({ screen, feedMode, linkedFrom, browseBook, browseReturn, testament, notesQuery, settingsPage })); } catch (e) { /* fine */ }
   syncHistory();
 }
 
@@ -3853,6 +4528,7 @@ function restore() {
   else if (s.screen === STATS) showStats();
   else if (s.screen === TESTAMENT) showTestament(testament);
   else if (s.screen === BOOKS) showBooks();
+  else if (s.screen === SETTINGS) showSettings(PAGES[s.settingsPage] ? s.settingsPage : '');
   else if (s.screen === CHAPTERS && browseBook >= 0) showChapters(browseBook);
   else if (s.screen === VERSES && vb >= 0 && vc > 0) showVerses(vb, vc);
   else showHome();
@@ -3884,6 +4560,7 @@ function watchSize() {
   }).observe(app);
 }
 
+let userFontsReady = null;
 async function load() {
   showLoading();
   const fonts = document.fonts ? Promise.race([
@@ -3893,7 +4570,8 @@ async function load() {
   try {
     let t = prefs.get('translation', 0);
     if (t !== 1) t = 0;
-    const [b] = await Promise.all([loadBible(t), fonts]);
+    const [b] = await Promise.all([loadBible(t), fonts, userFontsReady]);
+    applyText();
     bible = b;
     restore();
     setTimeout(maybeTutorial, transitionsOn() ? 350 : 0); // the first time only
@@ -3924,6 +4602,7 @@ function boot() {
     if (document.visibilityState === 'visible') { markDay(); dayLog.enter(); } else { dayLog.exit(); topicViews.flush(); }
   });
   addEventListener('pagehide', () => { dayLog.exit(); topicViews.flush(); });
+  userFontsReady = loadUserFonts();
   buildNavBar();
   applyTheme();
   watchKeyboard();
