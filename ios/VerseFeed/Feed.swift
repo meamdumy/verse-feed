@@ -691,7 +691,8 @@ final class FeedController: UIViewController, UIGestureRecognizerDelegate {
 
     @objc private func held(_ g: UILongPressGestureRecognizer) {
         guard g.state == .began, !swiping, let m = pages[1]?.model, m.progress > 0.9 else { return }
-        guard m.boxFrame.contains(g.location(in: nil)), !m.notesOpen, buttonsReady else { return }
+        // Opens the notes, or closes them if they're open (not while they're still loading).
+        guard m.boxFrame.contains(g.location(in: nil)), !(m.notesOpen && m.notes == nil), buttonsReady else { return }
         UIImpactFeedbackGenerator(style: .medium).impactOccurred()
         toggleNotes(m)
     }

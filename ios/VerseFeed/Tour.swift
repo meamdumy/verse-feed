@@ -17,7 +17,7 @@ enum Tour {
     static let steps: [TourStep] = [
         TourStep(target: nil, title: "Welcome to Verse Feed", text: "Here\u{2019}s a quick look at how to get around.", gesture: nil),
         TourStep(target: "tab1", title: "Read", text: "Tap Read to read the Bible from Genesis on. Swipe up for the next verse, and down to go back.", gesture: "up"),
-        TourStep(target: nil, title: "Hold a verse", text: "Hold any verse to open its footnotes and study notes. The button in its corner shows it in both translations.", gesture: "hold"),
+        TourStep(target: nil, title: "Hold a verse", text: "Hold any verse to open its footnotes and study notes, and hold again to close them. The compare button shows it in both translations.", gesture: "hold"),
         TourStep(target: "tab2", title: "Shuffle", text: "An endless feed of verses that learns from the ones you save.", gesture: nil),
         TourStep(target: "tab3", title: "Search", text: "Search everything: verses, your notes and saved verses, topics and who\u{2019}s speaking. The button beside the bar filters it.", gesture: nil),
         TourStep(target: nil, title: "Swipe down to search", text: "On Home, pull down from the top and the search drops in, wherever you are on the page.", gesture: "down"),

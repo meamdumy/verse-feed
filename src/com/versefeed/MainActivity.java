@@ -1254,7 +1254,7 @@ public final class MainActivity extends Activity {
                 pager.getLocationInWindow(me);
                 float bx = x + me[0] - at[0], by = y + me[1] - at[1];
                 if (bx < 0 || by < 0 || bx > h.box.getWidth() || by > h.box.getHeight()) return false; // only on the verse
-                if (h.notes == null && !h.notesWait) toggleNotes(h);
+                if (!h.notesWait) toggleNotes(h); // opens the notes, or closes them if they're open
                 return true;
             }
 
@@ -1720,6 +1720,7 @@ public final class MainActivity extends Activity {
             navIcons[i].setImageTintList(ColorStateList.valueOf(a ? on : off));
         }
         boolean changed = active != navActive;
+        if (changed && navActive == TAB_GOTO) clearFilter(); // left the Search tab
         navActive = active;
         if (changed && transitionsOn() && navIndicator.getWidth() > 0) {
             ImageView icon = navIcons[active];
@@ -2923,6 +2924,14 @@ public final class MainActivity extends Activity {
         return fOnly.size() + fTestament.size() + fTopics.size() + fSpeakers.size();
     }
 
+    /** Back to no filter: when the swipe-down search closes or you leave the Search tab. */
+    private void clearFilter() {
+        fOnly.clear();
+        fTestament.clear();
+        fTopics.clear();
+        fSpeakers.clear();
+    }
+
     /** Which verses the filter lets through, or null when nothing is filtered. */
     private boolean[] filterMask() {
         if (filterCount() == 0) return null;
@@ -3375,10 +3384,7 @@ public final class MainActivity extends Activity {
             return true;
         });
         clear.setOnClickListener(v -> {
-            fOnly.clear();
-            fTestament.clear();
-            fTopics.clear();
-            fSpeakers.clear();
+            clearFilter();
             changed.run();
         });
         clear.setVisibility(filterCount() > 0 ? View.VISIBLE : View.GONE);
@@ -3537,6 +3543,7 @@ public final class MainActivity extends Activity {
         final Spot s = spot;
         if (s == null) return;
         spot = null;
+        clearFilter();
         if (s.anim != null) s.anim.cancel();
         hideKeyboard();
         if (!animate || !transitionsOn()) {
@@ -5426,7 +5433,7 @@ public final class MainActivity extends Activity {
     private static final String[][] TOUR = {
             {"", "Welcome to Verse Feed", "Here’s a quick look at how to get around.", ""},
             {"tab1", "Read", "Tap Read to read the Bible from Genesis on. Swipe up for the next verse, and down to go back.", "up"},
-            {"", "Hold a verse", "Hold any verse to open its footnotes and study notes. The button in its corner shows it in both translations.", "hold"},
+            {"", "Hold a verse", "Hold any verse to open its footnotes and study notes, and hold again to close them. The compare button shows it in both translations.", "hold"},
             {"tab2", "Shuffle", "An endless feed of verses that learns from the ones you save.", ""},
             {"tab3", "Search", "Search everything: verses, your notes and saved verses, topics and who’s speaking. The button beside the bar filters it.", ""},
             {"", "Swipe down to search", "On Home, pull down from the top and the search drops in, wherever you are on the page.", "down"},

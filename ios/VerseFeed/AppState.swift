@@ -66,7 +66,9 @@ enum Screen: Equatable {
 /// App-wide state: navigation, the loaded Bible, settings, and saved positions.
 final class AppState: ObservableObject {
     @Published var bible: Bible?
-    @Published var screen: Screen = .home
+    @Published var screen: Screen = .home {
+        didSet { if oldValue.tab == 3 && screen.tab != 3 { searchFilter.clear() } } // left the Search tab
+    }
     @Published var screenID = UUID()
     @Published var pushEdge: Edge = .trailing
     @Published var theme: ThemeStyle
@@ -522,6 +524,7 @@ final class AppState: ObservableObject {
     /// Back up and away; at once when a result was opened.
     func closeSpot(animated: Bool = true) {
         guard spot > 0 || spotOpen else { return }
+        searchFilter.clear() // the next search starts unfiltered
         UIApplication.shared.sendAction(#selector(UIResponder.resignFirstResponder), to: nil, from: nil, for: nil)
         withAnimation(animated && !UIAccessibility.isReduceMotionEnabled ? .easeIn(duration: 0.24) : nil) {
             spot = 0
