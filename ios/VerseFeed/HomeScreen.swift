@@ -181,7 +181,8 @@ struct HomeScreen: View {
                 .foregroundStyle(.white)
                 .fixedSize(horizontal: false, vertical: true)
             Text(bible.ref(i)).font(.app(size: 15, weight: .bold)).foregroundStyle(.white)
-            HStack(spacing: 8) {
+            // Wraps: with big text or a wide font, a button moves down whole rather than breaking its word.
+            FlowLayout(spacing: 8) {
                 cardPill("Read in context") { app.openDaily() }
                 // Today's verse can be liked here too: with its heart, or a double tap anywhere on the card.
                 let liked = likes.has(bible, i)

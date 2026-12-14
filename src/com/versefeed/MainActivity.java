@@ -964,12 +964,10 @@ public final class MainActivity extends Activity {
             if (on) v.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             likeDaily.accept(on);
         });
-        LinearLayout buttons = horizontal();
+        // Wraps: with big text or a wide font, a button moves down whole rather than breaking its word.
+        Flow buttons = new Flow(this, dp(8), dp(8));
         buttons.addView(pill("Read in context", 0x33FFFFFF, v -> openDaily()));
-        View gap = new View(this);
-        buttons.addView(gap, new LinearLayout.LayoutParams(dp(8), 1));
-        buttons.addView(like, new LinearLayout.LayoutParams(dp(52), dp(37)));
-        buttons.addView(new View(this), new LinearLayout.LayoutParams(dp(8), 1));
+        buttons.addView(like, new ViewGroup.LayoutParams(dp(52), dp(37)));
         buttons.addView(pill("Share", 0x33FFFFFF, v -> share(daily)));
         card.addView(buttons);
         // In a frame, so the double-tap heart can rise from its corner and float above it.
@@ -1889,9 +1887,14 @@ public final class MainActivity extends Activity {
         });
         h.cmp = cmp;
         LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(dp(34), dp(34));
-        clp.setMargins(dp(4), 0, -dp(10), 0);
+        clp.setMargins(dp(4), 0, 0, 0);
         refRow.addView(cmp, clp);
-        box.addView(refRow, matchWrap(0, dp(4)));
+        // The row reaches into the box's right padding so the button sits near the corner; the box
+        // must not clip to its padding, or the button's right side is cut off.
+        LinearLayout.LayoutParams rlp = matchWrap(0, dp(4));
+        rlp.rightMargin = -dp(10);
+        box.addView(refRow, rlp);
+        box.setClipToPadding(false);
         box.setPadding(dp(BOX_PAD_DP), dp(11), dp(BOX_PAD_DP), dp(22)); // the row is the button's height
 
         h.verse = verseText();

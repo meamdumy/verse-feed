@@ -236,7 +236,9 @@ struct PageView: View {
             .scaleEffect(0.92 + 0.08 * box)
             .offset(y: (1 - box) * 24)
 
-            HStack(spacing: 8) {
+            // Wraps (centred): with big text or a wide font, a button moves down whole rather than
+            // breaking its word.
+            FlowLayout(spacing: 8, centered: true, hug: true) {
                 if showContext { pill("Read in context", action: onContext) }
                 Button(action: onLike) {
                     HeartIcon(on: model.liked, size: 21, color: colors.text)
@@ -283,7 +285,7 @@ struct PageView: View {
     private var notesMax: CGFloat {
         let most = NotesPanel.lines * NotesPanel.line + 22
         guard pageHeight > 0, baseHeight > 0 else { return most }
-        let room = pageHeight - (metrics.top + 64) - (metrics.bottom + bottomInset) - baseHeight - 18 - 35 - 31
+        let room = pageHeight - (metrics.top + 64) - (metrics.bottom + bottomInset) - baseHeight - 18 - max(35, model.actsFrame.height) - 31
         return max(3 * NotesPanel.line, min(most, room))
     }
 

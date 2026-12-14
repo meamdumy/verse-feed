@@ -285,12 +285,11 @@ struct VerseWidgetView: View {
                     .lineLimit(1)
             }
             .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            // The arrows, one above the other: up goes back, down goes on.
-            VStack(spacing: 0) {
+            // The arrows, together at the middle of the right side: up goes back, down goes on.
+            VStack(spacing: 10) {
                 arrow("chevron.up", back: true)
                     .opacity(entry.canGoBack ? 1 : 0.35)
                     .disabled(!entry.canGoBack)
-                Spacer(minLength: 8)
                 arrow("chevron.down", back: false)
             }
         }

@@ -232,14 +232,16 @@ private struct ThemePage: View {
     }
 }
 
-/// Chips in rows, wrapping to the next row when one is full.
+/// Chips in rows, wrapping to the next row when one is full. With `hug` it is only as wide as its
+/// widest row (as an HStack would be), rather than as wide as it may be.
 struct FlowLayout: Layout {
     var spacing: CGFloat = 8
     var centered = false
+    var hug = false
 
     func sizeThatFits(proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) -> CGSize {
         let width = proposal.width ?? 360
-        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0
+        var x: CGFloat = 0, y: CGFloat = 0, row: CGFloat = 0, widest: CGFloat = 0
         for s in subviews {
             let z = s.sizeThatFits(.init(width: width, height: nil))
             if x > 0 && x + z.width > width {
@@ -249,8 +251,9 @@ struct FlowLayout: Layout {
             }
             x += z.width + spacing
             row = max(row, z.height)
+            widest = max(widest, x - spacing)
         }
-        return CGSize(width: width, height: y + row)
+        return CGSize(width: hug ? min(width, widest) : width, height: y + row)
     }
 
     func placeSubviews(in bounds: CGRect, proposal: ProposedViewSize, subviews: Subviews, cache: inout ()) {
