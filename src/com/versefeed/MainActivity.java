@@ -1519,7 +1519,24 @@ public final class MainActivity extends Activity {
             root.getLocationInWindow(at);
             if (typing.getGlobalVisibleRect(r) && r.contains((int) x + at[0], (int) y + at[1])) return false;
         }
+        if (screen == SCREEN_SETTINGS && onSlider(root, x, y)) return false; // a slider takes sideways drags
         return root.getWidth() > 0;
+    }
+
+    /** Whether (x, y) in root is on a slider (Settings' sizes, speeds and colours). */
+    private boolean onSlider(ViewGroup g, float x, float y) {
+        int[] at = new int[2], me = new int[2];
+        root.getLocationInWindow(me);
+        for (int i = 0; i < g.getChildCount(); i++) {
+            View v = g.getChildAt(i);
+            if (v.getVisibility() != View.VISIBLE) continue;
+            if (v instanceof SeekBar) {
+                v.getLocationInWindow(at);
+                float lx = x + me[0] - at[0], ly = y + me[1] - at[1];
+                if (lx >= 0 && ly >= -dp(8) && lx <= v.getWidth() && ly <= v.getHeight() + dp(8)) return true;
+            } else if (v instanceof ViewGroup && onSlider((ViewGroup) v, x, y)) return true;
+        }
+        return false;
     }
 
     private void startSwipe(int dir) {
