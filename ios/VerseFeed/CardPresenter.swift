@@ -233,7 +233,6 @@ struct CompareOverlay: View {
                       leaving: app.compareLeaving, onDim: { app.closeCompare() },
                       card: CompareCard(bible: bible, verse: compare.verse).environmentObject(app))
             .ignoresSafeArea()
-            .accessibilityIdentifier("CompareCard")
     }
 }
 
@@ -298,6 +297,7 @@ extension AppState {
         guard compare == nil, noteEditing == nil else { return }
         compareLeaving = false
         compare = CompareInfo(verse: verse, from: from)
+        if hitchLog { HitchMeter.shared.mark("compare card open") }
     }
 
     func closeCompare() {

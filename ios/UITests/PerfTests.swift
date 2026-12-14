@@ -69,7 +69,9 @@ final class PerfTests: XCTestCase {
         pause(2.5)
         spot(app.buttons["CompareButton"].firstMatch).tap()
         pause(2.2)
-        app.buttons["CompareDone"].firstMatch.tap()
+        let done = app.buttons["CompareDone"].firstMatch
+        XCTAssertTrue(done.waitForExistence(timeout: 3) || app.buttons["Done"].firstMatch.exists, "the compare card is open")
+        (done.exists ? done : app.buttons["Done"].firstMatch).tap()
         pause(1.5)
     }
 }
