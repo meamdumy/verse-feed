@@ -64,9 +64,10 @@ final class SwipeTests: XCTestCase {
 
     /// The tab that's lit, and what's on screen; "2 screens" if an old one was left behind.
     private var place: String {
-        let tab = ["Home", "Read", "Shuffle", "Go to"].first { app.buttons[$0].firstMatch.isSelected } ?? "none"
+        let tab = ["Home", "Read", "Shuffle", "Search"].first { app.buttons[$0].firstMatch.isSelected } ?? "none"
         var on: [String] = []
-        for t in ["Verse Feed", "Books", "Saved verses", "Choose a chapter", "Choose a verse to start scrolling from"] where app.staticTexts[t].exists {
+        if app.scrollViews["SearchScreen"].exists { on.append("Books") }
+        for t in ["Verse Feed", "Saved verses", "Choose a chapter", "Choose a verse to start scrolling from"] where app.staticTexts[t].exists {
             on.append(t)
         }
         if verseRef != "?" { on.append("feed") }
@@ -110,7 +111,8 @@ final class SwipeTests: XCTestCase {
         let y = row.frame.midY / app.windows.firstMatch.frame.height
         flick(1, y: y); XCTAssertEqual(place, "Read: feed", "a swipe starting on a row"); flick(-1)
         reveal(row); row.tap(); pause(1.5); XCTAssertEqual(place, "Home: Saved verses", "a tap opens it"); app.buttons["Home"].firstMatch.tap(); pause(1.5)
-        app.buttons["Go to"].firstMatch.tap(); pause(1.5)
+        app.buttons["Search"].firstMatch.tap(); pause(1.5)
+        if app.keyboards.count > 0 { app.typeText("\n"); pause(0.8) } // the keyboard comes up by itself here
         point(0.5, 0.7).press(forDuration: 0.02, thenDragTo: point(0.5, 0.55), withVelocity: 300, thenHoldForDuration: 0.4); pause(1.5)
         let job = app.buttons["Job"].firstMatch, at = job.frame.minY
         drag(0.2, 0.36, y: 0.4); XCTAssertEqual(job.frame.minY, at, accuracy: 2, "the list keeps its place"); shot("books-kept")
@@ -123,8 +125,9 @@ final class SwipeTests: XCTestCase {
         drag(0.01, 0.6); XCTAssertEqual(place, "Go to: Choose a chapter", "from the edge: back")
         flick(-1); XCTAssertEqual(place, "Shuffle: feed", "elsewhere: the tab to the left")
         flick(1)
-        let field = app.textFields.firstMatch
+        let field = app.textFields["SearchField"].firstMatch
         field.tap(); field.typeText("love your neighbor"); pause(2)
+        app.typeText("\n"); pause(0.8)
         drag(0.2, 0.36, y: 0.35); shot("search-kept")
         XCTAssertEqual(place, "Go to: Books")
         XCTAssertEqual(field.value as? String, "love your neighbor", "the search is kept")
@@ -161,17 +164,17 @@ final class SwipeTests: XCTestCase {
             app.launchArguments = ["-bg_style", t, "-uitest", "YES", "-likes", ""]
             app.launch(); pause(4)
             app.buttons["Settings"].firstMatch.tap(); pause(1.5); shot("settings-" + t)
-            let card = app.descendants(matching: .any)["SettingsCard"].firstMatch
-            XCTAssertTrue(card.exists)
-            let w = app.windows.firstMatch.frame, f = card.frame
-            print("SETTINGS card \(f) window \(w) gear \(app.buttons["Settings"].firstMatch.frame) title \(app.staticTexts["Verse Feed"].firstMatch.frame)")
-            XCTAssertEqual(f.midX, w.midX, accuracy: 1, "centred")
-            XCTAssertGreaterThan(f.minY, app.buttons["Settings"].firstMatch.frame.maxY + 4, "below the gear")
-            XCTAssertGreaterThan(f.minY, app.staticTexts["Verse Feed"].firstMatch.frame.maxY + 4, "below the title")
-            XCTAssertLessThan(f.maxY, w.maxY - 100, "above the bar")
-            drag(0.8, 0.2, y: 0.8); XCTAssertTrue(card.exists, "no swiping while it's open")
-            point(0.5, 0.9).tap(); pause(1.5); XCTAssertFalse(card.exists)
-            flick(1); XCTAssertEqual(place, "Read: feed", "closed: swipes again")
+            let screen = app.scrollViews["SettingsScreen"].firstMatch
+            XCTAssertTrue(screen.exists, "Settings is a screen of its own")
+            for page in ["Translation", "Theme", "Text", "Daily notification", "Shuffle", "Reading progress"] {
+                app.buttons["Settings " + page].firstMatch.tap(); pause(1.5); shot("settings-\(t)-" + page)
+                XCTAssertTrue(app.staticTexts[page].firstMatch.exists, page + " page")
+                drag(0.01, 0.6); pause(0.5) // from the edge: back to Settings
+                XCTAssertTrue(app.buttons["Settings Translation"].firstMatch.waitForExistence(timeout: 2), "back on Settings from " + page)
+            }
+            drag(0.01, 0.6); pause(0.5)
+            XCTAssertEqual(place, "Home", "from Settings: back to Home")
+            flick(1); XCTAssertEqual(place, "Read: feed", "swipes as before")
         }
     }
 

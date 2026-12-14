@@ -209,13 +209,12 @@ final class StatsTests: XCTestCase {
     func test3ClearProgress() {
         launch(days: [], read: "0.1=ff")
         app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+        shot("settings")
+        app.buttons["Settings Reading progress"].firstMatch.tap(); pause(1.5)
         XCTAssertTrue(text("READING PROGRESS").exists || text("Reading progress").exists)
         XCTAssertTrue(text("8 verses read").exists)
-        let card = app.descendants(matching: .any)["SettingsCard"].firstMatch
-        XCTAssertLessThan(card.frame.maxY, app.windows.firstMatch.frame.maxY - 20, "the card fits")
-        shot("settings")
+        shot("settings-progress")
         let clear = button("Clear progress")
-        XCTAssertGreaterThan(clear.frame.minY, button("Clear algorithm").frame.maxY, "under Clear algorithm")
         // Tap, slide all the way right, then all the way back. Nothing short of that clears.
         func slide(_ from: CGFloat, _ to: CGFloat) {
             let b = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Slide'")).firstMatch // the armed one
@@ -337,7 +336,7 @@ final class StatsTests: XCTestCase {
         let card = app.descendants(matching: .any)["TourCard"].firstMatch
         XCTAssertTrue(card.waitForExistence(timeout: 4), "the tour opens the first time")
         shot("tour-0")
-        for k in 1..<9 {
+        for k in 1..<11 {
             app.buttons["Next"].firstMatch.tap()
             pause(1.2)
             shot("tour-\(k)")
@@ -348,9 +347,7 @@ final class StatsTests: XCTestCase {
         XCTAssertFalse(card.exists, "closed")
         app.buttons["Settings"].firstMatch.tap()
         pause(1.5)
-        let replay = button("Replay tutorial")
-        if !replay.isHittable { app.descendants(matching: .any)["SettingsCard"].firstMatch.swipeUp() }
-        replay.tap()
+        app.buttons["Settings Replay the tour"].firstMatch.tap()
         pause(1.8)
         XCTAssertTrue(card.waitForExistence(timeout: 3), "played again from Settings")
         shot("tour-again")

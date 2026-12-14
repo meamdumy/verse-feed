@@ -141,11 +141,15 @@ final class AnimationTour: XCTestCase {
         // Back down to Home.
         tap("Home", "leave-daily"); pause(2)
 
-        // Settings card grows from the gear; theme switches blur through.
+        // Settings slides in as a screen; its Theme page switches themes, blurring through.
         tap("Settings", "settings-open"); pause(1.5)
-        tap("Blur light", "theme-light"); pause(1.5)
-        tap("Blur dark", "theme-dark"); pause(1.5)
+        tap("Settings Theme", "settings-theme"); pause(1.5)
+        tap("Light", "theme-light"); pause(1.5)
+        tap("Dark", "theme-dark"); pause(1.5)
+        tap("Custom", "theme-custom"); pause(1.5)
         tap("Colorful", "theme-colorful"); pause(1.5)
+        tap("Back", "theme-back"); pause(1.5)
+        tap("Settings Shuffle", "settings-shuffle"); pause(1.5)
 
         // Clear algorithm: a tap brings in the knob; slid right it turns round; slid back it clears.
         let clear = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Clear algorithm'")).firstMatch
@@ -160,8 +164,12 @@ final class AnimationTour: XCTestCase {
             slide(back.exists ? back : armed, "clear-back", 0.92, 0.01); pause(2.8)
             XCTAssertEqual(clear.frame.height, frame.height, accuracy: 0.5, "same size as before")
         } else { XCTFail("no Clear algorithm") }
-        app.windows.firstMatch.coordinate(withNormalizedOffset: CGVector(dx: 0.5, dy: 0.92)).tap()
-        step("settings-close"); pause(1.5)
+        tap("Home", "settings-close"); pause(1.5)
+
+        // Pull down from the top of Home: the search drops in over a blur; Cancel puts it away.
+        drag("spot-pull", from: 0.3, to: 0.65, velocity: .slow, hold: 0.2); pause(2)
+        let cancel = app.buttons["Cancel"].firstMatch
+        if cancel.waitForExistence(timeout: 3) { cancel.tap(); step("spot-close"); pause(1.5) } else { XCTFail("no search over Home") }
 
         // The streak and progress pages (the bars fill as they open).
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Streak'")).firstMatch.tap(); step("streak-open"); pause(2)
@@ -178,12 +186,15 @@ final class AnimationTour: XCTestCase {
         app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Statistics'")).firstMatch.tap(); step("progress-open"); pause(2.5)
         tap("Back", "progress-back"); pause(1.5)
 
-        // Go to: push, tile cascade, then search results popping in.
-        tap("Go to", "tab-goto"); pause(2)
-        let field = app.textFields.firstMatch
+        // Search: push, tile cascade (the keyboard comes up), then results popping in, and the filter.
+        tap("Search", "tab-goto"); pause(2)
+        let field = app.textFields["SearchField"].firstMatch
         if field.waitForExistence(timeout: 3) {
             field.tap()
             field.typeText("love your neighbor"); step("search"); pause(2.5)
+            tap("FilterButton", "filter-open"); pause(1.5)
+            tap("New Testament", "filter-nt"); pause(1.5)
+            tap("FilterDone", "filter-close"); pause(2)
         }
         step("end")
     }

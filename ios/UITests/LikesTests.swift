@@ -196,9 +196,10 @@ final class LikesTests: XCTestCase {
         let here = verseRefAfterShuffle()
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
         app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+        app.buttons["Settings Translation"].firstMatch.tap(); pause(1.5)
         app.buttons["BSB"].firstMatch.tap(); pause(4); shot("bsb")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Berean Standard Bible'")).firstMatch.exists)
-        point(0.5, 0.9).tap(); pause(1.5)
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
         XCTAssertEqual(verseRefAfterShuffle(), here, "same verse in the other translation"); shot("shuffle-bsb")
         app.windows.firstMatch.swipeUp(velocity: .fast); pause(1.2)
         XCTAssertFalse(verseRef == "?")
@@ -226,19 +227,23 @@ final class LikesTests: XCTestCase {
             app.buttons["Home"].firstMatch.tap(); pause(1.5)
             return hits
         }
-        app.buttons["Settings"].firstMatch.tap(); pause(1.5); shot("algorithm-on")
+        func shufflePage() {
+            app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+            app.buttons["Settings Shuffle"].firstMatch.tap(); pause(1.5)
+        }
+        shufflePage(); shot("algorithm-on")
         XCTAssertTrue(text("Shuffle follows your likes"))
         app.buttons["Off"].firstMatch.tap(); pause(1); shot("algorithm-off")
         XCTAssertTrue(text("Shuffle is completely random"))
-        point(0.5, 0.9).tap(); pause(1.5)
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
         shot("algorithm-home-off") // Home no longer has the Shuffle line (Topics took its place)
         XCTAssertLessThan(gospels(10), 7, "random")
-        app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+        shufflePage()
         app.buttons["On"].firstMatch.tap(); pause(1)
         XCTAssertTrue(text("Shuffle follows your likes"))
-        point(0.5, 0.9).tap(); pause(1.5)
+        app.buttons["Home"].firstMatch.tap(); pause(1.5)
         XCTAssertGreaterThan(gospels(10), 5, "on again")
-        app.buttons["Settings"].firstMatch.tap(); pause(1.5)
+        shufflePage()
         // Tap, then slide the knob all the way right and all the way back.
         func slide(_ from: CGFloat, _ to: CGFloat) {
             let b = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Slide'")).firstMatch

@@ -95,6 +95,7 @@ struct SettingsRow: View {
         .buttonStyle(BounceStyle())
         .accessibilityLabel(title)
         .accessibilityValue(subtitle)
+        .accessibilityIdentifier("Settings " + title)
     }
 }
 
@@ -159,9 +160,9 @@ struct SettingSlider: View {
                 Spacer()
                 Text(format(Int(value))).font(.app(size: 13, weight: .bold)).foregroundStyle(c.subtext).monospacedDigit()
             }
-            Slider(value: $value, in: range, step: step) { editing in
+            Slider(value: $value, in: range, step: step, onEditingChanged: { editing in
                 if !editing { onDone(Int(value)) }
-            }
+            })
             .tint(Accent.b)
             .accessibilityLabel(title)
             .accessibilityValue(format(Int(value)))

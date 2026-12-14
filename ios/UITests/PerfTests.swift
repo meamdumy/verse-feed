@@ -62,5 +62,14 @@ final class PerfTests: XCTestCase {
         pause(2.5)
         spot(app.buttons["Settings"].firstMatch).tap()
         pause(2.2)
+        app.buttons["Home"].firstMatch.tap()
+        pause(2.5)
+        // A verse's two translations, on a card that grows out of its button.
+        app.buttons["Read"].firstMatch.tap()
+        pause(2.5)
+        spot(app.buttons["CompareButton"].firstMatch).tap()
+        pause(2.2)
+        app.buttons["CompareDone"].firstMatch.tap()
+        pause(1.5)
     }
 }

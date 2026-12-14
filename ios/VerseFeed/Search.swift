@@ -179,14 +179,17 @@ struct SearchResults: View {
                     }
                 }
             }
-            let noteHits = notes.filter { n, i in
-                (mask?[i] ?? true) && (q.isEmpty || RefSearch.normalize(n.text).contains(needle)
+            let noteHits = notes.filter { hit in
+                let n = hit.0, i = hit.1
+                return (mask?[i] ?? true) && (q.isEmpty || RefSearch.normalize(n.text).contains(needle)
                     || RefSearch.normalize(Likes.ref(n.id)).contains(needle) || RefSearch.normalize(bible.text[i]).contains(needle))
             }
             if !noteHits.isEmpty && (mask == nil || filter.only.isEmpty || filter.only.contains("notes")) && (!q.isEmpty || filter.only.contains("notes")) {
                 label("YOUR NOTES \u{00B7} \(noteHits.count)")
-                ForEach(noteHits.prefix(20), id: \.1) { n, i in
-                    ResultRow(title: Likes.ref(n.id), subtitle: highlight(n.text.split(whereSeparator: \.isNewline).joined(separator: " "), c), lines: 3) { open(i) }
+                ForEach(Array(noteHits.prefix(20)), id: \.1) { hit in
+                    ResultRow(title: Likes.ref(hit.0.id), subtitle: highlight(hit.0.text.split(whereSeparator: \.isNewline).joined(separator: " "), c), lines: 3) {
+                        open(hit.1)
+                    }
                 }
             }
             let savedHits = saved.filter { i in
@@ -215,7 +218,6 @@ struct SearchResults: View {
         .padding(.top, 10)
         .onAppear { run(mask) }
         .onChange(of: query) { _, _ in run(filter.mask(bible, saved: saved, notes: notes.map(\.1))) }
-        .onChange(of: filter.count) { _, _ in run(filter.mask(bible, saved: saved, notes: notes.map(\.1))) }
         .onReceive(filter.objectWillChange) { _ in
             DispatchQueue.main.async { run(filter.mask(bible, saved: saved, notes: notes.map(\.1))) }
         }
@@ -437,6 +439,7 @@ struct SearchScreen: View {
         }
         .scrollIndicators(.hidden)
         .scrollDismissesKeyboard(.interactively)
+        .accessibilityIdentifier("SearchScreen")
         .onAppear {
             // The keyboard comes up once the screen has arrived (not while it's being swiped in).
             DispatchQueue.main.asyncAfter(deadline: .now() + 0.35) { if app.screen == .books && app.swipe == nil { focused = true } }
