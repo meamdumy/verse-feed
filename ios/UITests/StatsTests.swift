@@ -137,7 +137,7 @@ final class StatsTests: XCTestCase {
         XCTAssertFalse(app.buttons["Notes"].exists, "no info button on Home")
         shot("home")
 
-        // Next to each verse: Share, then the pencil for your own note, then the info button.
+        // Next to each verse: the pencil for your own note, the info button, Share, then Compare at the far right.
         app.buttons["Read"].firstMatch.tap(); pause(1.5)
         let info = infoButton
         let share = app.buttons.matching(NSPredicate(format: "label == 'Share'")).allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["Share"].firstMatch
@@ -146,8 +146,11 @@ final class StatsTests: XCTestCase {
         XCTAssertTrue(pencil.exists)
         XCTAssertEqual(info.frame.midY, share.frame.midY, accuracy: 1.5, "in the verse's row of buttons")
         XCTAssertEqual(pencil.frame.midY, share.frame.midY, accuracy: 1.5, "the pencil too")
-        XCTAssertEqual(pencil.frame.minX - share.frame.maxX, 8, accuracy: 1.5, "pencil right of Share")
+        let compare = app.buttons.matching(identifier: "CompareButton").allElementsBoundByIndex.first { $0.isHittable } ?? app.buttons["CompareButton"].firstMatch
+        XCTAssertEqual(compare.frame.midY, share.frame.midY, accuracy: 1.5, "Compare too")
         XCTAssertEqual(info.frame.minX - pencil.frame.maxX, 8, accuracy: 1.5, "info right of the pencil")
+        XCTAssertEqual(share.frame.minX - info.frame.maxX, 8, accuracy: 1.5, "Share right of info")
+        XCTAssertEqual(compare.frame.minX - share.frame.maxX, 8, accuracy: 1.5, "Compare right of Share, at the far right")
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
 
         // The streak's page.
