@@ -30,6 +30,7 @@ const ICONS = {
   shuffle: '<g fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3,7h2.6c1.8,0 3.4,0.9 4.4,2.4l4,5.2c1,1.5 2.6,2.4 4.4,2.4H20"/><path d="M3,17h2.6c1.8,0 3.4,-0.9 4.4,-2.4l0.9,-1.17"/><path d="M13.1,10.57l0.9,-1.17c1,-1.5 2.6,-2.4 4.4,-2.4H20"/><path d="M17.3,4.3L20,7L17.3,9.7"/><path d="M17.3,14.3L20,17L17.3,19.7"/></g>',
   search: '<path d="M15.5,14h-0.79l-0.28,-0.27C15.41,12.59 16,11.11 16,9.5 16,5.91 13.09,3 9.5,3S3,5.91 3,9.5 5.91,16 9.5,16c1.61,0 3.09,-0.59 4.23,-1.57l0.27,0.28v0.79l5,4.99L20.49,19l-4.99,-5zM9.5,14C7.01,14 5,11.99 5,9.5S7.01,5 9.5,5 14,7.01 14,9.5 11.99,14 9.5,14z"/>',
   compare: '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round"><rect x="3.2" y="4.2" width="7.4" height="15.6" rx="2"/><rect x="13.4" y="4.2" width="7.4" height="15.6" rx="2"/></g><path d="M5.4,8.6h3M5.4,11.6h3M5.4,14.6h2M15.6,8.6h3M15.6,11.6h3M15.6,14.6h2" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/>',
+  share: '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M8.2,9.6H7a2,2 0,0 0,-2 2v7.4a2,2 0,0 0,2 2h10a2,2 0,0 0,2 -2v-7.4a2,2 0,0 0,-2 -2h-1.2"/><path d="M12,14.2V3.4M8.4,6.9L12,3.3l3.6,3.6"/></g>',
   info: '<g fill="none" stroke="currentColor" stroke-linecap="round"><circle cx="12" cy="12" r="9.1" stroke-width="1.9"/><path d="M12,11.2v5.6" stroke-width="2.3"/></g><circle cx="12" cy="7.75" r="1.45"/>',
   note: '<g fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><path d="M4.6,19.4l0.9,-4.1L15.4,5.4c0.8,-0.8 2,-0.8 2.8,0l0.4,0.4c0.8,0.8 0.8,2 0,2.8L8.7,18.5z"/><path d="M13.6,7.2l3.2,3.2"/></g>',
   flame: '<path d="M12,2.6c0.4,2.6 -0.6,4.3 -2.3,6C7.9,10.4 6.2,12.4 6.2,15.3 6.2,18.8 8.8,21.4 12,21.4s5.8,-2.6 5.8,-6.1c0,-2.4 -1.1,-4.2 -2.4,-5.6 -0.1,1.4 -0.7,2.5 -1.7,3.1 0.4,-3.9 -0.9,-7.1 -1.7,-8.6zM12,19.6c-1.6,0 -2.8,-1.2 -2.8,-2.8 0,-1.5 0.9,-2.5 1.9,-3.4 0.1,0.9 0.6,1.6 1.3,1.9 0.2,-0.9 0.2,-1.8 0,-2.7 1.4,0.9 2.4,2.4 2.4,4.2 0,1.6 -1.2,2.8 -2.8,2.8z"/>',
@@ -516,8 +517,10 @@ const background = (() => {
   }
 
   function makeBubbles() {
-    const custom = style === CUSTOM, tint = custom ? rgbOf(bubbleColor()) : null;
-    const peak = style === BLUR_LIGHT ? .9775 : custom ? .3 : .115, count = custom ? bubbleCount() : 14;
+    // Each theme's bubbles are white unless you pick a colour; a colour of your own shows a little stronger.
+    const custom = style === CUSTOM, color = bubbleColor(style), own = custom || color !== DEF_BUBBLE;
+    const tint = own ? rgbOf(color) : null, count = bubbleCount(style);
+    const peak = own ? .3 : style === BLUR_LIGHT ? .9775 : .115;
     const rnd = JavaRandom(7), unit = Math.min(w, h), out = [];
     for (let i = 0; i < count; i++) {
       const o = {};
@@ -573,7 +576,7 @@ const background = (() => {
     setStyle(s) {
       if (blend) blend.cancel();
       blend = held = null;
-      style = s; travel = base = last = 0; a = GRADIENTS[0][0]; b = GRADIENTS[0][1]; t0 = performance.now(); timeShift = 0; pace = s === CUSTOM ? bubbleSpeed() : 1;
+      style = s; travel = base = last = 0; a = GRADIENTS[0][0]; b = GRADIENTS[0][1]; t0 = performance.now(); timeShift = 0; pace = bubbleSpeed(s);
       size();
       browserColor();
       cancelAnimationFrame(loop);
@@ -582,7 +585,7 @@ const background = (() => {
     resize: size,
     /** The custom colours or bubbles changed: draw them now, keeping the bubbles where they are. */
     restyle() {
-      const p = style === CUSTOM ? bubbleSpeed() : 1;
+      const p = bubbleSpeed(style);
       if (p !== pace) { timeShift += (performance.now() - t0) / 1000 * PACE * pace; t0 = performance.now(); pace = p; }
       bubbles = makeBubbles();
       browserColor();
@@ -1026,12 +1029,14 @@ let feedWidth = 0, feed = null;
 let swipe = null;
 
 const bgStyle = () => prefs.get('bg_style', COLORFUL);
-// Custom: one colour of your own for the background, and bubbles of your own colour, speed and number.
+// Custom: one colour of your own for the background. Every theme has bubbles of your own colour, speed
+// and number, each theme its own (Custom's keys have no suffix; they were there first).
 const DEF_BG = 0x312E81, DEF_BUBBLE = 0xFFFFFF;
 const customBg = () => prefs.get('custom_bg', DEF_BG);
-const bubbleColor = () => prefs.get('bubble_color', DEF_BUBBLE);
-const bubbleSpeed = () => prefs.get('bubble_speed', 100) / 100;
-const bubbleCount = () => prefs.get('bubble_amount', 14);
+const bubbleKey = (k, s) => (s === CUSTOM ? k : k + '_' + s);
+const bubbleColor = (s) => prefs.get(bubbleKey('bubble_color', s), DEF_BUBBLE);
+const bubbleSpeed = (s) => prefs.get(bubbleKey('bubble_speed', s), 100) / 100;
+const bubbleCount = (s) => prefs.get(bubbleKey('bubble_amount', s), 14);
 const rgbOf = (n) => [(n >> 16) & 255, (n >> 8) & 255, n & 255];
 const hexOf = (n) => '#' + (n & 0xFFFFFF).toString(16).padStart(6, '0');
 /** WCAG relative luminance, 0 (black) to 1 (white). */
@@ -1536,13 +1541,16 @@ function createPage(col) {
   const verse = text('', 24, { serif: true, spacing: 1.28, color: col.text });
   verse.inner.style.whiteSpace = 'pre';
   const dots = text('', 11, { color: col.sub, ls: .25, mt: 14 });
-  const cmp = el('vcmp', null, { color: col.sub });
+  const box = el('vbox', [ref, verse, dots], { background: col.fill, boxShadow: `inset 0 0 0 1.14px ${col.stroke}` });
+  // Share, then both translations of this verse on a card, at the far right of the buttons.
+  const cmp = el('vinfo', null, { background: col.pill, color: col.text });
   cmp.innerHTML = svg('compare');
-  const box = el('vbox', [cmp, ref, verse, dots], { background: col.fill, boxShadow: `inset 0 0 0 1.14px ${col.stroke}` });
   const page = { el: null, box, ref, verse, dots, cmp, shown: -1, words: [], intro: null, idx: 0, id: 0, liked: false };
   tap(cmp, 'Compare translations', () => { bump(cmp); openCompare(page); });
   page.context = pill('Read in context', col.pill, col.text, () => { navDir = LIST_FEEDS.includes(feedMode) ? 1 : -1; navKeepBar = true; showFeed(READ, page.idx); });
-  page.share = pill('Share', col.pill, col.text, () => share(page.idx));
+  page.share = el('vinfo', null, { background: col.pill, color: col.text });
+  page.share.innerHTML = svg('share');
+  tap(page.share, 'Share', () => { bump(page.share); share(page.idx); });
   page.heart = heartIcon(21);
   page.like = tap(el('like', [page.heart.el], { background: col.pill, color: col.text }), 'Like', () => {
     bump(page.like);
@@ -1560,9 +1568,8 @@ function createPage(col) {
   page.write = el('vinfo vnote', null, { background: col.pill, color: col.text });
   page.write.innerHTML = svg('note') + '<i class="ndot"></i>';
   tap(page.write, 'Your note', () => { bump(page.write); openNoteEditor(page); });
-  const gap = () => el('', null, { width: '8px' });
-  page.writeGap = gap();
-  page.acts = el('acts', [page.context, gap(), page.like, gap(), page.share, page.writeGap, page.write, gap(), page.info]);
+  // The round buttons stay together: when the row is too narrow, "Read in context" takes a line of its own.
+  page.acts = el('acts', [page.context, el('icons', [page.like, page.write, page.info, page.share, cmp])]);
   page.el = el('page', [el('pcol', [box, page.acts])]);
   return page;
 }
@@ -1592,7 +1599,7 @@ function bindPage(pg, pag, idx, part, mode) {
   if (parts > 1) pg.dots.set(Array.from({ length: parts }, (_, i) => (i === part ? '●' : '○')).join(''));
   pg.context.hidden = mode !== SHUFFLE && mode !== MY_SAVED && mode !== TOPIC;
   pg.id = likes.idOf(bible, idx);
-  pg.write.hidden = pg.writeGap.hidden = mode === SHUFFLE || mode === MY_SAVED || mode === TOPIC;
+  pg.write.hidden = mode === SHUFFLE || mode === MY_SAVED || mode === TOPIC;
   showHasNote(pg);
   for (const h of pg.el.querySelectorAll('.pop')) h.remove(); // from the last verse shown here
   showLiked(pg, !!likes.time(pg.id), false);
@@ -3793,7 +3800,7 @@ function showSettings(page) {
     add(s1);
   } else if (page === 'look') {
     const s2 = section('Theme', ['Colorful', 'Light', 'Dark', 'Custom'], [COLORFUL, BLUR_LIGHT, BLUR_DARK, CUSTOM], 'bg_style', COLORFUL, switchTheme);
-    if (bgStyle() === CUSTOM) s2.appendChild(customControls());
+    s2.appendChild(bubbleControls());
     add(s2);
   } else if (page === 'text') {
     add(textControls());
@@ -4282,17 +4289,17 @@ function importFont() {
   input.click();
 }
 
-/** Custom theme: the background's colour, and the bubbles' colour, speed and number. */
-function customControls() {
-  const night = isNight();
+/** The theme's bubbles: their colour, speed and number (and on Custom, the background's colour first). */
+function bubbleControls() {
+  const night = isNight(), s = bgStyle();
   const restyle = () => background.restyle();
-  const box = el('custom', [
-    colorRow('Background', 'custom_bg', DEF_BG, restyle, () => { if (isNight() !== night) switchTheme(); }),
-    colorRow('Bubbles', 'bubble_color', DEF_BUBBLE, restyle),
-    sliderRow('Bubble speed', 'bubble_speed', 0, 300, 10, 100, (v) => (v ? v / 100 + '×' : 'Still'), restyle),
-    sliderRow('Bubble amount', 'bubble_amount', 0, 40, 1, 14, (v) => (v ? String(v) : 'None'), restyle),
-  ]);
-  return box;
+  const rows = [
+    colorRow('Bubbles', bubbleKey('bubble_color', s), DEF_BUBBLE, restyle),
+    sliderRow('Bubble speed', bubbleKey('bubble_speed', s), 0, 300, 10, 100, (v) => (v ? v / 100 + '×' : 'Still'), restyle),
+    sliderRow('Bubble amount', bubbleKey('bubble_amount', s), 0, 40, 1, 14, (v) => (v ? String(v) : 'None'), restyle),
+  ];
+  if (s === CUSTOM) rows.unshift(colorRow('Background', 'custom_bg', DEF_BG, restyle, () => { if (isNight() !== night) switchTheme(); }));
+  return el('custom', rows);
 }
 
 function segmented(labels, values, prefKey, def, onPick, size) {

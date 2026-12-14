@@ -169,7 +169,8 @@ input.search::-webkit-search-cancel-button { display: none; }
 .pcol { height: 100%; padding: calc(72px + var(--it)) 0 calc(20px + var(--insb)); display: flex; flex-direction: column;
   justify-content: center; }
 .vbox { margin: 0 18px; border-radius: 26px; padding: 20px 22px 22px; flex: none; }
-.acts { margin-top: 18px; display: flex; flex-wrap: wrap; row-gap: 8px; justify-content: center; flex: none; padding: 0 12px; }
+.acts { margin-top: 18px; display: flex; flex-wrap: wrap; gap: 8px; justify-content: center; flex: none; padding: 0 12px; }
+.icons { display: flex; gap: 8px; flex: none; }
 .like { width: 52.19px; height: 37px; border-radius: 20px; flex: none; display: flex; align-items: center; justify-content: center; }
 .hicon .ho { fill: none; stroke: currentColor; stroke-width: 1.9; stroke-linejoin: round; }
 .pop { position: absolute; width: 76px; height: 76px; pointer-events: none; will-change: transform, opacity; }
@@ -309,9 +310,7 @@ input.search.small { height: 42px; border-radius: 14px; background: var(--track)
 .spotscroll::-webkit-scrollbar { display: none; }
 .spotscroll .results { min-height: 60%; }
 
-/* Compare: the button in a verse's corner, and the card */
+/* Compare: the card */
 .vbox { position: relative; }
-.vcmp { position: absolute; top: 10px; right: 10px; width: 34px; height: 34px; padding: 7px; border-radius: 17px; }
-.vbox > .t:nth-child(2) { padding-right: 30px; }
 .cmpblock { padding: 12px 14px 14px; margin-top: 10px; border-radius: 14px; background: var(--track); flex: none; }
 .sheet.compare { overflow-y: auto; }
