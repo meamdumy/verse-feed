@@ -196,8 +196,7 @@ final class LikesTests: XCTestCase {
         let here = verseRefAfterShuffle()
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
         app.buttons["Settings"].firstMatch.tap(); pause(1.5)
-        app.buttons["Settings Translation"].firstMatch.tap(); pause(1.5)
-        app.buttons["BSB"].firstMatch.tap(); pause(4); shot("bsb")
+        app.settingsSection("Translation").buttons["BSB"].firstMatch.tap(); pause(4); shot("bsb")
         XCTAssertTrue(app.staticTexts.matching(NSPredicate(format: "label BEGINSWITH 'Berean Standard Bible'")).firstMatch.exists)
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
         XCTAssertEqual(verseRefAfterShuffle(), here, "same verse in the other translation"); shot("shuffle-bsb")
@@ -227,19 +226,20 @@ final class LikesTests: XCTestCase {
             app.buttons["Home"].firstMatch.tap(); pause(1.5)
             return hits
         }
-        func shufflePage() {
+        let shuffle = app.settingsSection("Shuffle")
+        func shufflePage() { // Settings, down to its Shuffle section
             app.buttons["Settings"].firstMatch.tap(); pause(1.5)
-            app.buttons["Settings Shuffle"].firstMatch.tap(); pause(1.5)
+            app.revealInSettings(shuffle.buttons["Clear algorithm"].firstMatch); pause(0.5)
         }
         shufflePage(); shot("algorithm-on")
         XCTAssertTrue(text("Shuffle follows your likes"))
-        app.buttons["Off"].firstMatch.tap(); pause(1); shot("algorithm-off")
+        shuffle.buttons["Off"].firstMatch.tap(); pause(1); shot("algorithm-off")
         XCTAssertTrue(text("Shuffle is completely random"))
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
         shot("algorithm-home-off") // Home no longer has the Shuffle line (Topics took its place)
         XCTAssertLessThan(gospels(10), 7, "random")
         shufflePage()
-        app.buttons["On"].firstMatch.tap(); pause(1)
+        shuffle.buttons["On"].firstMatch.tap(); pause(1)
         XCTAssertTrue(text("Shuffle follows your likes"))
         app.buttons["Home"].firstMatch.tap(); pause(1.5)
         XCTAssertGreaterThan(gospels(10), 5, "on again")

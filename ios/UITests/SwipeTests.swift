@@ -166,13 +166,15 @@ final class SwipeTests: XCTestCase {
             app.buttons["Settings"].firstMatch.tap(); pause(1.5); shot("settings-" + t)
             let screen = app.scrollViews["SettingsScreen"].firstMatch
             XCTAssertTrue(screen.exists, "Settings is a screen of its own")
-            for page in ["Translation", "Theme", "Text", "Daily notification", "Shuffle", "Reading progress"] {
-                app.buttons["Settings " + page].firstMatch.tap(); pause(1.5); shot("settings-\(t)-" + page)
-                XCTAssertTrue(app.staticTexts[page].firstMatch.exists, page + " page")
-                drag(0.01, 0.6); pause(0.5) // from the edge: back to Settings
-                XCTAssertTrue(app.buttons["Settings Translation"].firstMatch.waitForExistence(timeout: 2), "back on Settings from " + page)
+            // One page: scrolling down it passes every section in turn (no pages within it).
+            for name in ["Translation", "Theme", "Text", "Daily notification", "Shuffle", "Reading progress", "Tour"] {
+                let section = app.settingsSection(name)
+                XCTAssertTrue(section.exists, name + " is on the page")
+                app.revealInSettings(section); shot("settings-\(t)-" + name)
+                XCTAssertTrue(section.frame.minY > 0 && section.frame.minY < app.windows.firstMatch.frame.maxY - 150, name + " scrolled into view")
+                XCTAssertTrue(screen.exists, "still on Settings at " + name)
             }
-            drag(0.01, 0.6); pause(0.5)
+            drag(0.01, 0.6); pause(0.5) // from the edge: back to Home
             XCTAssertEqual(place, "Home", "from Settings: back to Home")
             flick(1); XCTAssertEqual(place, "Read: feed", "swipes as before")
         }

@@ -213,11 +213,11 @@ final class StatsTests: XCTestCase {
         launch(days: [], read: "0.1=ff")
         app.buttons["Settings"].firstMatch.tap(); pause(1.5)
         shot("settings")
-        app.buttons["Settings Reading progress"].firstMatch.tap(); pause(1.5)
+        let clear = button("Clear progress")
+        app.revealInSettings(clear) // Reading progress is near the end of the page
         XCTAssertTrue(text("READING PROGRESS").exists || text("Reading progress").exists)
         XCTAssertTrue(text("8 verses read").exists)
         shot("settings-progress")
-        let clear = button("Clear progress")
         // Tap, slide all the way right, then all the way back. Nothing short of that clears.
         func slide(_ from: CGFloat, _ to: CGFloat) {
             let b = app.buttons.matching(NSPredicate(format: "label CONTAINS 'Slide'")).firstMatch // the armed one
@@ -350,7 +350,9 @@ final class StatsTests: XCTestCase {
         XCTAssertFalse(card.exists, "closed")
         app.buttons["Settings"].firstMatch.tap()
         pause(1.5)
-        app.buttons["Settings Replay the tour"].firstMatch.tap()
+        let replay = app.buttons["Settings Replay the tour"].firstMatch
+        app.revealInSettings(replay) // the last thing on the page
+        replay.tap()
         pause(1.8)
         XCTAssertTrue(card.waitForExistence(timeout: 3), "played again from Settings")
         shot("tour-again")

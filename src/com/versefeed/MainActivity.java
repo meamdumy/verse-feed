@@ -492,7 +492,6 @@ public final class MainActivity extends Activity {
         out.putInt("browseReturn", browseReturn);
         out.putInt("testament", testament);
         out.putString("notesQuery", notesQuery);
-        out.putString("settingsPage", settingsPage);
     }
 
     @Override
@@ -545,7 +544,7 @@ public final class MainActivity extends Activity {
         else if (sc == SCREEN_TESTAMENT) showTestament(testament);
         else if (sc == SCREEN_FEED) showFeed(feedMode, -1);
         else if (sc == SCREEN_BOOKS) showBooks();
-        else if (sc == SCREEN_SETTINGS) showSettings(s.getString("settingsPage", ""));
+        else if (sc == SCREEN_SETTINGS) showSettings();
         else if (sc == SCREEN_CHAPTERS && browseBook >= 0) showChapters(browseBook);
         else if (sc == SCREEN_VERSES && verseBook >= 0 && verseChapter > 0) showVerses(verseBook, verseChapter);
         else showHome();
@@ -634,8 +633,7 @@ public final class MainActivity extends Activity {
                 showStats();
                 return true;
             case SCREEN_SETTINGS:
-                if (!settingsPage.isEmpty()) showSettings("");
-                else showHome();
+                showHome();
                 return true;
             case SCREEN_STREAK:
             case SCREEN_STATS:
@@ -3839,162 +3837,131 @@ public final class MainActivity extends Activity {
      * Opens the settings card. It grows out of the gear (top right of the home screen) while the
      * screen behind dims and the gear turns; its sections pop in one after another.
      */
-    /** Settings is a screen of its own: a list of what can be changed, each with a page of its own. */
+    /** Settings is a screen of its own: one page that scrolls, its sections divided by thin lines. */
     private void openSettings(boolean animate) {
         if (bible == null) return;
         navDir = 1;
-        showSettings("");
+        showSettings();
     }
 
-    private String settingsPage = "";
     private String openPicker = ""; // the colour picker open on the Theme page, kept across a rebuild
     private TextView reminderStatus;
     private int keepSettingsTop = -1, keepSettingsScroll;
 
-    private static String pageTitle(String page) {
-        switch (page) {
-            case "translation": return "Translation";
-            case "look": return "Theme";
-            case "text": return "Text";
-            case "reminder": return "Daily notification";
-            case "shuffle": return "Shuffle";
-            case "progress": return "Reading progress";
-            default: return "Settings";
-        }
-    }
-
-    private void showSettings(String page) {
+    private void showSettings() {
         finishSwipe();
         screen = SCREEN_SETTINGS;
-        settingsPage = page;
         translationStatus = null;
         algorithmStatus = null;
         progressStatus = null;
         reminderStatus = null;
-        final LinearLayout col = browseScaffold(pageTitle(page), null);
+        final LinearLayout col = browseScaffold("Settings", null);
         final ScrollView scroll = (ScrollView) col.getParent();
         java.util.List<View> parts = new ArrayList<>();
-        switch (page) {
-            case "": {
-                String[] themes = {"Colorful", "Light", "Dark", "Custom"};
-                int st = prefs.getInt("bg_style", BG_COLORFUL);
-                String font = fontName(prefs.getString(Fonts.FONT, ""));
-                parts.add(action("Translation", bible.title, v -> goSettings("translation")));
-                parts.add(action("Theme", st >= 0 && st < 4 ? themes[st] : "Colorful", v -> goSettings("look")));
-                parts.add(action("Text", prefs.getInt(Fonts.SCALE, 100) + "% · " + (font == null ? "Default font" : font)
-                        + " · " + Fonts.lines(prefs) + " lines a verse", v -> goSettings("text")));
-                parts.add(action("Daily notification", prefs.getInt(ReminderJob.ON, 0) == 0 ? "Off"
-                        : "Each day at " + timeText(ReminderJob.time(prefs)), v -> goSettings("reminder")));
-                parts.add(action("Shuffle", algorithmOn() ? "Learns from the verses you save" : "Random verses", v -> goSettings("shuffle")));
-                parts.add(action("Reading progress", progressState(), v -> goSettings("progress")));
-                parts.add(action("Replay the tour", "A quick look at how to get around", v -> {
-                    navDir = -1;
-                    showHome();
-                    root.postDelayed(this::showTutorial, transitionsOn() ? 260 : 0);
-                }));
-                for (View v : parts) col.addView(v, matchWrap(0, dp(10)));
-                break;
-            }
-            case "translation": {
-                int n = Bible.TRANSLATION_ABBR.length;
-                int[] tValues = new int[n];
-                for (int i = 0; i < n; i++) tValues[i] = i;
-                LinearLayout s1 = settingSection(col, "Translation", Bible.TRANSLATION_ABBR, tValues,
-                        "translation", 0, this::switchTranslation);
-                translationStatus = text(bible.title, 13, color(R.color.subtext));
-                translationStatus.setPadding(dp(4), 0, dp(4), 0);
-                s1.addView(translationStatus, matchWrap(dp(8), 0));
-                parts.add(s1);
-                break;
-            }
-            case "look": {
-                LinearLayout s2 = settingSection(col, "Theme", new String[]{"Colorful", "Light", "Dark", "Custom"},
-                        new int[]{BG_COLORFUL, BG_BLUR_LIGHT, BG_BLUR_DARK, BG_CUSTOM}, "bg_style", BG_COLORFUL,
-                        v -> switchTheme());
-                s2.addView(bubbleControls(), matchWrap(dp(10), 0));
-                parts.add(s2);
-                break;
-            }
-            case "text": {
-                LinearLayout box = vertical();
-                box.addView(sliderRow("Size", Fonts.SCALE, 80, 150, 5, 100, v -> v + "%", v -> { }, v -> switchTheme()),
-                        matchWrap(dp(8), 0));
-                box.addView(sliderRow("Lines a verse page shows", Fonts.LINES, 3, 12, 1, 6, String::valueOf, v -> { }, v -> { }),
-                        matchWrap(dp(8), 0));
-                TextView fl = text("FONT", 12, color(R.color.subtext));
-                fl.setTypeface(Fonts.bold());
-                fl.setLetterSpacing(0.1f);
-                fl.setPadding(dp(4), 0, dp(4), 0);
-                box.addView(fl, matchWrap(dp(22), dp(10)));
-                box.addView(fontChips(), matchWrap(0, 0));
-                col.addView(box, matchWrap(0, 0));
-                parts.add(box);
-                break;
-            }
-            case "reminder": {
-                // A notification with the verse of the day, at the time you choose (off until turned on).
-                LinearLayout s5 = settingSection(col, "Daily notification", new String[]{"On", "Off"}, new int[]{1, 0},
-                        ReminderJob.ON, 0, this::reminderChanged);
-                reminderStatus = text(reminderState(), 13, color(R.color.subtext));
-                reminderStatus.setPadding(dp(4), 0, dp(4), 0);
-                s5.addView(reminderStatus, matchWrap(dp(8), 0));
-                LinearLayout row = horizontal();
-                row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(16), dp(14), dp(16), dp(14));
-                row.setBackground(ripple(color(R.color.track), dp(15), false));
-                TextView name = text("Time", 15, color(R.color.text));
-                row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-                final TextView when = text(timeText(ReminderJob.time(prefs)), 15, color(R.color.text));
-                when.setTypeface(Fonts.bold());
-                row.addView(when);
-                row.setContentDescription("Notification time");
-                row.setOnClickListener(v -> {
-                    bump(v);
-                    int t = ReminderJob.time(prefs);
-                    new android.app.TimePickerDialog(this, (tp, hh, mm) -> {
-                        prefs.edit().putInt(ReminderJob.TIME, hh * 60 + mm).apply();
-                        when.setText(timeText(hh * 60 + mm));
-                        if (reminderStatus != null) reminderStatus.setText(reminderState());
-                        ReminderJob.schedule(this);
-                    }, t / 60, t % 60, android.text.format.DateFormat.is24HourFormat(this)).show();
-                });
-                s5.addView(row, matchWrap(dp(12), 0));
-                parts.add(s5);
-                break;
-            }
-            case "shuffle": {
-                LinearLayout s3 = settingSection(col, "Shuffle algorithm", new String[]{"On", "Off"}, new int[]{1, 0},
-                        "algorithm", 1, v -> algorithmChanged());
-                algorithmStatus = text(algorithmState(), 13, color(R.color.subtext));
-                algorithmStatus.setPadding(dp(4), 0, dp(4), 0);
-                s3.addView(algorithmStatus, matchWrap(dp(8), 0));
-                s3.addView(clearButton("Clear algorithm",
-                        () -> prefs.edit().putLong("algorithm_cleared", System.currentTimeMillis()).apply()), matchWrap(dp(10), 0));
-                parts.add(s3);
-                break;
-            }
-            case "progress": {
-                LinearLayout s4 = vertical();
-                TextView l4 = text("READING PROGRESS", 12, color(R.color.subtext));
-                l4.setTypeface(Fonts.bold());
-                l4.setLetterSpacing(0.1f);
-                l4.setPadding(dp(4), 0, dp(4), 0);
-                s4.addView(l4, matchWrap(dp(18), dp(8)));
-                progressStatus = text(progressState(), 13, color(R.color.subtext));
-                progressStatus.setPadding(dp(4), 0, dp(4), 0);
-                s4.addView(progressStatus, matchWrap(0, 0));
-                s4.addView(clearButton("Clear progress", () -> {
-                    progress.clearReading();
-                    if (progressStatus != null) progressStatus.setText(progressState());
-                    refreshStats(false);
-                }), matchWrap(dp(10), 0));
-                col.addView(s4, matchWrap(0, 0));
-                parts.add(s4);
-                break;
-            }
-            default:
-                break;
+        { // Translation
+            int n = Bible.TRANSLATION_ABBR.length;
+            int[] tValues = new int[n];
+            for (int i = 0; i < n; i++) tValues[i] = i;
+            LinearLayout s1 = settingSection(col, "Translation", Bible.TRANSLATION_ABBR, tValues,
+                    "translation", 0, this::switchTranslation);
+            translationStatus = text(bible.title, 13, color(R.color.subtext));
+            translationStatus.setPadding(dp(4), 0, dp(4), 0);
+            s1.addView(translationStatus, matchWrap(dp(8), 0));
+            parts.add(s1);
         }
+        { // Theme: the four looks, then the bubbles
+            settingsDivider(col);
+            LinearLayout s2 = settingSection(col, "Theme", new String[]{"Colorful", "Light", "Dark", "Custom"},
+                    new int[]{BG_COLORFUL, BG_BLUR_LIGHT, BG_BLUR_DARK, BG_CUSTOM}, "bg_style", BG_COLORFUL,
+                    v -> switchTheme());
+            s2.addView(bubbleControls(), matchWrap(dp(10), 0));
+            parts.add(s2);
+        }
+        { // Text: size, lines and font
+            settingsDivider(col);
+            LinearLayout box = vertical();
+            box.addView(settingsLabel("Text"), matchWrap(dp(18), 0));
+            box.addView(sliderRow("Size", Fonts.SCALE, 80, 150, 5, 100, v -> v + "%", v -> { }, v -> switchTheme()),
+                    matchWrap(dp(8), 0));
+            box.addView(sliderRow("Lines a verse page shows", Fonts.LINES, 3, 12, 1, 6, String::valueOf, v -> { }, v -> { }),
+                    matchWrap(dp(8), 0));
+            TextView fl = text("FONT", 12, color(R.color.subtext));
+            fl.setTypeface(Fonts.bold());
+            fl.setLetterSpacing(0.1f);
+            fl.setPadding(dp(4), 0, dp(4), 0);
+            box.addView(fl, matchWrap(dp(22), dp(10)));
+            box.addView(fontChips(), matchWrap(0, 0));
+            col.addView(box, matchWrap(0, 0));
+            parts.add(box);
+        }
+        { // Daily notification: the verse of the day at the time you choose (off until turned on)
+            settingsDivider(col);
+            LinearLayout s5 = settingSection(col, "Daily notification", new String[]{"On", "Off"}, new int[]{1, 0},
+                    ReminderJob.ON, 0, this::reminderChanged);
+            reminderStatus = text(reminderState(), 13, color(R.color.subtext));
+            reminderStatus.setPadding(dp(4), 0, dp(4), 0);
+            s5.addView(reminderStatus, matchWrap(dp(8), 0));
+            LinearLayout row = horizontal();
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(16), dp(14), dp(16), dp(14));
+            row.setBackground(ripple(color(R.color.track), dp(15), false));
+            TextView name = text("Time", 15, color(R.color.text));
+            row.addView(name, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+            final TextView when = text(timeText(ReminderJob.time(prefs)), 15, color(R.color.text));
+            when.setTypeface(Fonts.bold());
+            row.addView(when);
+            row.setContentDescription("Notification time");
+            row.setOnClickListener(v -> {
+                bump(v);
+                int t = ReminderJob.time(prefs);
+                new android.app.TimePickerDialog(this, (tp, hh, mm) -> {
+                    prefs.edit().putInt(ReminderJob.TIME, hh * 60 + mm).apply();
+                    when.setText(timeText(hh * 60 + mm));
+                    if (reminderStatus != null) reminderStatus.setText(reminderState());
+                    ReminderJob.schedule(this);
+                }, t / 60, t % 60, android.text.format.DateFormat.is24HourFormat(this)).show();
+            });
+            s5.addView(row, matchWrap(dp(12), 0));
+            parts.add(s5);
+        }
+        { // Shuffle
+            settingsDivider(col);
+            LinearLayout s3 = settingSection(col, "Shuffle algorithm", new String[]{"On", "Off"}, new int[]{1, 0},
+                    "algorithm", 1, v -> algorithmChanged());
+            algorithmStatus = text(algorithmState(), 13, color(R.color.subtext));
+            algorithmStatus.setPadding(dp(4), 0, dp(4), 0);
+            s3.addView(algorithmStatus, matchWrap(dp(8), 0));
+            s3.addView(clearButton("Clear algorithm",
+                    () -> prefs.edit().putLong("algorithm_cleared", System.currentTimeMillis()).apply()), matchWrap(dp(10), 0));
+            parts.add(s3);
+        }
+        { // Reading progress
+            settingsDivider(col);
+            LinearLayout s4 = vertical();
+            TextView l4 = text("READING PROGRESS", 12, color(R.color.subtext));
+            l4.setTypeface(Fonts.bold());
+            l4.setLetterSpacing(0.1f);
+            l4.setPadding(dp(4), 0, dp(4), 0);
+            s4.addView(l4, matchWrap(dp(18), dp(8)));
+            progressStatus = text(progressState(), 13, color(R.color.subtext));
+            progressStatus.setPadding(dp(4), 0, dp(4), 0);
+            s4.addView(progressStatus, matchWrap(0, 0));
+            s4.addView(clearButton("Clear progress", () -> {
+                progress.clearReading();
+                if (progressStatus != null) progressStatus.setText(progressState());
+                refreshStats(false);
+            }), matchWrap(dp(10), 0));
+            col.addView(s4, matchWrap(0, 0));
+            parts.add(s4);
+        }
+        settingsDivider(col);
+        View tour = action("Replay the tour", "A quick look at how to get around", v -> {
+            navDir = -1;
+            showHome();
+            root.postDelayed(this::showTutorial, transitionsOn() ? 260 : 0);
+        });
+        col.addView(tour, matchWrap(dp(18), dp(10)));
+        parts.add(tour);
         if (keepSettingsScroll > 0) {
             final int y = keepSettingsScroll;
             scroll.post(() -> scroll.scrollTo(0, y));
@@ -4009,9 +3976,23 @@ public final class MainActivity extends Activity {
         return null;
     }
 
-    private void goSettings(String page) {
-        navDir = 1;
-        showSettings(page);
+    /** A section's name, small and in capitals. */
+    private TextView settingsLabel(String label) {
+        TextView l = text(label.toUpperCase(Locale.getDefault()), 12, color(R.color.subtext));
+        l.setTypeface(Fonts.bold());
+        l.setLetterSpacing(0.1f);
+        l.setPadding(dp(4), 0, dp(4), 0);
+        return l;
+    }
+
+    /** The thin line between two sections of Settings. */
+    private void settingsDivider(LinearLayout col) {
+        View line = new View(this);
+        line.setBackgroundColor(isNight() ? 0x24FFFFFF : 0x1A000000);
+        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, Math.max(1, dp(1) / 2 + 1));
+        lp.topMargin = dp(24);
+        lp.leftMargin = lp.rightMargin = dp(4);
+        col.addView(line, lp);
     }
 
     private String timeText(int minutes) {
@@ -6022,11 +6003,7 @@ public final class MainActivity extends Activity {
     private LinearLayout settingSection(LinearLayout card, String label, String[] labels, int[] values,
                                         String prefKey, int def, IntConsumer onPick) {
         LinearLayout sec = vertical();
-        TextView l = text(label.toUpperCase(Locale.getDefault()), 12, color(R.color.subtext));
-        l.setTypeface(Fonts.bold());
-        l.setLetterSpacing(0.1f);
-        l.setPadding(dp(4), 0, dp(4), 0);
-        sec.addView(l, matchWrap(dp(18), dp(8)));
+        sec.addView(settingsLabel(label), matchWrap(dp(18), dp(8)));
         sec.addView(segmented(labels, values, prefKey, def, onPick), matchWrap(0, 0));
         card.addView(sec, matchWrap(0, 0));
         return sec;
@@ -6216,7 +6193,7 @@ public final class MainActivity extends Activity {
                 break;
             case SCREEN_SETTINGS:
                 if (scrollOf(root) != null) keepSettingsScroll = scrollOf(root).getScrollY();
-                showSettings(settingsPage);
+                showSettings();
                 break;
             default:
                 int y = homeScroll != null ? homeScroll.getScrollY() : 0;

@@ -86,6 +86,7 @@ final class AppState: ObservableObject {
     /// The search over Home: how far it has come down (0 to 1, more while still pulling), and whether it's open.
     @Published var spot: CGFloat = 0
     @Published var spotOpen = false
+    var settingsTop: Int? // the section Settings is scrolled to (kept when it is rebuilt)
     @Published var styleVersion = 0 // bumped when every screen has to be made again (text, custom colour)
     @Published var translationStatus = ""
     @Published var homeScrollToBottom = false
@@ -555,6 +556,7 @@ final class AppState: ObservableObject {
     /// Settings is a screen of its own now (it was a card over Home).
     func openSettings() {
         if hitchLog { HitchMeter.shared.mark("settings open") }
+        settingsTop = nil // from the top
         go(.settings(""), from: .trailing)
     }
 

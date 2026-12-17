@@ -3763,69 +3763,68 @@ function action(title, sub, fn) {
 
 // ---------------------------------------------------------------- settings
 
-/** Settings opens as its own screen: a list of what can be changed, each with a page of its own. */
+/** Settings opens as its own screen: one page that scrolls, its sections divided by thin lines. */
 function openSettings() {
   if (!bible) return;
   navDir = 1;
-  showSettings('');
+  showSettings();
 }
-let settingsPage = '';
 
-const PAGES = {
-  translation: 'Translation', look: 'Theme', text: 'Text', shuffle: 'Shuffle', progress: 'Reading progress',
-};
-
-function showSettings(page) {
+/** keep: where the page was scrolled to, when it's rebuilt in place (a new theme or text size). */
+function showSettings(keep) {
   finishSwipe();
   screen = SETTINGS;
-  settingsPage = page;
   translationStatus = algorithmStatus = progressStatus = null;
-  const col = browseScaffold(page ? PAGES[page] : 'Settings', null);
+  const col = browseScaffold('Settings', null);
   const parts = [];
   const add = (e) => { col.appendChild(e); parts.push(e); };
-  const go = (p) => () => { navDir = 1; showSettings(p); };
-  if (!page) {
-    const themes = ['Colorful', 'Light', 'Dark', 'Custom'];
-    const font = chosenFont();
-    add(action('Translation', bible.title, go('translation')));
-    add(action('Theme', themes[bgStyle()] || 'Colorful', go('look')));
-    add(action('Text', prefs.get('text_scale', 100) + '% · ' + (font ? font.name : 'Default font') + ' · ' + verseLines() + ' lines a verse', go('text')));
-    add(action('Shuffle', algorithmOn() ? 'Learns from the verses you save' : 'Random verses', go('shuffle')));
-    add(action('Reading progress', progressState(), go('progress')));
-    add(action('Replay the tour', 'A quick look at how to get around', () => {
-      navDir = -1;
-      showHome();
-      setTimeout(() => showTutorial(true), transitionsOn() ? 260 : 0);
-    }));
-  } else if (page === 'translation') {
-    const s1 = section('Translation', ABBR, [0, 1], 'translation', 0, switchTranslation);
-    translationStatus = text(bible.title, 13, { color: C.sub, pad: '0 4px', mt: 8 });
-    s1.appendChild(translationStatus);
-    add(s1);
-  } else if (page === 'look') {
-    const s2 = section('Theme', ['Colorful', 'Light', 'Dark', 'Custom'], [COLORFUL, BLUR_LIGHT, BLUR_DARK, CUSTOM], 'bg_style', COLORFUL, switchTheme);
-    s2.appendChild(bubbleControls());
-    add(s2);
-  } else if (page === 'text') {
-    add(textControls());
-  } else if (page === 'shuffle') {
-    const s3 = section('Shuffle algorithm', ['On', 'Off'], [1, 0], 'algorithm', 1, algorithmChanged);
-    algorithmStatus = text(algorithmState(), 13, { color: C.sub, pad: '0 4px', mt: 8 });
-    s3.append(algorithmStatus, clearButton('Clear algorithm', () => prefs.put({ algorithm_cleared: Date.now() })));
-    add(s3);
-  } else if (page === 'progress') {
-    const s4 = el('', [text('READING PROGRESS', 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 })], { paddingTop: '18px' });
-    progressStatus = text(progressState(), 13, { color: C.sub, pad: '0 4px' });
-    s4.append(progressStatus, clearButton('Clear progress', () => {
-      reading.clear();
-      progressStatus.set(progressState());
-      refreshStats();
-    }));
-    add(s4);
-  }
+  const divider = () => col.appendChild(el('sdiv'));
+
+  const s1 = section('Translation', ABBR, [0, 1], 'translation', 0, switchTranslation);
+  translationStatus = text(bible.title, 13, { color: C.sub, pad: '0 4px', mt: 8 });
+  s1.appendChild(translationStatus);
+  add(s1);
+
+  divider();
+  const s2 = section('Theme', ['Colorful', 'Light', 'Dark', 'Custom'], [COLORFUL, BLUR_LIGHT, BLUR_DARK, CUSTOM], 'bg_style', COLORFUL, switchTheme);
+  s2.appendChild(bubbleControls());
+  add(s2);
+
+  divider();
+  add(el('', [settingsLabel('Text'), textControls()], { paddingTop: '18px' }));
+
+  divider();
+  const s3 = section('Shuffle algorithm', ['On', 'Off'], [1, 0], 'algorithm', 1, algorithmChanged);
+  algorithmStatus = text(algorithmState(), 13, { color: C.sub, pad: '0 4px', mt: 8 });
+  s3.append(algorithmStatus, clearButton('Clear algorithm', () => prefs.put({ algorithm_cleared: Date.now() })));
+  add(s3);
+
+  divider();
+  const s4 = el('', [settingsLabel('Reading progress', 8)], { paddingTop: '18px' });
+  progressStatus = text(progressState(), 13, { color: C.sub, pad: '0 4px' });
+  s4.append(progressStatus, clearButton('Clear progress', () => {
+    reading.clear();
+    progressStatus.set(progressState());
+    refreshStats();
+  }));
+  add(s4);
+
+  divider();
+  const tour = action('Replay the tour', 'A quick look at how to get around', () => {
+    navDir = -1;
+    showHome();
+    setTimeout(() => showTutorial(true), transitionsOn() ? 260 : 0);
+  });
+  tour.style.marginTop = '18px';
+  add(tour);
+
   requestAnimationFrame(() => { for (const e of parts) if (e.seg) e.seg.place(); });
-  parts.forEach((e, i) => popIn(e, 70 + i * 40));
+  if (keep) col.parentNode.scrollTop = keep;
+  else parts.forEach((e, i) => popIn(e, 70 + i * 40));
 }
+
+/** A section's name, small and in capitals. */
+const settingsLabel = (s, mb) => text(s.toUpperCase(), 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: mb || 0 });
 
 // ---------------------------------------------------------------- tutorial
 
@@ -4185,7 +4184,7 @@ function turnGear(open, anim) {
 
 function section(label, labels, values, prefKey, def, onPick) {
   const seg = segmented(labels, values, prefKey, def, onPick);
-  const s = el('', [text(label.toUpperCase(), 12, { color: C.sub, bold: true, ls: .1, pad: '0 4px', mb: 8 }), seg], { paddingTop: '18px' });
+  const s = el('', [settingsLabel(label, 8), seg], { paddingTop: '18px' });
   s.seg = seg;
   return s;
 }
@@ -4392,7 +4391,7 @@ function refreshScreen() {
   else if (screen === TESTAMENT) showTestament(testament);
   else if (screen === NOTES) showNotes();
   else if (screen === TOPICS) showTopics();
-  else if (screen === SETTINGS) showSettings(settingsPage);
+  else if (screen === SETTINGS) { const sc = current.view.querySelector('.scroll'); showSettings(sc ? sc.scrollTop : 0); }
   else if (screen === CHAPTERS) { if (browseBook >= 0) showChapters(browseBook); else showBooks(); }
   else { pendingHomeScroll = homeScroll ? homeScroll.scrollTop : 0; showHome(); }
 }
@@ -4487,7 +4486,6 @@ function stepBack() {
     else if (LIST_FEEDS.includes(feedMode)) showListPage(feedMode);
     else showHome();
   } else if (screen === TESTAMENT) showStats();
-  else if (screen === SETTINGS && settingsPage) showSettings('');
   else if (homePage()) showHome();
   else if (screen === BOOKS) { if (browseReturn === FEED) showFeed(feedMode, -1); else showHome(); }
   else if (screen === CHAPTERS) showBooks();
@@ -4516,7 +4514,7 @@ addEventListener('keydown', (e) => { if (e.key === 'Escape' && deep()) handleBac
 // Like onSaveInstanceState: a reload (or a tab the phone dropped) comes back to the same screen.
 function saveScreen() {
   if (!bible) return;
-  try { sessionStorage.setItem('versefeed', JSON.stringify({ screen, feedMode, linkedFrom, browseBook, browseReturn, testament, notesQuery, settingsPage })); } catch (e) { /* fine */ }
+  try { sessionStorage.setItem('versefeed', JSON.stringify({ screen, feedMode, linkedFrom, browseBook, browseReturn, testament, notesQuery })); } catch (e) { /* fine */ }
   syncHistory();
 }
 
@@ -4539,7 +4537,7 @@ function restore() {
   else if (s.screen === STATS) showStats();
   else if (s.screen === TESTAMENT) showTestament(testament);
   else if (s.screen === BOOKS) showBooks();
-  else if (s.screen === SETTINGS) showSettings(PAGES[s.settingsPage] ? s.settingsPage : '');
+  else if (s.screen === SETTINGS) showSettings();
   else if (s.screen === CHAPTERS && browseBook >= 0) showChapters(browseBook);
   else if (s.screen === VERSES && vb >= 0 && vc > 0) showVerses(vb, vc);
   else showHome();

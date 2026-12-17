@@ -141,18 +141,18 @@ final class AnimationTour: XCTestCase {
         // Back down to Home.
         tap("Home", "leave-daily"); pause(2)
 
-        // Settings slides in as a screen; its Theme page switches themes, blurring through.
+        // Settings slides in as a screen, one page that scrolls; its Theme section switches themes, blurring through.
         tap("Settings", "settings-open"); pause(1.5)
-        tap("Settings Theme", "settings-theme"); pause(1.5)
         tap("Light", "theme-light"); pause(1.5)
         tap("Dark", "theme-dark"); pause(1.5)
         tap("Custom", "theme-custom"); pause(1.5)
         tap("Colorful", "theme-colorful"); pause(1.5)
-        tap("Back", "theme-back"); pause(1.5)
-        tap("Settings Shuffle", "settings-shuffle"); pause(1.5)
+
+        // Down the page to Shuffle.
+        let clear = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Clear algorithm'")).firstMatch
+        app.revealInSettings(clear); step("settings-scroll"); pause(1.5)
 
         // Clear algorithm: a tap brings in the knob; slid right it turns round; slid back it clears.
-        let clear = app.buttons.matching(NSPredicate(format: "label BEGINSWITH 'Clear algorithm'")).firstMatch
         if clear.waitForExistence(timeout: 3) {
             let frame = clear.frame
             clear.tap(); step("clear-arm"); pause(1.5)

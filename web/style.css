@@ -258,6 +258,8 @@ body.framed #app { inset: 0; margin: auto; width: min(412px, 100%); height: min(
 .tdot { width: 6px; height: 6px; border-radius: 3px; background: var(--text); opacity: .25; transition: width .25s, opacity .25s; }
 .tdot.on { width: 18px; opacity: 1; background: linear-gradient(90deg, var(--accent-a), var(--accent-b)); }
 
+/* Settings: the thin line between two sections */
+.sdiv { height: 1px; margin: 24px 4px 0; background: var(--sub); opacity: .28; flex: none; }
 /* Settings: a theme of your own, and text */
 .custom { margin-top: 10px; border-radius: 15px; background: var(--track); padding: 4px 14px 12px; }
 .srow { display: flex; align-items: center; min-height: 48px; }

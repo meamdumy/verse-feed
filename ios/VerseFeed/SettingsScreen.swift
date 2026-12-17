@@ -1,68 +1,58 @@
 import SwiftUI
 import UniformTypeIdentifiers
 
-/// Settings, a screen of its own: a list of what can be changed, each with a page of its own.
+/// Settings, a screen of its own: one page that scrolls, its sections divided by thin lines.
 struct SettingsScreen: View {
     @EnvironmentObject var app: AppState
     let page: String
 
     var body: some View {
         let c = app.ui
+        // Rebuilt in place when the text changes: it comes back at the section it was on.
+        let top = Binding<Int?>(get: { app.settingsTop }, set: { app.settingsTop = $0 })
         ScrollView {
             VStack(alignment: .leading, spacing: 10) {
-                BrowseHeader(title: SettingsScreen.title(page), subtitle: nil, showBack: true)
+                BrowseHeader(title: "Settings", subtitle: nil, showBack: true)
                     .padding(.bottom, 2)
-                switch page {
-                case "translation": TranslationPage()
-                case "look": ThemePage()
-                case "text": TextPage()
-                case "reminder": ReminderPage()
-                case "shuffle": ShufflePage()
-                case "progress": ProgressPage()
-                default: mainList
+                    .id(0)
+                section(1, "Translation") { TranslationPage() }
+                section(2, "Theme") { ThemePage() }
+                section(3, "Text") { TextPage() }
+                section(4, "Daily notification") { ReminderPage() }
+                section(5, "Shuffle") { ShufflePage() }
+                section(6, "Reading progress") { ProgressPage() }
+                section(7, "Tour") {
+                    SettingsRow(title: "Replay the tour", subtitle: "A quick look at how to get around") {
+                        app.go(.home, from: .leading)
+                        DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { app.showTour() }
+                    }
+                    .padding(.top, 8)
                 }
             }
+            .scrollTargetLayout()
             .padding(.horizontal, 16)
             .padding(.top, 6)
             .padding(.bottom, BottomBar.contentInset + 16)
             .foregroundStyle(c.text)
         }
+        .scrollPosition(id: top, anchor: .top)
         .scrollIndicators(.hidden)
         .accessibilityIdentifier("SettingsScreen")
     }
 
-    static func title(_ page: String) -> String {
-        ["translation": "Translation", "look": "Theme", "text": "Text", "reminder": "Daily notification",
-         "shuffle": "Shuffle", "progress": "Reading progress"][page] ?? "Settings"
-    }
-
-    @ViewBuilder private var mainList: some View {
-        let font = Fonts.imported.first { $0.id == (UserDefaults.standard.string(forKey: Fonts.fontKey) ?? "") }
-        let size = UserDefaults.standard.object(forKey: Fonts.scaleKey) == nil ? 100 : UserDefaults.standard.integer(forKey: Fonts.scaleKey)
-        Group {
-            row("Translation", app.bible?.translation.title ?? "", "translation", 0)
-            row("Theme", app.theme.label, "look", 1)
-            row("Text", "\(size)% \u{00B7} \(font?.name ?? "Default font") \u{00B7} \(Fonts.lines) lines a verse", "text", 2)
-            row("Daily notification", app.reminder.on ? "Each day at \(SettingsScreen.timeText(Reminder.time))" : "Off", "reminder", 3)
-            row("Shuffle", app.algorithmOn ? "Learns from the verses you save" : "Random verses", "shuffle", 4)
-            row("Reading progress", progressText, "progress", 5)
-            SettingsRow(title: "Replay the tour", subtitle: "A quick look at how to get around") {
-                app.go(.home, from: .leading)
-                DispatchQueue.main.asyncAfter(deadline: .now() + 0.32) { app.showTour() }
+    /// A section with the thin line above it (the first has none), popping in a little after the one before.
+    private func section(_ k: Int, _ name: String, @ViewBuilder _ content: () -> some View) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            if k > 1 {
+                Rectangle().fill(app.ui.subtext.opacity(0.28)).frame(height: 1)
+                    .padding(.horizontal, 4).padding(.top, 14).padding(.bottom, 4)
             }
-            .appearIn(0.07 + 6 * 0.04)
+            content()
         }
-    }
-
-    private var progressText: String {
-        guard let b = app.bible else { return "" }
-        let n = app.tracker.total(b)
-        return "\(Tracker.verses(n)) read \u{00B7} \(Tracker.percent(n, b.count)) of the Bible"
-    }
-
-    private func row(_ title: String, _ subtitle: String, _ to: String, _ k: Int) -> some View {
-        SettingsRow(title: title, subtitle: subtitle) { app.go(.settings(to), from: .trailing) }
-            .appearIn(0.07 + Double(k) * 0.04)
+        .accessibilityElement(children: .contain)
+        .accessibilityIdentifier("Settings section " + name)
+        .id(k)
+        .appearIn(0.07 + Double(k - 1) * 0.04)
     }
 
     static func timeText(_ minutes: Int) -> String {
@@ -134,7 +124,6 @@ private struct TranslationPage: View {
             }
             Note(text: app.translationStatus)
         }
-        .appearIn(0.07)
     }
 }
 
@@ -197,7 +186,6 @@ private struct ThemePage: View {
                 .padding(.top, 6)
                 .transition(.opacity)
         }
-        .appearIn(0.07)
     }
 }
 
@@ -333,6 +321,7 @@ private struct TextPage: View {
     var body: some View {
         let chosen = UserDefaults.standard.string(forKey: Fonts.fontKey) ?? ""
         VStack(alignment: .leading, spacing: 14) {
+            SettingLabel(text: "Text").padding(.bottom, -6)
             SettingSlider(title: "Size", key: Fonts.scaleKey, range: 80...150, step: 5, def: 100,
                           format: { "\($0)%" }, onDone: { _ in app.textChanged() })
                 .accessibilityIdentifier("TextSize")
@@ -359,7 +348,6 @@ private struct TextPage: View {
             if !fonts.isEmpty { Note(text: "Hold a font to remove it") }
         }
         .padding(.top, 8)
-        .appearIn(0.07)
         .fileImporter(isPresented: $importing, allowedContentTypes: [.font, UTType(filenameExtension: "ttf") ?? .font,
                                                                      UTType(filenameExtension: "otf") ?? .font]) { r in
             guard case .success(let url) = r else { return }
@@ -410,7 +398,6 @@ private struct ReminderPage: View {
             .background(RoundedRectangle(cornerRadius: 15, style: .continuous).fill(c.track))
             .padding(.top, 4)
         }
-        .appearIn(0.07)
         .onAppear {
             var d = DateComponents()
             d.hour = Reminder.time / 60
@@ -438,7 +425,6 @@ private struct ShufflePage: View {
             ClearButton(label: "Clear algorithm") { app.clearAlgorithm() }
                 .padding(.top, 2)
         }
-        .appearIn(0.07)
     }
 }
 
@@ -452,7 +438,6 @@ private struct ProgressPage: View {
             ClearButton(label: "Clear progress") { app.tracker.clearReading() }
                 .padding(.top, 2)
         }
-        .appearIn(0.07)
     }
 }
 
