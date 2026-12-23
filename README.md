@@ -54,6 +54,7 @@ on:
 ### iPhone (iOS 17+)
 Verse Feed isn't on the App Store, so you install the `.ipa` yourself ("sideloading") with your
 own Apple ID. A free Apple ID works. You need a Windows PC or a Mac and a USB cable.
+No computer? See [the next section](#iphone-without-a-computer-ios-27).
 
 1. Download `VerseFeed.ipa` from the [latest release](../../releases/latest) to your computer.
 2. Install [Plume Impactor](https://impactor.claration.dev/).
@@ -71,6 +72,48 @@ With a free Apple ID the app stops opening after **7 days**. Plug the phone in a
 Sideloadly again with the same `.ipa` to renew it; your place and settings are kept. A free
 Apple ID can have up to 3 sideloaded apps at a time. A paid Apple Developer account signs it
 for a year. [AltStore](https://altstore.io) works too, and can renew the app over Wi-Fi.
+
+### iPhone, without a computer (iOS 27+)
+From iOS 27 an iPhone can pair with itself, so it can install the `.ipa` on its own. This uses
+[siboot](https://github.com/FrizzleM/siboot), a free, open-source tool that signs the app with your
+Apple ID (a free one works). You need Wi-Fi.
+
+1. From the App Store, install [a-Shell mini](https://apps.apple.com/app/id1543537943) and
+   [WireGuard](https://apps.apple.com/app/id1441195209). Both are free.
+2. In Safari, download [Loopback.conf](https://sideinstaller.net/loopback). In WireGuard, tap **+**,
+   then **Create from file or archive**, pick that file, and turn **Loopback** on. It connects the
+   iPhone to itself, so siboot can install apps on it.
+3. Open a-Shell mini, paste this line, and press Return. Tap **Allow** if it asks for the local
+   network.
+
+       curl -fsSL https://raw.githubusercontent.com/FrizzleM/siboot/main/ashell/install.sh | sh
+
+4. siboot opens a page. On its **Install** tab pick **Custom .ipa**, paste this link, and tap **Get**:
+
+       https://github.com/meamdumy/verse-feed/releases/latest/download/VerseFeed.ipa
+
+5. Tap **Install**, then **Start pairing**. A small floating window shows a 6-digit code. Open
+   **Settings > Privacy & Security > Developer Mode**, scroll to the bottom, tap **Pair with
+   siboot**, and enter your passcode and the code. If Developer Mode is off, turn it on there first;
+   the iPhone restarts, so turn Loopback back on, type `siboot` in a-Shell mini, and carry on.
+6. Go back to a-Shell mini and sign in with your Apple ID. Keep it open until the install finishes.
+7. Trust your Apple ID: **Settings > General > VPN & Device Management**, tap your Apple ID, then
+   **Trust**. Open Verse Feed from the home screen.
+
+**Every 7 days** (with a free Apple ID), renew it: turn Loopback on, type `siboot` in a-Shell mini,
+and refresh Verse Feed under **My apps**. To update to a new version, do steps 4 to 6 again. The
+3-app limit applies here too.
+
+**Before you sign in:** siboot isn't made by Verse Feed or Apple. Its author says your password goes
+only to Apple and is never saved. You can use a second Apple ID if you'd rather not use your main one.
+Only use the line above: copies from other sites could steal your password. Skip sites that offer
+free "enterprise" certificates too; those belong to other companies, and apps signed with them stop
+opening when Apple revokes them.
+
+**On iOS 26 or older** the iPhone can't pair with itself, so you need a computer at least once (use
+the steps above this section). With no computer at all, use the web version: open
+[meamdumy.github.io/verse-feed](https://meamdumy.github.io/verse-feed/) in Safari, tap **Share**, then
+**Add to Home Screen**. It needs internet to open.
 
 ## Gestures
 - **Swipe up or down** in a feed for the next or last verse.
